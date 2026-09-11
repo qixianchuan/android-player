@@ -3,57 +3,44 @@
 通用 Android 视频播放器（本地视频 + 网络 URL 全能播放）。
 
 - **技术栈**：Kotlin + Android View 体系
-- **主内核**：Media3 / ExoPlayer（进阶引入 ijkplayer 作为第二内核）
-- **当前阶段**：🚧 V0.1 编码期（学习阶段 R1~R10 已完结）
+- **双内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，编译期开关切换）
+- **当前阶段**：V0.1~V0.4 全部完成，V0.5 完成 7/9（学习阶段 R1~R10 已完结）
 
-## 工程现状（V0.1 最小可播）
+## 功能现状
 
-- `app/`：Kotlin + Media3（ExoPlayer 1.4.1），主界面三按钮播放 MP4/HLS/DASH 公开测试流
+- **播放**：本地视频 + 网络 URL（MP4/HLS/DASH，自定义地址输入 + MIME 自动识别）
+- **控制器**：播放/暂停、进度、手势（快进/亮度/音量）、全屏、比例切换、倍速（0.5x~3x）
+- **进阶**：断点续播、后台播放（MediaSessionService + 通知栏）、画中画、外挂字幕（SRT/WebVTT）、音轨/清晰度切换
+- **媒体库**：本地视频文件夹分组浏览、名称/大小/时长排序、播放历史（点选续播）
+- **缓存**：SimpleCache 边播边缓存（LRU 256MB）+ 缓存大小展示/清空
+
+## 工程结构
+
+- `app/`：Kotlin + Media3 1.4.1 + ijkplayer 0.8.8，内核抽象层（`kernel/`）双内核可切换
 - `gradle/libs.versions.toml`：依赖版本目录
-- `.devcontainer/`：GitHub Codespaces 配置（打开即自动装 Android SDK，免本地环境）
-- `.github/workflows/build.yml`：push 自动云编译，APK 在 Actions artifact 下载（可再传 Appetize 浏览器实测）
-
-### 云端开发用法
-
-1. 把仓库推到 GitHub（Gitee 保留同步）→ 仓库页点 **Code → Codespaces → Create**
-2. 容器就绪后终端直接 `./gradlew assembleDebug`
-3. 或什么都不做：每次 push 触发 Actions 云编译，Artifacts 里下载 `debug-apk`
+- `.devcontainer/` 与 `.github/workflows/build.yml`：云端开发配置（已建，未启用）
+- 详见 [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## 目录结构
 
 ```
 docs/
 ├── ROADMAP.md          # 开发路线图（V0.1 ~ V0.5 迭代规划）
-└── learning/           # 学习文档体系（当前主线）
+└── learning/           # 学习文档体系（学习阶段主线，已完结）
     ├── README.md               # 学习总览：方法论 + 循环工作模式 + 索引
-    ├── 01-音视频基础概念.md      # 流水线/封装编码/硬软解/流媒体协议/渲染
+    ├── 01-音视频基础概念.md      # 流水线/封装编码/硬软解/流媒体协议/渲染/缓存
     ├── 02-Media3核心API精讲.md   # Player/MediaItem/PlayerView、状态机、生命周期
     ├── 03-开源播放器源码阅读指南.md # 三层架构 + dkplayer/GSY/iPlayer/ijkplayer 读法
     ├── 04-10轮学习迭代计划.md    # R1~R10 目标/产出/验收 + 进度追踪
     ├── 05-在线测试与实验方案.md   # 免本地环境的实验：测试流/Appetize/云编译
+    ├── 06-内核抽象层设计草案.md   # KernelPlayer 核心接口 + 可选扩展接口设计
+    ├── 07-功能专题笔记.md        # 后台播放/断点续播/PiP/字幕原理与坑清单
     └── 99-问题清单.md           # 疑问闭环记录
 ```
-
-## 学习进度
-
-| 轮次 | 主题 | 状态 |
-|---|---|---|
-| R1 | 播放流水线与基础概念 | ✅ |
-| R2 | Media3 三大件 | ✅ |
-| R3 | 状态机/事件/生命周期 | ✅ |
-| R4 | 媒体源与流媒体协议 | ✅ |
-| R5~R10 | 开源源码精读 → 架构设计 → 专题储备 → 复盘 | ✅（学习阶段完结） |
-
-详见 [docs/learning/04-10轮学习迭代计划.md](docs/learning/04-10轮学习迭代计划.md)。
-
-## 工作模式
-
-**边学习 · 边规划 · 边迭代**：每轮按"学习输入 → 免环境实验 → 文档沉淀 → 规划反哺"循环推进，
-所有产出沉淀在 `docs/learning/`，攒批提交（约每 2~3 轮一次）。
 
 ## 参考项目
 
 - [androidx/media](https://github.com/androidx/media)（Media3 官方）
 - [GSYVideoPlayer](https://github.com/CarGuo/GSYVideoPlayer)（gitee 同名）
-- [dkplayer](https://github.com/doukoo/dkplayer)
+- [DKVideoPlayer（dkplayer）](https://github.com/Doikki/DKVideoPlayer)
 - [ijkplayer](https://github.com/bilibili/ijkplayer)

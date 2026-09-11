@@ -156,9 +156,14 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     override fun selectTrack(index: Int?) {
         val c = controller ?: return
         if (index == null) {
-            // 恢复自动选择
+            // 恢复自动选择：清掉所有 Override + 解禁禁用的类型（否则上次手动选轨仍生效）
             c.trackSelectionParameters = c.trackSelectionParameters
-                .buildUpon().setForceDisabledRenderers(emptyList()).build()
+                .buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setDisabledTrackTypes(emptyList())
+                .build()
             return
         }
         // TrackInfo.index 是 groups 下标（可能大于 availableTracks 列表下标），
