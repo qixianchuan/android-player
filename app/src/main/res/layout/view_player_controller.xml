@@ -108,5 +108,32 @@
             android:minWidth="0dp"
             android:layout_marginStart="8dp"
             android:text="@string/ctrl_speed" />
+
+        <Button
+            android:id="@+id/btnTouchLock"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:layout_marginStart="8dp"
+            android:text="@string/ctrl_touch_lock" />
+
+        <Button
+            android:id="@+id/btnEffect"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:layout_marginStart="8dp"
+            android:text="@string/ctrl_effect" />
+
+        <Button
+            android:id="@+id/btnFloat"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:layout_marginStart="8dp"
+            android:text="@string/ctrl_float" />
     </LinearLayout>
 </merge>

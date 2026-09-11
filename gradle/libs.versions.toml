@@ -25,7 +25,7 @@ media3-common = { group = "androidx.media3", name = "media3-common", version.ref
 ijkplayer-java = { group = "tv.danmaku.ijk.media", name = "ijkplayer-java", version.ref = "ijkplayer" }
 ijkplayer-armv7a = { group = "tv.danmaku.ijk.media", name = "ijkplayer-armv7a", version.ref = "ijkplayer" }
 ijkplayer-arm64 = { group = "tv.danmaku.ijk.media", name = "ijkplayer-arm64", version.ref = "ijkplayer" }
-ijkplayer-x86_64 = { group = "tv.danmaku.ijk.media", name = "ijkplayer-x86_64", version.ref = "ijkplayer" }
+ijkplayer-x8664 = { group = "tv.danmaku.ijk.media", name = "ijkplayer-x86_64", version.ref = "ijkplayer" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -41,7 +41,7 @@
 - [x] 弃用默认 control view，自定义 Controller 层：播放/暂停、进度条、时长/剩余时间
 - [x] 手势：单击显隐控制栏、双击播放暂停、水平滑快进、左侧上下滑亮度、右侧上下滑音量
 - [x] 横竖屏：全屏切换（按钮）+ 重力感应 + 方向锁（全屏按钮切横竖、右上角锁钮锁定/解锁，状态持久化）
-- [ ] 锁屏按钮
+- [x] 锁屏按钮（V0.5 收尾补齐）：触控锁——锁定后拦截一切触摸（含手势/按钮）防误触，双击解锁
 - 参考：dkplayer 的 Controller 抽象；GSY 的手势处理（docs/learning/03 R6 小结已实测落地）
 - 验收：完整手势交互流畅，无状态错乱（如暂停态手势误触）——待真机/模拟器验证
 
@@ -70,11 +70,11 @@
 - [x] 引入 ijkplayer 第二内核：IjkPlayerKernel 实现 KernelPlayer（playWhenReady 模拟、onInfo 状态机、Surface 桥接渲染分离）+ KernelFactory.USE_MEDIA3 编译期开关——验证了 06 草案抽象成立
 - [x] 播放历史：PlaybackPositionStore 加 meta（mediaId|title|ts）+ allHistory 倒序 + 历史列表点选续播 + 一键清空（含断点）
 - [x] 缓存管理：SimpleCache.cacheSize O(1) 展示 + 清空按钮
-- [ ] 镜像、亮度滤镜（GL 渲染，待做）
-- [ ] 小窗悬浮播放（待做）
-- [ ] Android TV 焦点适配（待做）
+- [x] 镜像、亮度滤镜（GL 渲染管线 EffectRenderView：解码器→SurfaceTexture(OES)→着色器，镜像/亮度 uniform + FIT 缩放；双内核经 attachSurface 通吃，播放中实时切换）
+- [x] 小窗悬浮播放（渲染转移：悬浮窗内新 PlayerView 接管内核渲染；单击回应用/拖动移窗/权限引导；与 PiP 自动进入互斥）
+- [x] Android TV 焦点适配（Leanback 桌面入口 + banner、媒体键/OK 键播放控制、列表行焦点高亮）
 - ijk 已知限制（07 坑清单）：外挂字幕/轨道切换不实现（弱支持，能力探测自动隐藏）；双声道音量 no-op；currentSpeed 为记忆值非查询
-- 本批已知限制：cacheInfo 不实时刷新（onCreate/清空后刷新）；锁定态下点全屏按钮会临时切到方向未锁定状态（解锁回自动感应）
+- 本批已知限制：cacheInfo 不实时刷新（onCreate/清空后刷新）；锁定态下点全屏按钮会临时切到方向未锁定状态（解锁回自动感应）；滤镜模式下小窗不可用（互斥）；滤镜 FIT 缩放仅适应模式；小窗内无播放控制（单击即返回）
 
 ### 每期收尾
 - 打 git tag（v0.1、v0.2…）；CHANGELOG 记一行

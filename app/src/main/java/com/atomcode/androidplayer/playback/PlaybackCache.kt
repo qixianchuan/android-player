@@ -42,12 +42,14 @@ object PlaybackCache {
         }
     }
 
-    /** 已用缓存大小（字节，SimpleCache 增量记账，O(1)）——轮 D 缓存管理展示用 */
-    fun currentSizeBytes(): Long = cache?.cacheSize ?: 0L
+    /** 已用缓存大小（字节，SimpleCache.getCacheSpace 增量记账）——轮 D 缓存管理展示用 */
+    fun currentSizeBytes(): Long = cache?.cacheSpace ?: 0L
 
     /** 清空全部缓存数据（保留 SimpleCache 实例本身，DataSource 仍持有引用） */
     fun clearAll() {
-        cache?.clear()
+        val c = cache ?: return
+        // Media3 无 clear()：逐 key removeResource（先拷贝避免遍历时修改）
+        c.keys.toList().forEach { c.removeResource(it) }
     }
 
     /** 生成带缓存的 DataSource.Factory；上游用默认 HTTP 栈（R4：HTTP 栈可替换） */

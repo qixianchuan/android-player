@@ -27,6 +27,8 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable {
             // native 库只需加载一次（官方示例在 Application；收口在内核类更内聚）
             IjkMediaPlayer.loadLibrariesOnce(null)
         }
+
+        private const val POLL_INTERVAL_MS = 500L
     }
 
     private val appContext = context.applicationContext
@@ -78,7 +80,10 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable {
         p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "soundtouch", 1)        // 变速不变调
         p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "fast-open", 1)
 
-        p.setOnInfoListener { _, what, extra -> onInfo(what, extra) }
+        p.setOnInfoListener { _, what, extra ->
+            onInfo(what, extra)
+            true // OnInfoListener 契约要求返回 Boolean（true = 已处理）
+        }
         p.setOnErrorListener { _, what, extra ->
             emitError(mapErrorCategory(what), what, "ijk error what=$what extra=$extra")
             true
@@ -329,9 +334,5 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable {
             listener?.onProgressChanged(currentPositionMs, bufferedPercent)
             mainHandler.postDelayed(this, POLL_INTERVAL_MS)
         }
-    }
-
-    private companion object {
-        const val POLL_INTERVAL_MS = 500L
     }
 }

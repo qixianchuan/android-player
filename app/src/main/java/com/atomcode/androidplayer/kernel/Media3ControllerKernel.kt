@@ -12,6 +12,8 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.atomcode.androidplayer.playback.PlaybackService
+import com.atomcode.androidplayer.kernel.TrackSelectable.TrackInfo
+import com.atomcode.androidplayer.kernel.TrackSelectable.TrackType
 import com.google.common.util.concurrent.MoreExecutors
 
 /**
@@ -33,8 +35,12 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     // 渲染挂载：连接成功后自动把 MediaController 挂给 PlayerView（同进程直接渲染）
     private var playerView: androidx.media3.ui.PlayerView? = null
 
+    // 滤镜模式（V0.5）：Surface 可能在 Controller 连接完成前就绪，需暂存待连接后挂载
+    private var pendingSurface: Surface? = null
+
     fun attachPlayerView(view: androidx.media3.ui.PlayerView?) {
         playerView = view
+        pendingSurface = null // 回到 PlayerView 自管渲染，丢弃滤镜 Surface
         view?.player = controller
     }
     private var currentState: KernelState = KernelState.IDLE
@@ -116,6 +122,8 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
             controller = c
             c.addListener(controllerListener)
             playerView?.player = c
+            // 滤镜模式：连接完成后再挂暂存的 SurfaceTexture Surface（覆盖 PlayerView 渲染）
+            pendingSurface?.let { c.setVideoSurface(it) }
             onReady()
         }, MoreExecutors.directExecutor())
     }
@@ -162,7 +170,7 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
                 .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                 .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                .setDisabledTrackTypes(emptyList())
+                .setDisabledTrackTypes(emptySet())
                 .build()
             return
         }
@@ -175,7 +183,9 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     /** 构建"仅选中 index 组"的选择参数（同类型组间互斥，跨类型互不影响） */
     private fun selectingGroup(c: MediaController, index: Int): androidx.media3.common.TrackSelectionParameters {
         val targetGroup = c.currentTracks.groups.getOrNull(index) ?: return c.trackSelectionParameters
-        val override = androidx.media3.common.TrackSelectionOverride(targetGroup, listOf(0))
+        // Tracks.Group 是 TrackGroup 的包装类（非子类），需 mediaTrackGroup 取底层对象；
+        // 单轨 Override：选中组内 0 号轨
+        val override = androidx.media3.common.TrackSelectionOverride(targetGroup.mediaTrackGroup, 0)
         val disabledTypes = mutableListOf<Int>()
         c.currentTracks.groups.forEachIndexed { i, group ->
             if (i != index && group.type == targetGroup.type) {
@@ -185,18 +195,13 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
         return c.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(targetGroup.type)
             .addOverride(override)
-            .setDisabledTrackTypes(disabledTypes.distinct())
+            .setDisabledTrackTypes(disabledTypes.distinct().toSet())
             .build()
     }
 
-    // —— SpeedSelectable：查询 + KernelPlayer.setSpeed 的 Media3 映射 ——
+    // —— SpeedSelectable：查询（setSpeed 在 KernelPlayer 核心接口，勿在此重复定义） ——
 
     override fun currentSpeed(): Float = controller?.playbackParameters?.speed ?: 1.0f
-
-    override fun setSpeed(speed: Float) {
-        val c = controller ?: return
-        c.playbackParameters = c.playbackParameters.buildUpon().setSpeed(speed).build()
-    }
 
     // —— KernelPlayer：生命周期 ——
 
@@ -276,7 +281,9 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     }
 
     override fun setSpeed(speed: Float) {
-        controller?.playbackParameters = androidx.media3.common.PlaybackParameters(speed)
+        // Media3 1.4.1 无 buildUpon()，withSpeed 返回保留其余参数的副本
+        val c = controller ?: return
+        c.playbackParameters = c.playbackParameters.withSpeed(speed)
     }
 
     override fun setVolume(left: Float, right: Float) {
@@ -301,7 +308,9 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     // —— 渲染（PlayerView.player = MediaController 即可，同进程直接渲染）——
 
     override fun attachSurface(surface: Any?) {
-        controller?.setVideoSurface(surface as? Surface)
+        pendingSurface = surface as? Surface
+        // controller 未连接时暂存，connect 回调后挂载（滤镜 Surface 常早于连接就绪）
+        controller?.setVideoSurface(pendingSurface)
     }
 
     // —— 事件 ——

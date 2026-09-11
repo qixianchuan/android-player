@@ -4,28 +4,33 @@
 
 - **技术栈**：Kotlin + Android View 体系
 - **双内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，编译期开关切换）
-- **当前阶段**：V0.1~V0.4 全部完成，V0.5 完成 7/9（学习阶段 R1~R10 已完结）
+- **当前阶段**：V0.1~V0.4 全部完成，V0.5 全项完成（学习阶段 R1~R10 已完结）
 
 ## 功能现状
 
 - **播放**：本地视频 + 网络 URL（MP4/HLS/DASH，自定义地址输入 + MIME 自动识别）
-- **控制器**：播放/暂停、进度、手势（快进/亮度/音量）、全屏、比例切换、倍速（0.5x~3x）
+- **控制器**：播放/暂停、进度、手势（快进/亮度/音量）、全屏、比例切换、倍速（0.5x~3x）、触控锁屏（防误触，双击解锁）
 - **进阶**：断点续播、后台播放（MediaSessionService + 通知栏）、画中画、外挂字幕（SRT/WebVTT）、音轨/清晰度切换
 - **媒体库**：本地视频文件夹分组浏览、名称/大小/时长排序、播放历史（点选续播）
 - **缓存**：SimpleCache 边播边缓存（LRU 256MB）+ 缓存大小展示/清空
+- **滤镜**：镜像 + 亮度（GL 渲染管线，播放中实时切换，双内核通吃）
+- **小窗**：悬浮窗播放（渲染转移、拖动移窗、单击返回应用）
+- **TV**：Leanback 桌面入口、遥控器媒体键/OK 键控制、列表焦点高亮
 
 ## 工程结构
 
-- `app/`：Kotlin + Media3 1.4.1 + ijkplayer 0.8.8，内核抽象层（`kernel/`）双内核可切换
+- `app/`：Kotlin + Media3 1.4.1 + ijkplayer 0.8.8，内核抽象层（`kernel/`）双内核可切换，滤镜渲染（`render/`）
 - `gradle/libs.versions.toml`：依赖版本目录
 - `.devcontainer/` 与 `.github/workflows/build.yml`：云端开发配置（已建，未启用）
-- 详见 [docs/ROADMAP.md](docs/ROADMAP.md)
+- 详见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)
 
 ## 目录结构
 
 ```
 docs/
 ├── ROADMAP.md          # 开发路线图（V0.1 ~ V0.5 迭代规划）
+├── notes/              # 每期收尾的踩坑笔记
+│   └── v0.5-pitfalls.md       # 滤镜/小窗/基线修复的坑清单
 └── learning/           # 学习文档体系（学习阶段主线，已完结）
     ├── README.md               # 学习总览：方法论 + 循环工作模式 + 索引
     ├── 01-音视频基础概念.md      # 流水线/封装编码/硬软解/流媒体协议/渲染/缓存

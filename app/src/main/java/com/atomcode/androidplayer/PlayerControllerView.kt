@@ -38,6 +38,8 @@ class PlayerControllerView @JvmOverloads constructor(
         fun onShowSpeedPicker()
         fun onToggleOrientationLock()
         val isOrientationLocked: Boolean
+        fun onShowEffectPanel()
+        fun onShowFloatWindow()
     }
 
     private var host: Host? = null
@@ -53,12 +55,18 @@ class PlayerControllerView @JvmOverloads constructor(
     private val btnRatio: TextView
     private val btnSpeed: TextView
     private val btnLock: TextView
+    private val btnTouchLock: TextView
+    private val btnEffect: TextView
+    private val btnFloat: TextView
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private var controlsVisible = true
     private var seeking = false          // 用户正在拖动进度条（SeekBar 或手势）
     private var pendingGestureSeek = -1L // 手势滑动目标位置，抬起才生效
+
+    // 触控锁（V0.2 收尾）：锁定后拦截一切触摸防误触，双击解锁
+    private var touchLocked = false
 
     // 手势状态
     private var firstTouch = false
@@ -70,11 +78,21 @@ class PlayerControllerView @JvmOverloads constructor(
 
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            toggleControls()
+            if (touchLocked) {
+                // 锁定态：单击只切换解锁提示的显隐
+                gestureTip.visibility = if (gestureTip.visibility == VISIBLE) GONE else VISIBLE
+                gestureTip.text = context.getString(R.string.ctrl_touch_locked_hint)
+            } else {
+                toggleControls()
+            }
             return true
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (touchLocked) {
+                unlock()
+                return true
+            }
             host?.kernelRef?.let { k ->
                 if (k.isPlaying) k.pause() else k.play()
             }
@@ -87,6 +105,7 @@ class PlayerControllerView @JvmOverloads constructor(
             distanceX: Float,
             distanceY: Float,
         ): Boolean {
+            if (touchLocked) return false // 锁定态屏蔽全部手势
             return this@PlayerControllerView.handleScroll(e1, e2)
         }
     })
@@ -104,6 +123,9 @@ class PlayerControllerView @JvmOverloads constructor(
         btnRatio = findViewById(R.id.btnRatio)
         btnSpeed = findViewById(R.id.btnSpeed)
         btnLock = findViewById(R.id.btnLock)
+        btnTouchLock = findViewById(R.id.btnTouchLock)
+        btnEffect = findViewById(R.id.btnEffect)
+        btnFloat = findViewById(R.id.btnFloat)
 
         btnPlayPause.setOnClickListener { togglePlayPause() }
         btnFullscreen.setOnClickListener { host?.onToggleFullscreen() }
@@ -115,6 +137,9 @@ class PlayerControllerView @JvmOverloads constructor(
             host?.onToggleOrientationLock()
             updateLockText()
         }
+        btnTouchLock.setOnClickListener { lock() }
+        btnEffect.setOnClickListener { host?.onShowEffectPanel() }
+        btnFloat.setOnClickListener { host?.onShowFloatWindow() }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
@@ -152,6 +177,24 @@ class PlayerControllerView @JvmOverloads constructor(
         bottomBar.visibility = if (controlsVisible) VISIBLE else GONE
     }
 
+    // ---------- 触控锁（V0.2 收尾） ----------
+
+    /** 锁定：隐藏控制栏，拦截一切触摸（含手势/按钮），双击解锁 */
+    private fun lock() {
+        touchLocked = true
+        controlsVisible = false
+        bottomBar.visibility = GONE
+        gestureTip.text = context.getString(R.string.ctrl_touch_locked_hint)
+        gestureTip.visibility = VISIBLE
+    }
+
+    private fun unlock() {
+        touchLocked = false
+        gestureTip.visibility = GONE
+        controlsVisible = true
+        bottomBar.visibility = VISIBLE
+    }
+
     // ---------- 播放控制 ----------
 
     private fun togglePlayPause() {
@@ -164,7 +207,8 @@ class PlayerControllerView @JvmOverloads constructor(
     fun onKernelStateChanged(state: KernelState) {
         updatePlayPauseIcon(state)
         if (state == KernelState.ENDED) {
-            if (!controlsVisible) toggleControls()
+            // 播完弹出控制栏（触控锁定态除外：避免解锁提示被控制栏顶掉）
+            if (!controlsVisible && !touchLocked) toggleControls()
         }
     }
 
@@ -224,7 +268,10 @@ class PlayerControllerView @JvmOverloads constructor(
                     host?.kernelRef?.seekTo(pendingGestureSeek)
                     pendingGestureSeek = -1
                 }
-                gestureTip.visibility = GONE
+                if (!touchLocked) {
+                    // 锁定态下 gestureTip 是常驻解锁提示，不随 UP 隐藏
+                    gestureTip.visibility = GONE
+                }
                 firstTouch = false
             }
         }
@@ -306,8 +353,9 @@ class PlayerControllerView @JvmOverloads constructor(
     }
 
     // 不拦截：子 View（按钮/进度条）正常消费自己的触摸；
-    // 空白区无子 View 消费时事件落到本类 onTouchEvent，手势照常工作
-    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = false
+    // 空白区无子 View 消费时事件落到本类 onTouchEvent，手势照常工作。
+    // 触控锁定态则拦截一切事件（子按钮/进度条全部失效），仅保留双击解锁
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = touchLocked
 
     companion object {
         private const val SLIDE_SEEK_RANGE_MS = 120_000f
