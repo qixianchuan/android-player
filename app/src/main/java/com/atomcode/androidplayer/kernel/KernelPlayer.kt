@@ -66,4 +66,6 @@ interface KernelListener {
 data class KernelMediaSource(
     val uri: String,
     val mimeType: String? = null, // 网络流类型不明确时显式指定（如 HLS/DASH）
+    /** 断点续播起始位置（毫秒，<=0 从头播），由 store 读出后传入（V0.4） */
+    val startPositionMs: Long = 0L,
 )

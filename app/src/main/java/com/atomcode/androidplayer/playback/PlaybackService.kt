@@ -1,0 +1,57 @@
+package com.atomcode.androidplayer.playback
+
+import android.content.Intent
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+
+/**
+ * 后台播放服务（V0.4，专题依据 docs/learning/07 专题一）：
+ * - Service 拥有 Player 与 MediaSession（官方推荐所有权模型）
+ * - 通知栏控制由 MediaSessionService 自动生成 MediaStyle 通知
+ * - 耳机线控/蓝牙/系统媒体控件经 MediaController 连接本会话
+ * - 划掉最近任务：播放中默认保活；改为即停（pauseAllPlayersAndStopSelf）
+ */
+class PlaybackService : MediaSessionService() {
+
+    private var mediaSession: MediaSession? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val player = ExoPlayer.Builder(this)
+            .setSeekBackIncrementMs(10_000)
+            .setSeekForwardIncrementMs(10_000)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                /* handleAudioFocus = */ true,
+            )
+            .build()
+        mediaSession = MediaSession.Builder(this, player).build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+        mediaSession
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 07 专题一：划掉最近任务即停（默认行为是播放中保活）
+        val player = mediaSession?.player
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        // 官方要求成对释放（07 专题一坑清单）
+        mediaSession?.run {
+            player.release()
+            release()
+        }
+        mediaSession = null
+        super.onDestroy()
+    }
+}

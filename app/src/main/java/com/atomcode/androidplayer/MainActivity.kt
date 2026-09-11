@@ -12,17 +12,20 @@ import android.view.ViewGroup
 import android.widget.TextView
 import com.atomcode.androidplayer.databinding.ActivityMainBinding
 import com.atomcode.androidplayer.kernel.KernelError
+import com.atomcode.androidplayer.kernel.KernelFactory
 import com.atomcode.androidplayer.kernel.KernelListener
 import com.atomcode.androidplayer.kernel.KernelMediaSource
 import com.atomcode.androidplayer.kernel.KernelPlayer
 import com.atomcode.androidplayer.kernel.KernelState
-import com.atomcode.androidplayer.kernel.Media3Kernel
+import com.atomcode.androidplayer.kernel.Media3ControllerKernel
+import com.atomcode.androidplayer.playback.PlaybackPositionStore
 
 /**
- * V0.3：MainActivity 改用 KernelPlayer 抽象（不直接依赖 ExoPlayer）。
- * - 内核创建走 Media3Kernel（将来按 06 草案换 IjkKernel 只改这一行工厂）
+ * V0.4：播放运行在 PlaybackService（后台播放/通知栏控制），Activity 经
+ * MediaController 驱动（KernelFactory → Media3ControllerKernel，见 06 草案）。
  * - 内核事件经 KernelListener 转发控制器
- * - 生命周期：onStop 释放（API 24+ 策略，docs/learning/02 §4）
+ * - onStop 保存断点；释放 Controller 后 Service 继续后台播放
+ * - PiP：播放中滑回主屏自动进入（autoEnterEnabled 随播放状态更新）
  */
 class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
@@ -30,9 +33,18 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     private var kernel: KernelPlayer? = null
 
+    // 断点续播（07 专题二）：mediaId 主键持久化
+    private val positionStore by lazy { PlaybackPositionStore(this) }
+    private var currentMediaId: String? = null
+
     private val kernelListener = object : KernelListener {
         override fun onStateChanged(state: KernelState) {
             binding.controllerView.onKernelStateChanged(state)
+            if (state == KernelState.ENDED) {
+                // 播完：store.save 会按 >95% 规则清记录，这里显式清一次兜底
+                currentMediaId?.let { positionStore.clear(it) }
+            }
+            updatePipParams(playing = state == KernelState.PLAYING)
         }
 
         override fun onProgressChanged(positionMs: Long, bufferedPercentage: Int) {
@@ -75,12 +87,59 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         }
     }
 
+    // ---------- 画中画 PiP（V0.4，专题依据 docs/learning/07 专题三） ----------
+
+    /**
+     * autoEnterEnabled 要尽早、随播放参数变化更新（07 专题三坑清单）：
+     * 播放中滑回主屏自动进 PiP；暂停态不自动进入。
+     */
+    private fun updatePipParams(playing: Boolean) {
+        if (!supportsPip()) return
+        val params = android.app.PictureInPictureParams.Builder()
+            .setAutoEnterEnabled(playing)
+            .build()
+        // setPictureInPictureParams 需 API 26+；supportsPip 已含版本判断
+        setPictureInPictureParamsCompat(params)
+    }
+
+    private fun setPictureInPictureParamsCompat(params: android.app.PictureInPictureParams) {
+        // autoEnterEnabled 需要 API 26+（supportsPip 已含系统特性判断）
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            setPictureInPictureParams(params)
+        }
+    }
+
+    private fun supportsPip(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return false
+        val pm = packageManager
+        return pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        // PiP 模式：隐藏控制层与操作按钮，只留画面；恢复时切回
+        val uiVisible = !isInPictureInPictureMode
+        binding.controllerView.visibility = if (uiVisible) View.VISIBLE else View.GONE
+        binding.sourceBar.visibility = if (uiVisible) View.VISIBLE else View.GONE
+        binding.localHeader.visibility = if (uiVisible) View.VISIBLE else View.GONE
+        binding.localList.visibility = if (uiVisible) View.VISIBLE else View.GONE
+    }
+
     private fun playUrl(url: String, mimeType: String? = null) {
         releaseKernel()
-        val k = Media3Kernel(this)
+        val k = KernelFactory.create(this)
         k.setListener(kernelListener)
         kernel = k
-        k.prepare(KernelMediaSource(uri = url, mimeType = mimeType))
+        currentMediaId = url
+        // 渲染挂载：连接就绪后内核自动把 MediaController 挂给 PlayerView
+        (k as? Media3ControllerKernel)?.attachPlayerView(binding.playerView)
+        // 断点续播：读上次位置，>0 则从断点起播
+        val startPos = positionStore.get(url)
+        // MediaController 连接 Service 是异步的，kernel 内部已做 pending 暂存，UI 层无需感知
+        k.prepare(KernelMediaSource(uri = url, mimeType = mimeType, startPositionMs = startPos))
         k.play()
     }
 
@@ -180,7 +239,15 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     override fun onStop() {
         super.onStop()
-        releaseKernel() // 视频类 App：进后台即释放（后台续播是 V0.4 MediaSession 的事）
+        // 退出前落盘当前进度（07 专题二：onStop 节点保存 currentPosition）
+        val k = kernel
+        val mediaId = currentMediaId
+        if (k != null && mediaId != null) {
+            positionStore.save(mediaId, k.currentPositionMs, k.durationMs)
+        }
+        // 释放 Controller 但不销毁 Service：播放转入后台继续（07 专题一），
+        // 返回 App 后重新点选即从断点恢复
+        releaseKernel()
     }
 
     private fun releaseKernel() {
