@@ -64,15 +64,32 @@
             android:text="@string/local_refresh" />
     </LinearLayout>
 
-    <TextView
+    <LinearLayout
         android:id="@+id/localHeader"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
-        android:text="@string/local_header"
-        android:textStyle="bold"
-        app:layout_constraintTop_toBottomOf="@id/sourceBar" />
+        app:layout_constraintTop_toBottomOf="@id/sourceBar">
+
+        <TextView
+            android:id="@+id/localTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/local_header"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnSortLocal"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:text="@string/local_sort_name" />
+    </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/localList"

@@ -41,7 +41,7 @@
 - [x] 弃用默认 control view，自定义 Controller 层：播放/暂停、进度条、时长/剩余时间
 - [x] 手势：单击显隐控制栏、双击播放暂停、水平滑快进、左侧上下滑亮度、右侧上下滑音量
 - [ ] 横竖屏：全屏切换（已实现按钮切换横竖屏；重力感应开关、方向锁定待做）
-- [ ] 锁屏按钮、倍速菜单
+- [ ] 锁屏按钮（倍速菜单已做，见 V0.5）
 - 参考：dkplayer 的 Controller 抽象；GSY 的手势处理（docs/learning/03 R6 小结已实测落地）
 - 验收：完整手势交互流畅，无状态错乱（如暂停态手势误触）——待真机/模拟器验证
 
@@ -50,7 +50,7 @@
 - [x] 播放状态机统一管理（KernelState 7 态：IDLE/PREPARING/BUFFERING/READY/PLAYING/PAUSED/ENDED）
 - [x] 错误处理：结构化 KernelError（NETWORK/PROTOCOL/DECODE/UNSUPPORTED/UNKNOWN 分类）+ Toast 提示（自动重试 V0.4 完善）；BEHIND_LIVE_WINDOW 直播自愈
 - [x] 本地视频扫描：MediaStore API 拿全盘视频列表（权限动态申请 READ_MEDIA_VIDEO）
-- [ ] 文件夹分组浏览、排序（待做）
+- [x] 文件夹分组浏览、排序（V0.5 补齐：BUCKET_DISPLAY_NAME 分组 + 名称/大小/时长循环排序）
 - [x] 进度轮询收口到内核层（onProgressChanged 事件驱动，UI 零轮询）
 - 验收：App 启动后点"本地"刷新列表、点选即播 ✅（代码层完成，真机验证待环境）；网络流三按钮（MP4/HLS/DASH）继续可用
 
@@ -65,11 +65,13 @@
 
 ### V0.5 进阶能力（按兴趣选做）
 - [x] 边播边缓存：PlaybackCache 应用级单例（SimpleCache + LRU 256MB 驱逐）+ CacheDataSource.Factory 注入 DefaultMediaSourceFactory（V0.5 第一项）
-- [ ] 视频比例切换：适应/填充/拉伸/16:9/4:3（待做）
+- [x] 视频比例切换：控制器"比例"按钮循环 FIT/FILL/ZOOM/FIXED_WIDTH/FIXED_HEIGHT（resizeMode）
+- [x] 倍速播放：SpeedSelectable 扩展接口（档位+查询）+ Media3 PlaybackParameters / ijk setSpeed（soundtouch 变速不变调）+ 倍速对话框
+- [x] 引入 ijkplayer 第二内核：IjkPlayerKernel 实现 KernelPlayer（playWhenReady 模拟、onInfo 状态机、Surface 桥接渲染分离）+ KernelFactory.USE_MEDIA3 编译期开关——验证了 06 草案抽象成立
 - [ ] 镜像、亮度滤镜（GL 渲染，待做）
-- [ ] 引入 ijkplayer 第二内核，实现内核切换（验证 06 草案的抽象，待做）
 - [ ] 小窗悬浮播放（待做）
 - [ ] Android TV 焦点适配（待做）
+- ijk 已知限制（07 坑清单）：外挂字幕/轨道切换不实现（弱支持，能力探测自动隐藏）；双声道音量 no-op；currentSpeed 为记忆值非查询
 
 ### 每期收尾
 - 打 git tag（v0.1、v0.2…）；CHANGELOG 记一行

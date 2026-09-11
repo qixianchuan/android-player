@@ -34,6 +34,8 @@ class PlayerControllerView @JvmOverloads constructor(
         fun onToggleFullscreen()
         fun onPickSubtitle()
         fun onShowTracks()
+        fun onCycleResizeMode()
+        fun onShowSpeedPicker()
     }
 
     private var host: Host? = null
@@ -46,6 +48,8 @@ class PlayerControllerView @JvmOverloads constructor(
     private val btnFullscreen: TextView
     private val btnSubtitle: TextView
     private val btnTracks: TextView
+    private val btnRatio: TextView
+    private val btnSpeed: TextView
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -94,11 +98,15 @@ class PlayerControllerView @JvmOverloads constructor(
         btnFullscreen = findViewById(R.id.btnFullscreen)
         btnSubtitle = findViewById(R.id.btnSubtitle)
         btnTracks = findViewById(R.id.btnTracks)
+        btnRatio = findViewById(R.id.btnRatio)
+        btnSpeed = findViewById(R.id.btnSpeed)
 
         btnPlayPause.setOnClickListener { togglePlayPause() }
         btnFullscreen.setOnClickListener { host?.onToggleFullscreen() }
         btnSubtitle.setOnClickListener { host?.onPickSubtitle() }
         btnTracks.setOnClickListener { host?.onShowTracks() }
+        btnRatio.setOnClickListener { host?.onCycleResizeMode() }
+        btnSpeed.setOnClickListener { host?.onShowSpeedPicker() }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {

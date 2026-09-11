@@ -17,7 +17,9 @@ import com.atomcode.androidplayer.kernel.KernelListener
 import com.atomcode.androidplayer.kernel.KernelMediaSource
 import com.atomcode.androidplayer.kernel.KernelPlayer
 import com.atomcode.androidplayer.kernel.KernelState
+import com.atomcode.androidplayer.kernel.IjkPlayerKernel
 import com.atomcode.androidplayer.kernel.Media3ControllerKernel
+import com.atomcode.androidplayer.kernel.SpeedSelectable
 import com.atomcode.androidplayer.kernel.TrackSelectable
 import com.atomcode.androidplayer.playback.PlaybackPositionStore
 
@@ -122,6 +124,48 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         )
     }
 
+    // 视频比例切换（V0.5）：循环 resizeMode，Tip 实时反馈当前模式
+    override fun onCycleResizeMode() {
+        val modes = intArrayOf(
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL,
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH,
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT,
+        )
+        val names = listOf(
+            getString(R.string.ratio_fit),
+            getString(R.string.ratio_fill),
+            getString(R.string.ratio_zoom),
+            getString(R.string.ratio_fixed_width),
+            getString(R.string.ratio_fixed_height),
+        )
+        val current = binding.playerView.resizeMode
+        val next = modes.indexOf(current).let { if (it < 0) 0 else (it + 1) % modes.size }
+        binding.playerView.resizeMode = modes[next]
+        android.widget.Toast.makeText(this, names[next], android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    // 倍速播放（V0.5，06 草案 SpeedSelectable 可选扩展接口）
+    override fun onShowSpeedPicker() {
+        val speedKernel = kernel as? SpeedSelectable
+        if (speedKernel == null) {
+            android.widget.Toast.makeText(this, R.string.speed_unsupported, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val presets = speedKernel.speedPresets
+        val labels = presets.map { "${it}x" }.toTypedArray()
+        val current = speedKernel.currentSpeed()
+        val checked = presets.indexOfFirst { it == current }.let { if (it < 0) -1 else it }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.ctrl_speed)
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                speedKernel.setSpeed(presets[which])
+                dialog.dismiss()
+            }
+            .show()
+    }
+
     // 清晰度/音轨/字幕轨切换（06 草案 TrackSelectable 可选扩展接口）
     override fun onShowTracks() {
         val selectable = kernel as? TrackSelectable
@@ -189,8 +233,12 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         k.setListener(kernelListener)
         kernel = k
         currentMediaId = url
-        // 渲染挂载：连接就绪后内核自动把 MediaController 挂给 PlayerView
-        (k as? Media3ControllerKernel)?.attachPlayerView(binding.playerView)
+        // 渲染挂载：连接就绪后内核自动把 MediaController 挂给 PlayerView；
+        // ijk 内核则从 PlayerView 取 Surface 桥接（两内核渲染入口不同，见 06 草案）
+        when (k) {
+            is Media3ControllerKernel -> k.attachPlayerView(binding.playerView)
+            is IjkPlayerKernel -> k.attachPlayerView(binding.playerView)
+        }
         // 断点续播：读上次位置，>0 则从断点起播
         val startPos = positionStore.get(url)
         // MediaController 连接 Service 是异步的，kernel 内部已做 pending 暂存，UI 层无需感知
@@ -206,7 +254,16 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         k.play()
     }
 
-    // ---------- 本地视频库（V0.3：MediaStore 扫描，需要读权限） ----------
+    // ---------- 本地视频库（V0.3：MediaStore 扫描；V0.5：文件夹分组 + 排序） ----------
+
+    /** 排序模式循环顺序（点"排序"按钮循环切换） */
+    private enum class SortMode(val labelRes: Int) {
+        NAME(R.string.local_sort_name),
+        SIZE(R.string.local_sort_size),
+        DURATION(R.string.local_sort_duration),
+    }
+
+    private var sortMode = SortMode.NAME
 
     private fun setupLocalVideos() {
         binding.btnRefreshLocal.setOnClickListener {
@@ -216,8 +273,20 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
                 loadLocalVideos()
             }
         }
+        binding.btnSortLocal.setOnClickListener { cycleSortMode() }
         binding.localList.layoutManager = LinearLayoutManager(this)
         binding.localList.adapter = VideoAdapter { source -> playUrl(source) }
+    }
+
+    /** 排序模式循环：名称 → 大小 → 时长 → 名称，按钮文字同步更新后重排 */
+    private fun cycleSortMode() {
+        sortMode = when (sortMode) {
+            SortMode.NAME -> SortMode.SIZE
+            SortMode.SIZE -> SortMode.DURATION
+            SortMode.DURATION -> SortMode.NAME
+        }
+        binding.btnSortLocal.setText(sortMode.labelRes)
+        loadLocalVideos()
     }
 
     private fun hasReadPermission(): Boolean =
@@ -250,33 +319,77 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             android.provider.MediaStore.Video.Media._ID,
             android.provider.MediaStore.Video.Media.DISPLAY_NAME,
             android.provider.MediaStore.Video.Media.DURATION,
+            android.provider.MediaStore.Video.Media.SIZE,
+            android.provider.MediaStore.Video.Media.BUCKET_DISPLAY_NAME, // 所在文件夹名（分组用）
         )
         contentResolver.query(collection, projection, null, null, null)?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media._ID)
             val nameCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media.DISPLAY_NAME)
+            val durCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media.DURATION)
+            val sizeCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media.SIZE)
+            val bucketCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
             while (cursor.moveToNext()) {
                 val contentUri = android.content.ContentUris.withAppendedId(collection, cursor.getLong(idCol))
-                list.add(LocalVideo(contentUri.toString(), cursor.getString(nameCol) ?: ""))
+                list.add(
+                    LocalVideo(
+                        uri = contentUri.toString(),
+                        name = cursor.getString(nameCol) ?: "",
+                        durationMs = cursor.getLong(durCol),
+                        sizeBytes = cursor.getLong(sizeCol),
+                        folder = cursor.getString(bucketCol) ?: "其他",
+                    )
+                )
             }
         }
-        (binding.localList.adapter as? VideoAdapter)?.submit(list)
+        // 分组：按文件夹聚合，文件夹间按名称排序；组内按当前排序模式排
+        val grouped = list.groupBy { it.folder }
+            .toSortedMap(compareBy { it })
+            .map { (folder, videos) ->
+                val sorted = when (sortMode) {
+                    SortMode.NAME -> videos.sortedBy { it.name.lowercase() }
+                    SortMode.SIZE -> videos.sortedByDescending { it.sizeBytes }
+                    SortMode.DURATION -> videos.sortedByDescending { it.durationMs }
+                }
+                folder to sorted
+            }
+        (binding.localList.adapter as? VideoAdapter)?.submit(grouped)
     }
 
-    data class LocalVideo(val uri: String, val name: String)
+    data class LocalVideo(
+        val uri: String,
+        val name: String,
+        val durationMs: Long = 0L,
+        val sizeBytes: Long = 0L,
+        val folder: String = "",
+    )
+
+    /** 列表行：文件夹头 或 视频（分组浏览模型） */
+    private sealed class Row {
+        data class Folder(val name: String) : Row()
+        data class Video(val item: LocalVideo) : Row()
+    }
 
     private class VideoAdapter(
         private val onClick: (String) -> Unit,
-    ) : RecyclerView.Adapter<VideoAdapter.VH>() {
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-        private val items = mutableListOf<LocalVideo>()
+        private val rows = mutableListOf<Row>()
 
-        fun submit(list: List<LocalVideo>) {
-            items.clear()
-            items.addAll(list)
+        fun submit(grouped: List<Pair<String, List<LocalVideo>>>) {
+            rows.clear()
+            grouped.forEach { (folder, videos) ->
+                if (videos.isNotEmpty()) {
+                    rows.add(Row.Folder(folder))
+                    videos.forEach { rows.add(Row.Video(it)) }
+                }
+            }
             notifyDataSetChanged()
         }
 
         class VH(val text: TextView) : RecyclerView.ViewHolder(text)
+
+        override fun getItemViewType(position: Int): Int =
+            if (rows[position] is Row.Folder) TYPE_FOLDER else TYPE_VIDEO
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
             VH(
@@ -284,14 +397,45 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
                     .inflate(android.R.layout.simple_list_item_1, parent, false) as TextView
             )
 
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val item = items[position]
-            holder.text.text = item.name
-            holder.text.setPadding(32, 24, 32, 24)
-            holder.text.setOnClickListener { onClick(item.uri) }
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val text = (holder as VH).text
+            when (val row = rows[position]) {
+                is Row.Folder -> {
+                    text.text = "📁 ${row.name}"
+                    text.setPadding(32, 24, 32, 12)
+                    text.isEnabled = false
+                    text.setOnClickListener(null)
+                }
+                is Row.Video -> {
+                    val v = row.item
+                    val meta = formatMeta(v)
+                    text.text = if (meta.isEmpty()) v.name else "${v.name}（$meta）"
+                    text.setPadding(64, 16, 32, 16)
+                    text.isEnabled = true
+                    text.setOnClickListener { onClick(v.uri) }
+                }
+            }
         }
 
-        override fun getItemCount(): Int = items.size
+        private fun formatMeta(v: LocalVideo): String {
+            val parts = mutableListOf<String>()
+            if (v.durationMs > 0) {
+                val totalSec = v.durationMs / 1000
+                parts.add("%02d:%02d".format(totalSec / 60, totalSec % 60))
+            }
+            if (v.sizeBytes > 0) {
+                val mb = v.sizeBytes / (1024.0 * 1024.0)
+                parts.add(if (mb >= 1024) "%.2fGB".format(mb / 1024) else "%.1fMB".format(mb))
+            }
+            return parts.joinToString(" · ")
+        }
+
+        override fun getItemCount(): Int = rows.size
+
+        private companion object {
+            const val TYPE_FOLDER = 0
+            const val TYPE_VIDEO = 1
+        }
     }
 
     override fun onDestroy() {

@@ -68,5 +68,6 @@
 | 2026-09-11 | v0.9 | R6 验收通过：03 补 dkplayer 状态机与手势实测（10 态×3 形态两轴、手势门卫/半屏分屏/UP 才 seek/组件化分发）+ V0.2 控制器设计要点 |
 | 2026-09-11 | v1.0 | R7 验收通过：03 补 GSY 精读（六层结构、Manager 单活跃内核与桥模式、ListVideoUtil 列表播放 View 移栽/几何保存/动画全屏原理）。R7 攒批待提交 |
 | 2026-09-11 | v1.1 | R8 验收通过：新增《06-内核抽象层设计草案》（iPlayer IMediaPlayer 对照、KernelPlayer 核心接口+可选扩展、"最小稳定核心"结论）；04 计划产出编号修正（草案 05→06、专题笔记 06→07） |
-| 2026-09-11 | v1.2 | R9 验收通过：新增《07-功能专题笔记》（MediaSessionService 后台播放/断点续播/PiP，含官方 API 与坑清单）；字幕官方页 404 记入 99 清单 |
-| 2026-09-11 | v1.3 | R10 验收通过 + 学习阶段完结：03 补 ijkplayer Java 层架构与 module.sh 裁剪体系、路线复盘；07 回填字幕专题（SubtitleConfiguration，99 清单消项）；03 修正 dkplayer 仓库地址。R1~R10 全部验收，随时可启动 V0.1 编码 |
+ | 2026-09-11 | v1.2 | R9 验收通过：新增《07-功能专题笔记》（MediaSessionService 后台播放/断点续播/PiP，含官方 API 与坑清单）；字幕官方页 404 记入 99 清单 |
+ | 2026-09-11 | v1.3 | R10 验收通过 + 学习阶段完结：03 补 ijkplayer Java 层架构与 module.sh 裁剪体系、路线复盘；07 回填字幕专题（SubtitleConfiguration，99 清单消项）；03 修正 dkplayer 仓库地址。R1~R10 全部验收，随时可启动 V0.1 编码 |
+| 2026-09-11 | v1.4 | V0.5 四轮迭代（比例/倍速/ijk 第二内核/本地分组排序）：06 草案抽象经 IjkPlayerKernel 实测成立（playWhenReady 模拟、能力探测隐藏弱支持项）；沉淀 ijk 已知限制：holderCallback 只加不移除、loop 需 prepare 前设置、currentSpeed 为记忆值 |

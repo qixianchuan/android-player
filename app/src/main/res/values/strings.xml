@@ -9,6 +9,17 @@
     <string name="ctrl_fullscreen">全屏</string>
     <string name="ctrl_subtitle">字幕</string>
     <string name="ctrl_tracks">轨道</string>
+    <string name="ctrl_ratio">比例</string>
+    <string name="ctrl_speed">倍速</string>
+    <string name="speed_unsupported">当前内核不支持倍速</string>
+    <string name="local_sort_name">排序：名称</string>
+    <string name="local_sort_size">排序：大小</string>
+    <string name="local_sort_duration">排序：时长</string>
+    <string name="ratio_fit">适应</string>
+    <string name="ratio_fill">填充</string>
+    <string name="ratio_zoom">裁剪放大</string>
+    <string name="ratio_fixed_width">固定宽</string>
+    <string name="ratio_fixed_height">固定高</string>
     <string name="track_auto">自动</string>
     <string name="track_empty">当前无可切换轨道</string>
     <string name="subtitle_selected">已选择字幕，下次播放生效</string>

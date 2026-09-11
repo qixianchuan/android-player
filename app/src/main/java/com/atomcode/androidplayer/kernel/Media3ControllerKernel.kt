@@ -22,7 +22,7 @@ import com.google.common.util.concurrent.MoreExecutors
  * - 事件经 Media3EventBridge 翻译成 KernelState/KernelError
  * - 进度轮询收口在本层（500ms 主线程模型）
  */
-class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable {
+class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -182,6 +182,15 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable {
             .addOverride(override)
             .setDisabledTrackTypes(disabledTypes.distinct())
             .build()
+    }
+
+    // —— SpeedSelectable：查询 + KernelPlayer.setSpeed 的 Media3 映射 ——
+
+    override fun currentSpeed(): Float = controller?.playbackParameters?.speed ?: 1.0f
+
+    override fun setSpeed(speed: Float) {
+        val c = controller ?: return
+        c.playbackParameters = c.playbackParameters.buildUpon().setSpeed(speed).build()
     }
 
     // —— KernelPlayer：生命周期 ——

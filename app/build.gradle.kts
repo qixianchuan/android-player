@@ -49,4 +49,9 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.datasource)
     implementation(libs.media3.common)
+    // ijkplayer 第二内核（V0.5）：java 层 + 三种 ABI 的 so
+    implementation(libs.ijkplayer.java)
+    implementation(libs.ijkplayer.armv7a)
+    implementation(libs.ijkplayer.arm64)
+    implementation(libs.ijkplayer.x86_64)
 }
