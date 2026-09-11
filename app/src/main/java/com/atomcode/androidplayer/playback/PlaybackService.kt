@@ -30,6 +30,12 @@ class PlaybackService : MediaSessionService() {
                     .build(),
                 /* handleAudioFocus = */ true,
             )
+            // V0.5：边播边缓存——DataSource 层注入缓存（docs/learning/01 R4 小结），
+            // 所有 MediaItem 的网络读取自动经缓存，对上层业务透明
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this)
+                    .setDataSourceFactory(PlaybackCache.cacheDataSourceFactory(this))
+            )
             .build()
         mediaSession = MediaSession.Builder(this, player).build()
     }

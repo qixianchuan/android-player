@@ -61,5 +61,23 @@
             android:minWidth="0dp"
             android:layout_marginStart="8dp"
             android:text="@string/ctrl_fullscreen" />
+
+        <Button
+            android:id="@+id/btnSubtitle"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:layout_marginStart="8dp"
+            android:text="@string/ctrl_subtitle" />
+
+        <Button
+            android:id="@+id/btnTracks"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:layout_marginStart="8dp"
+            android:text="@string/ctrl_tracks" />
     </LinearLayout>
 </merge>

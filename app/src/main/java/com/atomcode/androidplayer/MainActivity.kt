@@ -18,6 +18,7 @@ import com.atomcode.androidplayer.kernel.KernelMediaSource
 import com.atomcode.androidplayer.kernel.KernelPlayer
 import com.atomcode.androidplayer.kernel.KernelState
 import com.atomcode.androidplayer.kernel.Media3ControllerKernel
+import com.atomcode.androidplayer.kernel.TrackSelectable
 import com.atomcode.androidplayer.playback.PlaybackPositionStore
 
 /**
@@ -36,6 +37,29 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     // 断点续播（07 专题二）：mediaId 主键持久化
     private val positionStore by lazy { PlaybackPositionStore(this) }
     private var currentMediaId: String? = null
+
+    // 外挂字幕（07 专题四）：选一次记住，下次播放自动带上；再次选择替换
+    private var subtitleUri: String? = null
+    private var subtitleMimeType: String? = null
+
+    private val subtitlePicker =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                subtitleUri = uri.toString()
+                subtitleMimeType = resolveSubtitleMime(uri)
+                android.widget.Toast.makeText(this, R.string.subtitle_selected, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+
+    /** 字幕 MIME 推断：系统对 .srt 常返回 text/plain（无法被 Media3 解析为字幕），按扩展名兜底 */
+    private fun resolveSubtitleMime(uri: android.net.Uri): String {
+        val fromSystem = contentResolver.getType(uri)
+        if (fromSystem != null && fromSystem != "text/plain") return fromSystem
+        return when (uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()) {
+            "vtt", "webvtt" -> androidx.media3.common.MimeTypes.TEXT_VTT
+            else -> androidx.media3.common.MimeTypes.APPLICATION_SUBRIP // srt 及未知扩展默认 SRT
+        }
+    }
 
     private val kernelListener = object : KernelListener {
         override fun onStateChanged(state: KernelState) {
@@ -85,6 +109,37 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         } else {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         }
+    }
+
+    // 外挂字幕选择（07 专题四）：打开系统文件选择器，支持 SRT/WebVTT
+    override fun onPickSubtitle() {
+        subtitlePicker.launch(
+            arrayOf(
+                "application/x-subrip",
+                "text/vtt",
+                "text/plain", // 部分 ROM 把 .srt 识别为 text/plain
+            )
+        )
+    }
+
+    // 清晰度/音轨/字幕轨切换（06 草案 TrackSelectable 可选扩展接口）
+    override fun onShowTracks() {
+        val selectable = kernel as? TrackSelectable
+        val tracks = selectable?.availableTracks()
+        if (tracks.isNullOrEmpty()) {
+            android.widget.Toast.makeText(this, R.string.track_empty, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        // 自动 + 各轨道
+        val labels = mutableListOf(getString(R.string.track_auto))
+        labels.addAll(tracks.map { it.label })
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.ctrl_tracks)
+            .setItems(labels.toTypedArray()) { _, which ->
+                // which==0 → 恢复自动；否则按 TrackInfo.index（真实 groups 下标）选中
+                selectable.selectTrack(if (which == 0) null else tracks[which - 1].index)
+            }
+            .show()
     }
 
     // ---------- 画中画 PiP（V0.4，专题依据 docs/learning/07 专题三） ----------
@@ -139,7 +194,15 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // 断点续播：读上次位置，>0 则从断点起播
         val startPos = positionStore.get(url)
         // MediaController 连接 Service 是异步的，kernel 内部已做 pending 暂存，UI 层无需感知
-        k.prepare(KernelMediaSource(uri = url, mimeType = mimeType, startPositionMs = startPos))
+        k.prepare(
+            KernelMediaSource(
+                uri = url,
+                mimeType = mimeType,
+                startPositionMs = startPos,
+                subtitleUri = subtitleUri,
+                subtitleMimeType = subtitleMimeType,
+            )
+        )
         k.play()
     }
 

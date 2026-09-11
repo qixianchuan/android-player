@@ -68,4 +68,7 @@ data class KernelMediaSource(
     val mimeType: String? = null, // 网络流类型不明确时显式指定（如 HLS/DASH）
     /** 断点续播起始位置（毫秒，<=0 从头播），由 store 读出后传入（V0.4） */
     val startPositionMs: Long = 0L,
+    /** 外挂字幕（V0.4 收尾，07 专题四）：可选一条 SRT/WebVTT 字幕轨 */
+    val subtitleUri: String? = null,
+    val subtitleMimeType: String? = null, // 如 MimeTypes.APPLICATION_SUBRIP
 )

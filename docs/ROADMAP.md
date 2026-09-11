@@ -58,18 +58,18 @@
 - [x] 记忆播放位置（断点续播）：PlaybackPositionStore（mediaId 主键、>95% 清除、防抖、直播跳过），prepare 支持 startPositionMs
 - [x] MediaSession 集成：PlaybackService（媒体所有权归 Service）+ Media3ControllerKernel（MediaController 驱动）；后台播放、通知栏控制、线控
 - [x] 画中画 PiP：autoEnterEnabled 随播放状态更新（暂停态不自动进入）、模式回调切 UI
-- [ ] 外挂字幕（SRT）加载与切换（下批做）
-- [ ] 音轨/清晰度切换（多码率源，依赖 TrackSelectable 扩展接口，待做）
-- 依据：docs/learning/07 专题一/二/三；事件翻译桥抽取为 Media3EventBridge（Media3Kernel 本地实例方案退役，播放统一走 Service）
-- 验收：播放中回桌面声音继续、通知栏可控制；滑回主屏自动进 PiP；再次点选同视频从断点续播（代码层完成，真机验证待环境）
+- [x] 外挂字幕（SRT/WebVTT）：KernelMediaSource 字幕轨 + 控制器"字幕"按钮 + 系统文件选择器（MIME 按扩展名兜底）
+- [x] 音轨/清晰度切换：TrackSelectable 可选扩展接口（06 草案 §四）+ Media3 实现 + 控制器"轨道"按钮对话框
+- 依据：docs/learning/07 专题一/二/三/四；事件翻译桥抽取为 Media3EventBridge（Media3Kernel 本地实例方案退役，播放统一走 Service）
+- 验收：播放中回桌面声音继续、通知栏可控制；滑回主屏自动进 PiP；再次点选同视频从断点续播；字幕/轨道切换可选（代码层完成，真机验证待环境）
 
 ### V0.5 进阶能力（按兴趣选做）
-- [ ] 边播边缓存：media3 SimpleCache（网络视频二次打开秒开）
-- [ ] 视频比例切换：适应/填充/拉伸/16:9/4:3
-- [ ] 镜像、亮度滤镜（GL 渲染）
-- [ ] 引入 ijkplayer 第二内核，实现内核切换（验证 V0.3 的抽象）
-- [ ] 小窗悬浮播放
-- [ ] Android TV 焦点适配
+- [x] 边播边缓存：PlaybackCache 应用级单例（SimpleCache + LRU 256MB 驱逐）+ CacheDataSource.Factory 注入 DefaultMediaSourceFactory（V0.5 第一项）
+- [ ] 视频比例切换：适应/填充/拉伸/16:9/4:3（待做）
+- [ ] 镜像、亮度滤镜（GL 渲染，待做）
+- [ ] 引入 ijkplayer 第二内核，实现内核切换（验证 06 草案的抽象，待做）
+- [ ] 小窗悬浮播放（待做）
+- [ ] Android TV 焦点适配（待做）
 
 ### 每期收尾
 - 打 git tag（v0.1、v0.2…）；CHANGELOG 记一行

@@ -32,6 +32,8 @@ class PlayerControllerView @JvmOverloads constructor(
     interface Host {
         val kernelRef: KernelPlayer?
         fun onToggleFullscreen()
+        fun onPickSubtitle()
+        fun onShowTracks()
     }
 
     private var host: Host? = null
@@ -42,6 +44,8 @@ class PlayerControllerView @JvmOverloads constructor(
     private val seekBar: SeekBar
     private val timeText: TextView
     private val btnFullscreen: TextView
+    private val btnSubtitle: TextView
+    private val btnTracks: TextView
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -88,9 +92,13 @@ class PlayerControllerView @JvmOverloads constructor(
         seekBar = findViewById(R.id.seekBar)
         timeText = findViewById(R.id.timeText)
         btnFullscreen = findViewById(R.id.btnFullscreen)
+        btnSubtitle = findViewById(R.id.btnSubtitle)
+        btnTracks = findViewById(R.id.btnTracks)
 
         btnPlayPause.setOnClickListener { togglePlayPause() }
         btnFullscreen.setOnClickListener { host?.onToggleFullscreen() }
+        btnSubtitle.setOnClickListener { host?.onPickSubtitle() }
+        btnTracks.setOnClickListener { host?.onShowTracks() }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {

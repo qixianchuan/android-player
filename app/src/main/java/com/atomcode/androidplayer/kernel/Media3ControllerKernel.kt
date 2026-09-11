@@ -1,9 +1,11 @@
 package com.atomcode.androidplayer.kernel
 
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -20,7 +22,7 @@ import com.google.common.util.concurrent.MoreExecutors
  * - 事件经 Media3EventBridge 翻译成 KernelState/KernelError
  * - 进度轮询收口在本层（500ms 主线程模型）
  */
-class Media3ControllerKernel(context: Context) : KernelPlayer {
+class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -118,6 +120,70 @@ class Media3ControllerKernel(context: Context) : KernelPlayer {
         }, MoreExecutors.directExecutor())
     }
 
+    // —— TrackSelectable（06 草案 §四）：Media3 的 TrackSelection 能力映射 ——
+
+    override fun availableTracks(): List<TrackInfo> {
+        val c = controller ?: return emptyList()
+        val tracks = c.currentTracks
+        if (!tracks.isTypeSupported(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
+            return emptyList()
+        }
+        val result = mutableListOf<TrackInfo>()
+        tracks.groups.forEachIndexed { groupIndex, group ->
+            val type = when (group.type) {
+                C.TRACK_TYPE_VIDEO -> TrackType.VIDEO
+                C.TRACK_TYPE_AUDIO -> TrackType.AUDIO
+                C.TRACK_TYPE_TEXT -> TrackType.TEXT
+                else -> return@forEachIndexed
+            }
+            // 一组 = 一个渲染器的可选轨道集合，label 取第一条轨的格式名
+            val format = group.getTrackFormat(0)
+            val label = when (type) {
+                TrackType.VIDEO -> format.label?.takeIf { it.isNotBlank() }
+                    ?: "${format.width}x${format.height}"
+                TrackType.AUDIO -> format.language?.takeIf { it.isNotBlank() }
+                    ?: format.label?.takeIf { it.isNotBlank() }
+                    ?: "audio"
+                TrackType.TEXT -> format.label?.takeIf { it.isNotBlank() }
+                    ?: format.language?.takeIf { it.isNotBlank() }
+                    ?: "subtitle"
+            }
+            result.add(TrackInfo(type, groupIndex, label, group.isSelected))
+        }
+        return result
+    }
+
+    override fun selectTrack(index: Int?) {
+        val c = controller ?: return
+        if (index == null) {
+            // 恢复自动选择
+            c.trackSelectionParameters = c.trackSelectionParameters
+                .buildUpon().setForceDisabledRenderers(emptyList()).build()
+            return
+        }
+        // TrackInfo.index 是 groups 下标（可能大于 availableTracks 列表下标），
+        // 所以这里必须用 groups 校验，不能用列表下标
+        if (index !in c.currentTracks.groups.indices) return
+        c.setTrackSelectionParameters(selectingGroup(c, index))
+    }
+
+    /** 构建"仅选中 index 组"的选择参数（同类型组间互斥，跨类型互不影响） */
+    private fun selectingGroup(c: MediaController, index: Int): androidx.media3.common.TrackSelectionParameters {
+        val targetGroup = c.currentTracks.groups.getOrNull(index) ?: return c.trackSelectionParameters
+        val override = androidx.media3.common.TrackSelectionOverride(targetGroup, listOf(0))
+        val disabledTypes = mutableListOf<Int>()
+        c.currentTracks.groups.forEachIndexed { i, group ->
+            if (i != index && group.type == targetGroup.type) {
+                disabledTypes += group.type
+            }
+        }
+        return c.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(targetGroup.type)
+            .addOverride(override)
+            .setDisabledTrackTypes(disabledTypes.distinct())
+            .build()
+    }
+
     // —— KernelPlayer：生命周期 ——
 
     override fun prepare(source: KernelMediaSource) {
@@ -142,6 +208,19 @@ class Media3ControllerKernel(context: Context) : KernelPlayer {
             .setUri(source.uri)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(source.uri.substringAfterLast('/')).build())
         source.mimeType?.let { builder.setMimeType(it) }
+        // 外挂字幕（07 专题四）：MIME 必填，选中的默认标记 SELECTION_FLAG_DEFAULT
+        source.subtitleUri?.let { subUri ->
+            source.subtitleMimeType?.let { subMime ->
+                builder.setSubtitleConfigurations(
+                    listOf(
+                        MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUri))
+                            .setMimeType(subMime)
+                            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                            .build()
+                    )
+                )
+            }
+        }
         val item = builder.build()
         if (source.startPositionMs > 0L) {
             c.setMediaItem(item, source.startPositionMs)

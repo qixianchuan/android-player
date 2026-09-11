@@ -7,6 +7,11 @@
     <string name="ctrl_play">播放</string>
     <string name="ctrl_pause">暂停</string>
     <string name="ctrl_fullscreen">全屏</string>
+    <string name="ctrl_subtitle">字幕</string>
+    <string name="ctrl_tracks">轨道</string>
+    <string name="track_auto">自动</string>
+    <string name="track_empty">当前无可切换轨道</string>
+    <string name="subtitle_selected">已选择字幕，下次播放生效</string>
     <string name="ctrl_time">%1$s/%2$s</string>
     <string name="ctrl_seek_tip">%1$s（%2$s）</string>
     <string name="ctrl_brightness_tip">亮度 %1$d%%</string>
