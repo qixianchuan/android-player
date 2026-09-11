@@ -62,3 +62,5 @@
 | 2026-09-11 | v0.5 | R2 验收通过：02 补读后小结 8 条（官方 hello-world/playback-app）；05 完成 E2（官方文档镜像域可达性），沉淀"官方文档走 google.cn 镜像"经验 |
 | 2026-09-11 | v0.6 | R3 验收通过：02 补官方《监听播放器事件》沉淀（状态流转图、isPlaying 三条件、onEvents 选型、PlayerMessage、EventLogger）+ 自测题参考答案；R1+R2 首批已提交推送（9ad50a5） |
 | 2026-09-11 | v0.7 | R4 验收通过：01 补协议→MediaSource 实现映射、SimpleCache/CacheDataSource 边播边缓存机制、HTTP 栈可替换；99 清单消项 1 条（代理缓存 vs SimpleCache）。R3+R4 攒批待提交 |
+| 2026-09-11 | v0.8 | R5 验收通过：03 补 dkplayer 内核抽象实测（AbstractPlayer 接口清单、Android/Exo 两内核翻译差异、最小公倍数设计）；仓库补齐根 README.md 与 .gitignore；R5 攒批待提交 |
+| 2026-09-11 | v0.9 | R6 验收通过：03 补 dkplayer 状态机与手势实测（10 态×3 形态两轴、手势门卫/半屏分屏/UP 才 seek/组件化分发）+ V0.2 控制器设计要点 |

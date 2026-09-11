@@ -1,0 +1,25 @@
+# Gradle / Android build
+.gradle/
+build/
+app/build/
+*/build/
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Android Studio captures
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Logs / crash
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
