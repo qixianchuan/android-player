@@ -36,6 +36,8 @@ class PlayerControllerView @JvmOverloads constructor(
         fun onShowTracks()
         fun onCycleResizeMode()
         fun onShowSpeedPicker()
+        fun onToggleOrientationLock()
+        val isOrientationLocked: Boolean
     }
 
     private var host: Host? = null
@@ -50,6 +52,7 @@ class PlayerControllerView @JvmOverloads constructor(
     private val btnTracks: TextView
     private val btnRatio: TextView
     private val btnSpeed: TextView
+    private val btnLock: TextView
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -100,6 +103,7 @@ class PlayerControllerView @JvmOverloads constructor(
         btnTracks = findViewById(R.id.btnTracks)
         btnRatio = findViewById(R.id.btnRatio)
         btnSpeed = findViewById(R.id.btnSpeed)
+        btnLock = findViewById(R.id.btnLock)
 
         btnPlayPause.setOnClickListener { togglePlayPause() }
         btnFullscreen.setOnClickListener { host?.onToggleFullscreen() }
@@ -107,6 +111,10 @@ class PlayerControllerView @JvmOverloads constructor(
         btnTracks.setOnClickListener { host?.onShowTracks() }
         btnRatio.setOnClickListener { host?.onCycleResizeMode() }
         btnSpeed.setOnClickListener { host?.onShowSpeedPicker() }
+        btnLock.setOnClickListener {
+            host?.onToggleOrientationLock()
+            updateLockText()
+        }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
@@ -124,6 +132,13 @@ class PlayerControllerView @JvmOverloads constructor(
 
     fun bind(host: Host) {
         this.host = host
+        updateLockText()
+    }
+
+    /** 锁按钮文字跟随 Host 状态（bind 时同步一次，点击后由 onToggle 再调） */
+    private fun updateLockText() {
+        val locked = host?.isOrientationLocked ?: false
+        btnLock.setText(if (locked) R.string.ctrl_locked else R.string.ctrl_unlocked)
     }
 
     fun unbind() {

@@ -42,6 +42,14 @@ object PlaybackCache {
         }
     }
 
+    /** 已用缓存大小（字节，SimpleCache 增量记账，O(1)）——轮 D 缓存管理展示用 */
+    fun currentSizeBytes(): Long = cache?.cacheSize ?: 0L
+
+    /** 清空全部缓存数据（保留 SimpleCache 实例本身，DataSource 仍持有引用） */
+    fun clearAll() {
+        cache?.clear()
+    }
+
     /** 生成带缓存的 DataSource.Factory；上游用默认 HTTP 栈（R4：HTTP 栈可替换） */
     @UnstableApi
     fun cacheDataSourceFactory(context: Context): androidx.media3.datasource.DataSource.Factory =

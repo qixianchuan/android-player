@@ -71,3 +71,4 @@
  | 2026-09-11 | v1.2 | R9 验收通过：新增《07-功能专题笔记》（MediaSessionService 后台播放/断点续播/PiP，含官方 API 与坑清单）；字幕官方页 404 记入 99 清单 |
  | 2026-09-11 | v1.3 | R10 验收通过 + 学习阶段完结：03 补 ijkplayer Java 层架构与 module.sh 裁剪体系、路线复盘；07 回填字幕专题（SubtitleConfiguration，99 清单消项）；03 修正 dkplayer 仓库地址。R1~R10 全部验收，随时可启动 V0.1 编码 |
 | 2026-09-11 | v1.4 | V0.5 四轮迭代（比例/倍速/ijk 第二内核/本地分组排序）：06 草案抽象经 IjkPlayerKernel 实测成立（playWhenReady 模拟、能力探测隐藏弱支持项）；沉淀 ijk 已知限制：holderCallback 只加不移除、loop 需 prepare 前设置、currentSpeed 为记忆值 |
+| 2026-09-11 | v1.5 | V0.1/V0.2 验收收尾 + V0.5 续（URL 输入/重力感应方向锁/播放历史/缓存管理）：断点 store 扩 meta 三字段（mediaId\|title\|ts，哈希键不可逆故 meta 存原始 mediaId）；SimpleCache.cacheSize 增量记账 O(1)；方向锁 LOCKED 语义=冻结锁定瞬间方向，FULL_SENSOR 才重力感应 |

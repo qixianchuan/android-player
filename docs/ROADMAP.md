@@ -34,14 +34,14 @@
 - [x] 集成 androidx.media3（exoplayer + ui + hls）
 - [x] 用默认 PlayerView 播放：本地 asset 视频 + 网络直链 mp4（当前为 MP4/HLS/DASH 三按钮直播测试流，asset 源 V0.2 前补充）
 - [x] 理解并正确处理 Player 生命周期：onStart 绑定 / onStop pause / onDestroy release
-- [ ] 验收：一个 Activity，输入 URL 或选本地文件即可播放（已实现三测试流按钮版；自定义 URL 输入待验收）
+- [x] 验收：一个 Activity，输入 URL 或选本地文件即可播放（自定义 URL 输入 + MIME 自动识别已补全）
 - 工程说明：源码在 `app/`，版本目录 `gradle/libs.versions.toml`；云端开发配置 `.devcontainer/`（Codespaces 自动装 Android SDK）与 `.github/workflows/build.yml`（push 自动编译出 APK artifact）
 
 ### V0.2 自定义控制器（1~2 周，工作量最大）
 - [x] 弃用默认 control view，自定义 Controller 层：播放/暂停、进度条、时长/剩余时间
 - [x] 手势：单击显隐控制栏、双击播放暂停、水平滑快进、左侧上下滑亮度、右侧上下滑音量
-- [ ] 横竖屏：全屏切换（已实现按钮切换横竖屏；重力感应开关、方向锁定待做）
-- [ ] 锁屏按钮（倍速菜单已做，见 V0.5）
+- [x] 横竖屏：全屏切换（按钮）+ 重力感应 + 方向锁（全屏按钮切横竖、右上角锁钮锁定/解锁，状态持久化）
+- [ ] 锁屏按钮
 - 参考：dkplayer 的 Controller 抽象；GSY 的手势处理（docs/learning/03 R6 小结已实测落地）
 - 验收：完整手势交互流畅，无状态错乱（如暂停态手势误触）——待真机/模拟器验证
 
@@ -68,10 +68,13 @@
 - [x] 视频比例切换：控制器"比例"按钮循环 FIT/FILL/ZOOM/FIXED_WIDTH/FIXED_HEIGHT（resizeMode）
 - [x] 倍速播放：SpeedSelectable 扩展接口（档位+查询）+ Media3 PlaybackParameters / ijk setSpeed（soundtouch 变速不变调）+ 倍速对话框
 - [x] 引入 ijkplayer 第二内核：IjkPlayerKernel 实现 KernelPlayer（playWhenReady 模拟、onInfo 状态机、Surface 桥接渲染分离）+ KernelFactory.USE_MEDIA3 编译期开关——验证了 06 草案抽象成立
+- [x] 播放历史：PlaybackPositionStore 加 meta（mediaId|title|ts）+ allHistory 倒序 + 历史列表点选续播 + 一键清空（含断点）
+- [x] 缓存管理：SimpleCache.cacheSize O(1) 展示 + 清空按钮
 - [ ] 镜像、亮度滤镜（GL 渲染，待做）
 - [ ] 小窗悬浮播放（待做）
 - [ ] Android TV 焦点适配（待做）
 - ijk 已知限制（07 坑清单）：外挂字幕/轨道切换不实现（弱支持，能力探测自动隐藏）；双声道音量 no-op；currentSpeed 为记忆值非查询
+- 本批已知限制：cacheInfo 不实时刷新（onCreate/清空后刷新）；锁定态下点全屏按钮会临时切到方向未锁定状态（解锁回自动感应）
 
 ### 每期收尾
 - 打 git tag（v0.1、v0.2…）；CHANGELOG 记一行

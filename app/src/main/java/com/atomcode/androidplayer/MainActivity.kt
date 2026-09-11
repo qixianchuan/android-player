@@ -96,9 +96,53 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         binding.btnPlayHls.setOnClickListener { playUrl(SAMPLE_HLS, MIME_HLS) }
         binding.btnPlayDash.setOnClickListener { playUrl(SAMPLE_DASH, MIME_DASH) }
 
+        // 自定义 URL 输入（V0.1 验收收尾）：MIME 按扩展名自动识别
+        val urlPlay = {
+            val text = binding.etUrl.text.toString().trim()
+            if (text.isEmpty()) {
+                android.widget.Toast.makeText(this, R.string.url_empty, android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                playUrl(text, guessMime(text))
+            }
+        }
+        binding.btnPlayUrl.setOnClickListener { urlPlay() }
+        binding.etUrl.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
+                urlPlay()
+                true
+            } else {
+                false
+            }
+        }
+
         binding.controllerView.bind(this)
+        // 默认解锁：重力感应自动转屏（全屏按钮只切换锁定后的横竖方向）
+        applyOrientation()
 
         setupLocalVideos()
+        loadHistory() // 必须在 setupLocalVideos 之后：HistoryAdapter 在那时已挂载
+    }
+
+    // 方向锁（V0.2 收尾，SharedPreferences 持久化）
+    private val prefs by lazy { getSharedPreferences("player_prefs", MODE_PRIVATE) }
+    private var orientationLocked = prefs.getBoolean("orientation_locked", false)
+
+    override val isOrientationLocked: Boolean
+        get() = orientationLocked
+
+    override fun onToggleOrientationLock() {
+        orientationLocked = !orientationLocked
+        prefs.edit().putBoolean("orientation_locked", orientationLocked).apply()
+        applyOrientation()
+    }
+
+    /** 锁定时锁定当前方向（LOCKED 语义：冻结为锁定瞬间的方向）；解锁时 FULL_SENSOR 重力感应 */
+    private fun applyOrientation() {
+        requestedOrientation = if (orientationLocked) {
+            ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        }
     }
 
     // Host 接口：控制器只读的内核引用
@@ -122,6 +166,16 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
                 "text/plain", // 部分 ROM 把 .srt 识别为 text/plain
             )
         )
+    }
+
+    /** 流类型识别（01 文档：M3U8→HLS / MPD→DASH / 其余按 MP4 走） */
+    private fun guessMime(url: String): String? {
+        val path = url.substringBefore('?').lowercase()
+        return when {
+            path.endsWith(".m3u8") -> MIME_HLS
+            path.endsWith(".mpd") -> MIME_DASH
+            else -> null // 无 MIME 时 Media3 按 URI 探测（MP4 直链够用）
+        }
     }
 
     // 视频比例切换（V0.5）：循环 resizeMode，Tip 实时反馈当前模式
@@ -252,6 +306,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             )
         )
         k.play()
+        // 播放历史：记标题与最后观看时间（title 取 URI 末段，07 专题二主键=mediaId）
+        positionStore.saveMeta(url, url.substringAfterLast('/').ifBlank { url })
+        loadHistory()
     }
 
     // ---------- 本地视频库（V0.3：MediaStore 扫描；V0.5：文件夹分组 + 排序） ----------
@@ -276,6 +333,42 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         binding.btnSortLocal.setOnClickListener { cycleSortMode() }
         binding.localList.layoutManager = LinearLayoutManager(this)
         binding.localList.adapter = VideoAdapter { source -> playUrl(source) }
+
+        // 播放历史（轮 C）：点选续播 / 清空（清全部断点+历史）
+        binding.historyList.layoutManager = LinearLayoutManager(this)
+        binding.historyList.adapter = HistoryAdapter { mediaId -> playUrl(mediaId) }
+        binding.btnClearHistory.setOnClickListener {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setMessage(R.string.history_clear_confirm)
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    positionStore.clearAll()
+                    loadHistory()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+
+        // 缓存管理（轮 D，01 R4：SimpleCache 记账与驱逐）
+        updateCacheInfo()
+        binding.btnClearCache.setOnClickListener {
+            com.atomcode.androidplayer.playback.PlaybackCache.clearAll()
+            updateCacheInfo()
+            android.widget.Toast.makeText(this, R.string.cache_cleared, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** 已用缓存大小（SimpleCache.cacheSize 增量记账，O(1)） */
+    private fun updateCacheInfo() {
+        val mb = com.atomcode.androidplayer.playback.PlaybackCache.currentSizeBytes() / (1024.0 * 1024.0)
+        binding.cacheInfo.text = getString(R.string.cache_size, mb)
+    }
+
+    private fun loadHistory() {
+        val entries = positionStore.allHistory()
+        (binding.historyList.adapter as? HistoryAdapter)?.submit(
+            entries.takeIf { it.isNotEmpty() }
+                ?: listOf(PlaybackPositionStore.HistoryEntry("", getString(R.string.history_empty), 0L, 0L))
+        )
     }
 
     /** 排序模式循环：名称 → 大小 → 时长 → 名称，按钮文字同步更新后重排 */
@@ -362,6 +455,48 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         val sizeBytes: Long = 0L,
         val folder: String = "",
     )
+
+    /** 播放历史 Adapter（轮 C）：单行显示 标题 + 断点位置 + 观看时间 */
+    private class HistoryAdapter(
+        private val onClick: (String) -> Unit,
+    ) : RecyclerView.Adapter<HistoryAdapter.VH>() {
+
+        private val items = mutableListOf<PlaybackPositionStore.HistoryEntry>()
+
+        fun submit(list: List<PlaybackPositionStore.HistoryEntry>) {
+            items.clear()
+            items.addAll(list)
+            notifyDataSetChanged()
+        }
+
+        class VH(val text: TextView) : RecyclerView.ViewHolder(text)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
+            VH(
+                LayoutInflater.from(parent.context)
+                    .inflate(android.R.layout.simple_list_item_1, parent, false) as TextView
+            )
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val e = items[position]
+            val text = holder.text
+            if (e.mediaId.isBlank()) {
+                // 空态占位行
+                text.text = e.title
+                text.isEnabled = false
+                text.setOnClickListener(null)
+                text.setPadding(32, 24, 32, 24)
+                return
+            }
+            val posSec = e.positionMs / 1000
+            text.text = "${e.title}（断点 ${posSec / 60}:${"%02d".format(posSec % 60)}）"
+            text.setPadding(32, 16, 32, 16)
+            text.isEnabled = true
+            text.setOnClickListener { onClick(e.mediaId) }
+        }
+
+        override fun getItemCount(): Int = items.size
+    }
 
     /** 列表行：文件夹头 或 视频（分组浏览模型） */
     private sealed class Row {

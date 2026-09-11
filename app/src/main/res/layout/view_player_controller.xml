@@ -18,6 +18,17 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
+    <!-- 方向锁（V0.2 收尾）：悬浮右上角，锁定当前方向 / 解锁后重力感应自动转屏 -->
+    <Button
+        android:id="@+id/btnLock"
+        style="?attr/materialButtonOutlinedStyle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="8dp"
+        android:minWidth="0dp"
+        android:text="@string/ctrl_unlocked" />
+
     <!-- 底部控制栏 -->
     <LinearLayout
         android:id="@+id/bottomBar"
