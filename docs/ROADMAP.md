@@ -30,11 +30,12 @@
 ## 二、迭代规划
 
 ### V0.1 最小可播（~1 周）
-- [ ] 建工程：Kotlin、View 体系、ViewBinding
-- [ ] 集成 androidx.media3（exoplayer + ui + hls）
-- [ ] 用默认 PlayerView 播放：本地 asset 视频 + 网络直链 mp4
-- [ ] 理解并正确处理 Player 生命周期：onStart 绑定 / onStop pause / onDestroy release
-- 验收：一个 Activity，输入 URL 或选本地文件即可播放
+- [x] 建工程：Kotlin、View 体系、ViewBinding
+- [x] 集成 androidx.media3（exoplayer + ui + hls）
+- [x] 用默认 PlayerView 播放：本地 asset 视频 + 网络直链 mp4（当前为 MP4/HLS/DASH 三按钮直播测试流，asset 源 V0.2 前补充）
+- [x] 理解并正确处理 Player 生命周期：onStart 绑定 / onStop pause / onDestroy release
+- [ ] 验收：一个 Activity，输入 URL 或选本地文件即可播放（已实现三测试流按钮版；自定义 URL 输入待验收）
+- 工程说明：源码在 `app/`，版本目录 `gradle/libs.versions.toml`；云端开发配置 `.devcontainer/`（Codespaces 自动装 Android SDK）与 `.github/workflows/build.yml`（push 自动编译出 APK artifact）
 
 ### V0.2 自定义控制器（1~2 周，工作量最大）
 - [ ] 弃用默认 control view，自定义 Controller 层：播放/暂停、进度条、时长/剩余时间

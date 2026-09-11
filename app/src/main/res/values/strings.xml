@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AndroidPlayer</string>
+    <string name="play_mp4">MP4</string>
+    <string name="play_hls">HLS</string>
+    <string name="play_dash">DASH</string>
+</resources>

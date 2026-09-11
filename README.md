@@ -4,7 +4,20 @@
 
 - **技术栈**：Kotlin + Android View 体系
 - **主内核**：Media3 / ExoPlayer（进阶引入 ijkplayer 作为第二内核）
-- **当前阶段**：📚 学习规划期（未开始编码）
+- **当前阶段**：🚧 V0.1 编码期（学习阶段 R1~R10 已完结）
+
+## 工程现状（V0.1 最小可播）
+
+- `app/`：Kotlin + Media3（ExoPlayer 1.4.1），主界面三按钮播放 MP4/HLS/DASH 公开测试流
+- `gradle/libs.versions.toml`：依赖版本目录
+- `.devcontainer/`：GitHub Codespaces 配置（打开即自动装 Android SDK，免本地环境）
+- `.github/workflows/build.yml`：push 自动云编译，APK 在 Actions artifact 下载（可再传 Appetize 浏览器实测）
+
+### 云端开发用法
+
+1. 把仓库推到 GitHub（Gitee 保留同步）→ 仓库页点 **Code → Codespaces → Create**
+2. 容器就绪后终端直接 `./gradlew assembleDebug`
+3. 或什么都不做：每次 push 触发 Actions 云编译，Artifacts 里下载 `debug-apk`
 
 ## 目录结构
 
@@ -29,7 +42,7 @@ docs/
 | R2 | Media3 三大件 | ✅ |
 | R3 | 状态机/事件/生命周期 | ✅ |
 | R4 | 媒体源与流媒体协议 | ✅ |
-| R5~R10 | 开源源码精读 → 架构设计 → 专题储备 → 复盘 | ⬜ |
+| R5~R10 | 开源源码精读 → 架构设计 → 专题储备 → 复盘 | ✅（学习阶段完结） |
 
 详见 [docs/learning/04-10轮学习迭代计划.md](docs/learning/04-10轮学习迭代计划.md)。
 
