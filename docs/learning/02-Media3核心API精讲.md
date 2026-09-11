@@ -219,6 +219,46 @@ val player = ExoPlayer.Builder(context)
 |---|---|
 | 2026-09-11 | 初稿：三大件、状态机、监听器、生命周期、常用配置 |
 | 2026-09-11 | R2：读官方 hello-world/playback-app，补读后小结 8 条（Player 接口化/prepare 前台时机/MediaSource 扩展点等） |
+| 2026-09-11 | R3：读官方《监听播放器事件》，补 R3 小结（isPlaying 三条件/错误回调时序/onEvents 与单回调选型/协程监听/PlayerMessage）+ 自测题参考答案 |
+
+## R3 · 读官方《播放器事件（listening-to-player-events）》沉淀
+
+### 手画状态流转图（R3 验收产出）
+
+```
+                playWhenReady=false
+        ┌─────────── 暂停(仍 READY) ◄──┐
+        │                              │ play()
+        ▼                              │
+ STATE_IDLE ──prepare()──► STATE_BUFFERING ──首帧就绪──► STATE_READY ──播到底──► STATE_ENDED
+   ▲  ▲                        ▲   │buffer耗尽/seek                        │              │
+   │  │        错误(onPlayerError 先于状态切换触发)                     play()│◄──seekTo重入──┘
+   │  └────────────────────────┴────────────────────────────────────────────┘
+   └── stop() / release()（任何状态可达）
+```
+
+**"正在播放"的精确判定**：`isPlaying == true` 当且仅当**三条件同时满足**：
+1. `playbackState == STATE_READY`；2. `playWhenReady == true`；3. `playbackSuppressionReason == NONE`（无抑制，如音焦丢失）。
+不要自己拼条件，直接用 `isPlaying` / `onIsPlayingChanged`。
+
+### 增量要点（正文 §3 的修正与补强）
+
+1. **状态是 4 个不是 5 个（修正 §3.1）**：IDLE/BUFFERING/READY/ENDED；"出错"不是独立状态——`onPlayerError` 回调在状态转入 `STATE_IDLE` **之前**触发，失败态=IDLE+`playerError` 非空。
+2. **重试的正规姿势**：失败后（IDLE）想重播，直接再调 `prepare()` 即可——无需重建实例。
+3. **错误细分靠 cause 链**：`PlaybackException.cause` 转 `HttpDataSourceException` → `InvalidResponseCodeException` 可拿响应码/头；ExoPlayer 传的是 `ExoPlaybackException`（含 `type`、`rendererIndex`），V0.3 错误分类的依据。
+4. **seek 的事件序列（增量）**：`seekTo()` 触发 `onPositionDiscontinuity(reason=DISCONTINUITY_REASON_SEEK)`（带 seek 前后 `PositionInfo`），随后才可能有 `onPlaybackStateChanged`（seek 不一定引起状态变化）——控制器做 seek 动画/进度防抖要按这个顺序。
+5. **单回调 vs `onEvents` 选型**：`onEvents` 总在所有单回调**之后**调用；UI 批量刷新（如同时响应 STATE_CHANGED+PLAY_WHEN_READY_CHANGED）和"要组合读多个 getter"必须用 `onEvents`；需要 reason 参数（如 transition reason）用单回调。**V0.2 控制器结论：UI 更新统一走 `onEvents`，避免每事件各改一遍 UI 造成闪烁。**
+6. **协程监听（增量，Kotlin 现代写法）**：`media3-common-ktx` 提供 `player.listenTo(EVENT){}` / `player.listen{}` 挂起扩展，免手动 add/removeListener；回调 lambda 恒在 `applicationLooper` 线程，lambda 内可安全访问 player。本仓库是 View 体系不强制，但值得知道。
+7. **定时事件 PlayerMessage（增量）**：`player.createMessage{...}.setPosition(0, 120_000).send()` 可在**指定播放位置**触发逻辑（如 120s 处弹投屏按钮），`setDeleteAfterDelivery(false)` 控制是否每次经过都触发——比 UI 轮询判位置优雅。
+8. **调试利器 EventLogger**：`player.addAnalyticsListener(EventLogger())` 一行获得完整事件日志（AnalyticsListener 体系），排查状态问题时必开。
+
+### 自测题参考答案（§7，R3 验收用）
+
+1. `prepare()` 触发装载（解析源、进 BUFFERING）；`play()` 设置 `playWhenReady=true`（READY 后真正出声画）。可以只调一个：只 prepare 不 play=加载但不播（常用于预加载封面/首帧）；只 play 不 prepare 无效（未装载）。官方五步是 `prepare()` 与 `play()` 一起调。
+2. BUFFERING 是**状态**（不能立即从当前位置播）；暂停不是状态，是 `playWhenReady=false` 且仍 READY。判断"正在播放"用 `isPlaying`（= READY + playWhenReady + 无抑制）。
+3. 逐帧进度没有事件回调，监听器只在状态变化时触发；所以 UI 进度条靠主线程 Handler ~500ms 轮询 `currentPosition`（全行业通用做法）。
+4. API 24+ 在 onStart/onStop 成对创建/释放（后台可短暂存活，配合多窗口）；API 23- 在 onResume/onPause（App 一进后台立即让出解码器）。根源：API 24 引入多窗口模式，可见≠前台，资源让出策略变化。
+5. 列表选 `texture_view`（普通视图，可做 item 缩放/位移转场动画）；全屏选 SurfaceView（独立图层性能最优）。`PlayerView` 默认 surface_view，需显式切换。
 
 ## 自测题
 
