@@ -28,6 +28,7 @@ import com.atomcode.androidplayer.kernel.KernelPlayer
 import com.atomcode.androidplayer.kernel.KernelState
 import com.atomcode.androidplayer.kernel.IjkPlayerKernel
 import com.atomcode.androidplayer.kernel.Media3ControllerKernel
+import com.atomcode.androidplayer.kernel.PlaylistSelectable
 import com.atomcode.androidplayer.kernel.SpeedSelectable
 import com.atomcode.androidplayer.kernel.TrackSelectable
 import com.atomcode.androidplayer.playback.PlaybackPositionStore
@@ -66,6 +67,16 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     private var floatStartX = 0
     private var floatStartY = 0
 
+    // 播放队列（R11）：UI 侧持有当前列表（队列对话框/切换落盘用），内核经 PlaylistSelectable 驱动
+    private var currentPlaylist: List<KernelMediaSource> = emptyList()
+
+    /** 列表切换时旧项进度的内存缓冲：transition 后 currentPosition 已指向新项，
+     *  靠进度轮询的最新值在切换瞬间落盘（mediaId -> (position, duration)） */
+    private val progressBuffer = mutableMapOf<String, Pair<Long, Long>>()
+
+    /** 最近一次本地列表分组结果（本地点选 → 整组队列的定位用） */
+    private var lastGrouped: List<Pair<String, List<LocalVideo>>> = emptyList()
+
     private val subtitlePicker =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -89,19 +100,40 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         override fun onStateChanged(state: KernelState) {
             binding.controllerView.onKernelStateChanged(state)
             if (state == KernelState.ENDED) {
-                // 播完：store.save 会按 >95% 规则清记录，这里显式清一次兜底
-                currentMediaId?.let { positionStore.clear(it) }
+                // 播完：store.save 会按 >95% 规则清记录，这里显式清一次兜底。
+                // 列表模式且还有下一项时不清（中间项的 AUTO 切换不该清当前项记录）
+                val ps = kernel as? PlaylistSelectable
+                val hasMore = ps != null && ps.currentIndex < ps.itemCount - 1
+                if (!hasMore) {
+                    currentMediaId?.let { positionStore.clear(it) }
+                }
             }
             updatePipParams(playing = state == KernelState.PLAYING)
         }
 
         override fun onProgressChanged(positionMs: Long, bufferedPercentage: Int) {
             binding.controllerView.onKernelProgress(positionMs, bufferedPercentage)
+            // R11：轮询值进内存缓冲，列表切换瞬间据此落盘旧项断点
+            currentMediaId?.let { id ->
+                progressBuffer[id] = positionMs to (kernelRef?.durationMs ?: 0L)
+            }
         }
 
         override fun onVideoSizeChanged(width: Int, height: Int, rotationDegrees: Int) {
             // 滤镜视图用视频尺寸计算 FIT 缩放（含旋转交换宽高）
             binding.effectView.setVideoSize(width, height, rotationDegrees)
+        }
+
+        override fun onMediaItemChanged(index: Int) {
+            // R11 列表切换：先落盘旧项断点，再更新当前项与历史记录
+            val oldId = currentMediaId
+            if (oldId != null) {
+                progressBuffer[oldId]?.let { (pos, dur) -> positionStore.save(oldId, pos, dur) }
+            }
+            val source = currentPlaylist.getOrNull(index) ?: return
+            currentMediaId = source.uri
+            positionStore.saveMeta(source.uri, source.uri.substringAfterLast('/').ifBlank { source.uri })
+            loadHistory()
         }
 
         override fun onError(error: KernelError) {
@@ -301,10 +333,18 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     private fun showEffectDialog() {
         val panel = layoutInflater.inflate(R.layout.view_effect_panel, null)
         val seek = panel.findViewById<android.widget.SeekBar>(R.id.effectBrightnessSeek)
+        val contrastSeek = panel.findViewById<android.widget.SeekBar>(R.id.effectContrastSeek)
+        val saturationSeek = panel.findViewById<android.widget.SeekBar>(R.id.effectSaturationSeek)
+        val temperatureSeek = panel.findViewById<android.widget.SeekBar>(R.id.effectTemperatureSeek)
         val btnMirror = panel.findViewById<android.widget.Button>(R.id.btnMirror)
+        val btnReset = panel.findViewById<android.widget.Button>(R.id.btnResetTransform)
         val btnDisable = panel.findViewById<android.widget.Button>(R.id.btnDisableEffect)
 
+        // 初值回显（0~100/200 刻度 ↔ 各自取值域换算）
         seek.progress = (binding.effectView.currentBrightness() * 100).toInt()
+        contrastSeek.progress = ((binding.effectView.currentContrast() - 0.5f) / 1.0f * 100).toInt()
+        saturationSeek.progress = (binding.effectView.currentSaturation() / 2f * 200).toInt()
+        temperatureSeek.progress = ((binding.effectView.currentTemperature() + 0.5f) / 1.0f * 100).toInt()
         btnMirror.setText(
             if (binding.effectView.isMirror()) R.string.effect_mirror_on else R.string.effect_mirror_off
         )
@@ -318,11 +358,39 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
             override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
         })
+        contrastSeek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) binding.effectView.setContrast(0.5f + progress / 100f)
+            }
+
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
+
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
+        })
+        saturationSeek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) binding.effectView.setSaturation(progress / 100f)
+            }
+
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
+
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
+        })
+        temperatureSeek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) binding.effectView.setTemperature(progress / 100f - 0.5f)
+            }
+
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
+
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
+        })
         btnMirror.setOnClickListener {
             val next = !binding.effectView.isMirror()
             binding.effectView.setMirror(next)
             btnMirror.setText(if (next) R.string.effect_mirror_on else R.string.effect_mirror_off)
         }
+        btnReset.setOnClickListener { binding.effectView.resetTransform() }
 
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.ctrl_effect)
@@ -510,9 +578,27 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         val k = KernelFactory.create(this)
         k.setListener(kernelListener)
         kernel = k
-        currentMediaId = url
-        // 渲染挂载：滤镜模式画面走 EffectRenderView（ST Surface → attachSurface）；
-        // 常规模式 Media3 直接挂 PlayerView，ijk 从 PlayerView 取 Surface 桥接（06 草案）
+        // 断点续播：读上次位置，>0 则从断点起播
+        val startPos = positionStore.get(url)
+        val source = KernelMediaSource(
+            uri = url,
+            mimeType = mimeType,
+            startPositionMs = startPos,
+            subtitleUri = subtitleUri,
+            subtitleMimeType = subtitleMimeType,
+        )
+        currentPlaylist = listOf(source) // 单项列表：transition 回调统一更新 currentMediaId
+        attachRender(k)
+        // MediaController 连接 Service 是异步的，kernel 内部已做 pending 暂存，UI 层无需感知
+        k.prepare(source)
+        k.play()
+        // 播放历史：记标题与最后观看时间（title 取 URI 末段，07 专题二主键=mediaId）
+        positionStore.saveMeta(url, url.substringAfterLast('/').ifBlank { url })
+        loadHistory()
+    }
+
+    /** 渲染挂载（playUrl / playPlaylist 共用）：滤镜模式走 EffectRenderView，常规挂 PlayerView */
+    private fun attachRender(k: KernelPlayer) {
         if (effectEnabled) {
             binding.playerView.visibility = View.GONE
             binding.effectView.visibility = View.VISIBLE
@@ -524,22 +610,83 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
                 is IjkPlayerKernel -> k.attachPlayerView(binding.playerView)
             }
         }
-        // 断点续播：读上次位置，>0 则从断点起播
-        val startPos = positionStore.get(url)
-        // MediaController 连接 Service 是异步的，kernel 内部已做 pending 暂存，UI 层无需感知
-        k.prepare(
+    }
+
+    // ---------- 播放队列（R11，服务 V0.6 连播） ----------
+
+    override fun onShowPlaylist() {
+        val ps = kernel as? PlaylistSelectable
+        if (ps == null || ps.itemCount <= 1) {
+            android.widget.Toast.makeText(this, R.string.playlist_empty, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cur = ps.currentIndex
+        val labels = currentPlaylist.mapIndexed { i, s ->
+            val title = s.uri.substringAfterLast('/').ifBlank { s.uri }
+            if (i == cur) "▶ $title" else "   $title"
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.ctrl_playlist)
+            .setItems(labels.toTypedArray()) { dialog, which ->
+                if (which != cur) ps.selectIndex(which) // SEEK 语义，onMediaItemChanged 统一落盘旧项
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    override fun onPreviousMediaItem() {
+        (kernel as? PlaylistSelectable)?.previous()
+    }
+
+    override fun onNextMediaItem() {
+        (kernel as? PlaylistSelectable)?.next()
+    }
+
+    // —— 双指缩放平移（R12）：仅滤镜模式作用于 EffectRenderView ——
+
+    override fun onEffectZoom(factor: Float) {
+        if (effectEnabled) binding.effectView.applyZoom(factor)
+    }
+
+    override fun onEffectPan(dxNorm: Float, dyNorm: Float) {
+        if (effectEnabled) binding.effectView.applyPan(dxNorm, dyNorm)
+    }
+
+    /** 建立队列并起播（本地文件夹整组连播的入口） */
+    private fun playPlaylist(sources: List<KernelMediaSource>, startIndex: Int) {
+        releaseKernel()
+        val k = KernelFactory.create(this)
+        k.setListener(kernelListener)
+        kernel = k
+        currentPlaylist = sources
+        currentMediaId = sources.getOrNull(startIndex)?.uri // transition 回调会再校准
+        attachRender(k)
+        val ps = k as? PlaylistSelectable
+        if (ps != null) {
+            ps.setPlaylist(sources, startIndex)
+        } else {
+            // 内核无列表能力（理论不可达：双内核均已实现），退化为单项播放
+            sources.getOrNull(startIndex)?.let {
+                k.prepare(it)
+                k.play()
+                positionStore.saveMeta(it.uri, it.uri.substringAfterLast('/').ifBlank { it.uri })
+                loadHistory()
+            }
+        }
+    }
+
+    /** 本地视频点选 → 所在文件夹整组作为队列（按当前排序），从点选项起播 */
+    private fun onLocalVideoClick(v: LocalVideo) {
+        val group = lastGrouped.firstOrNull { it.first == v.folder }?.second ?: listOf(v)
+        val sources = group.map { item ->
             KernelMediaSource(
-                uri = url,
-                mimeType = mimeType,
-                startPositionMs = startPos,
-                subtitleUri = subtitleUri,
-                subtitleMimeType = subtitleMimeType,
+                uri = item.uri,
+                // 仅起播项带断点（切换项从头播，两内核行为一致，见 PlaylistSelectable 约定）
+                startPositionMs = if (item.uri == v.uri) positionStore.get(item.uri) else 0L,
             )
-        )
-        k.play()
-        // 播放历史：记标题与最后观看时间（title 取 URI 末段，07 专题二主键=mediaId）
-        positionStore.saveMeta(url, url.substringAfterLast('/').ifBlank { url })
-        loadHistory()
+        }
+        val startIndex = group.indexOfFirst { it.uri == v.uri }.coerceAtLeast(0)
+        playPlaylist(sources, startIndex)
     }
 
     // ---------- 本地视频库（V0.3：MediaStore 扫描；V0.5：文件夹分组 + 排序） ----------
@@ -563,7 +710,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         }
         binding.btnSortLocal.setOnClickListener { cycleSortMode() }
         binding.localList.layoutManager = LinearLayoutManager(this)
-        binding.localList.adapter = VideoAdapter { source -> playUrl(source) }
+        binding.localList.adapter = VideoAdapter { v -> onLocalVideoClick(v) }
 
         // 播放历史（轮 C）：点选续播 / 清空（清全部断点+历史）
         binding.historyList.layoutManager = LinearLayoutManager(this)
@@ -677,6 +824,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
                 folder to sorted
             }
         (binding.localList.adapter as? VideoAdapter)?.submit(grouped)
+        lastGrouped = grouped // R11：缓存分组结果，本地点选整组连播时定位用
     }
 
     data class LocalVideo(
@@ -739,7 +887,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
 
     private class VideoAdapter(
-        private val onClick: (String) -> Unit,
+        private val onClick: (LocalVideo) -> Unit,
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         private val rows = mutableListOf<Row>()
@@ -784,7 +932,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
                     text.text = if (meta.isEmpty()) v.name else "${v.name}（$meta）"
                     text.setPadding(64, 16, 32, 16)
                     text.isEnabled = true
-                    text.setOnClickListener { onClick(v.uri) }
+                    text.setOnClickListener { onClick(v) }
                 }
             }
         }

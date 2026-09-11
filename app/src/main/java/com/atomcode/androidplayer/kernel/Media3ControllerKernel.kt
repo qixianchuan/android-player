@@ -24,7 +24,7 @@ import com.google.common.util.concurrent.MoreExecutors
  * - 事件经 Media3EventBridge 翻译成 KernelState/KernelError
  * - 进度轮询收口在本层（500ms 主线程模型）
  */
-class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable {
+class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable, PlaylistSelectable {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -46,8 +46,11 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     private var currentState: KernelState = KernelState.IDLE
     private var pollingStarted = false
     private var pendingPrepare: PendingPrepare? = null
+    private var pendingPlaylist: PendingPlaylist? = null
+    private var playlistSize = 0
 
     private data class PendingPrepare(val source: KernelMediaSource, val playWhenReady: Boolean)
+    private data class PendingPlaylist(val items: List<KernelMediaSource>, val startIndex: Int)
 
     private val progressRunnable = object : Runnable {
         override fun run() {
@@ -94,6 +97,11 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
             )
         }
 
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // R11 列表切换：AUTO 连播 / SEEK 跳转 / PLAYLIST_CHANGED 重建 / REPEAT，统一转发下标
+            listener?.onMediaItemChanged(controller?.currentMediaItemIndex ?: -1)
+        }
+
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
@@ -126,6 +134,65 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
             pendingSurface?.let { c.setVideoSurface(it) }
             onReady()
         }, MoreExecutors.directExecutor())
+    }
+
+    // —— PlaylistSelectable（R11）：Media3 原生 timeline 映射 ——
+
+    override fun setPlaylist(items: List<KernelMediaSource>, startIndex: Int) {
+        playlistSize = items.size
+        val c = controller
+        if (c == null) {
+            // 连接未就绪：暂存，连接回调后执行（与 pendingPrepare 同款机制）
+            pendingPlaylist = PendingPlaylist(items, startIndex)
+            connect {
+                pendingPlaylist?.let { p ->
+                    pendingPlaylist = null
+                    doSetPlaylist(p.items, p.startIndex)
+                }
+            }
+            return
+        }
+        doSetPlaylist(items, startIndex)
+    }
+
+    private fun doSetPlaylist(items: List<KernelMediaSource>, startIndex: Int) {
+        val c = controller ?: return
+        val mediaItems = items.map { buildMediaItem(it) }
+        // 三参重载：起播 startIndex 项、起始位置 = 该项断点（其余项从头播）
+        val startPos = items.getOrNull(startIndex)?.startPositionMs?.coerceAtLeast(0L) ?: 0L
+        c.setMediaItems(mediaItems, startIndex, startPos)
+        setState(KernelState.PREPARING)
+        c.prepare()
+        c.play()
+        startPolling()
+    }
+
+    override fun next(): Boolean {
+        val c = controller ?: return false
+        val idx = c.currentMediaItemIndex
+        if (idx + 1 >= playlistSize) return false
+        c.seekTo(idx + 1, 0L)
+        return true
+    }
+
+    override fun previous(): Boolean {
+        val c = controller ?: return false
+        val idx = c.currentMediaItemIndex
+        if (idx <= 0) return false
+        c.seekTo(idx - 1, 0L)
+        return true
+    }
+
+    override val currentIndex: Int
+        get() = controller?.currentMediaItemIndex ?: -1
+
+    override val itemCount: Int
+        get() = playlistSize
+
+    override fun selectIndex(index: Int) {
+        val c = controller ?: return
+        if (index !in 0 until playlistSize) return
+        c.seekTo(index, 0L) // SEEK 语义，timeline 不重建
     }
 
     // —— TrackSelectable（06 草案 §四）：Media3 的 TrackSelection 能力映射 ——
@@ -223,6 +290,20 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
 
     private fun doPrepare(source: KernelMediaSource, playWhenReady: Boolean) {
         val c = controller ?: return
+        val item = buildMediaItem(source)
+        if (source.startPositionMs > 0L) {
+            c.setMediaItem(item, source.startPositionMs)
+        } else {
+            c.setMediaItem(item)
+        }
+        setState(KernelState.PREPARING)
+        c.prepare()
+        if (playWhenReady) c.play()
+        startPolling()
+    }
+
+    /** KernelMediaSource → MediaItem（列表/单项两条路径共用，含外挂字幕配置） */
+    private fun buildMediaItem(source: KernelMediaSource): MediaItem {
         val builder = MediaItem.Builder()
             .setUri(source.uri)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(source.uri.substringAfterLast('/')).build())
@@ -240,16 +321,7 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
                 )
             }
         }
-        val item = builder.build()
-        if (source.startPositionMs > 0L) {
-            c.setMediaItem(item, source.startPositionMs)
-        } else {
-            c.setMediaItem(item)
-        }
-        setState(KernelState.PREPARING)
-        c.prepare()
-        if (playWhenReady) c.play()
-        startPolling()
+        return builder.build()
     }
 
     override fun release() {

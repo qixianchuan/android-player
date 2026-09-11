@@ -60,6 +60,9 @@ interface KernelListener {
     fun onProgressChanged(positionMs: Long, bufferedPercentage: Int) {}
     fun onVideoSizeChanged(width: Int, height: Int, rotationDegrees: Int) {}
     fun onError(error: KernelError) {}
+
+    /** 列表项切换（R11）：index 为新当前项；无队列/单队列时由实现方决定是否回调 */
+    fun onMediaItemChanged(index: Int) {}
 }
 
 /** 轻量媒体源：V0.3 先支持网络/本地 Uri，asset 与 headers 后续按需扩展 */

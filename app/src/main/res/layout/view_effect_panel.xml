@@ -20,12 +20,58 @@
         android:layout_height="wrap_content"
         android:max="100" />
 
+    <!-- R12 滤镜扩展：对比度（0.5~1.5 映射 0~100） -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/effect_contrast"
+        android:textSize="14sp" />
+
+    <SeekBar
+        android:id="@+id/effectContrastSeek"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="100" />
+
+    <!-- R12：饱和度（0~2 映射 0~200） -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/effect_saturation"
+        android:textSize="14sp" />
+
+    <SeekBar
+        android:id="@+id/effectSaturationSeek"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="200" />
+
+    <!-- R12：色温（-0.5~0.5 映射 0~100） -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/effect_temperature"
+        android:textSize="14sp" />
+
+    <SeekBar
+        android:id="@+id/effectTemperatureSeek"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="100" />
+
     <Button
         android:id="@+id/btnMirror"
         style="?attr/materialButtonOutlinedStyle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/effect_mirror_off" />
+
+    <Button
+        android:id="@+id/btnResetTransform"
+        style="?attr/materialButtonOutlinedStyle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/effect_reset_transform" />
 
     <Button
         android:id="@+id/btnDisableEffect"

@@ -38,9 +38,12 @@ class EffectRenderView @JvmOverloads constructor(
             attribute vec4 aTextureCoord;
             uniform mat4 uSTMatrix;
             uniform vec2 uScale;
+            uniform float uZoom;
+            uniform vec2 uOffset;
             varying vec2 vTexCoord;
             void main() {
-                gl_Position = vec4(aPosition.xy * uScale, 0.0, 1.0);
+                // FIT 缩放 × 手势缩放（中心缩放）+ 手势平移（NDC）
+                gl_Position = vec4(aPosition.xy * uScale * uZoom + uOffset, 0.0, 1.0);
                 vTexCoord = (uSTMatrix * aTextureCoord).xy;
             }
         """.trimIndent()
@@ -52,11 +55,21 @@ class EffectRenderView @JvmOverloads constructor(
             uniform sampler2D sTexture;
             uniform float uBrightness;
             uniform float uMirror;
+            uniform float uContrast;
+            uniform float uSaturation;
+            uniform float uTemperature;
             void main() {
                 vec2 tc = vTexCoord;
                 tc.x = mix(tc.x, 1.0 - tc.x, uMirror);
                 vec4 color = texture2D(sTexture, tc);
-                gl_FragColor = vec4(color.rgb * uBrightness, color.a);
+                // 亮度（乘法）→ 对比度（围绕 0.5 拉伸）→ 饱和度（亮度混合）→ 色温（暖 r+/b-）
+                vec3 rgb = color.rgb * uBrightness;
+                rgb = (rgb - 0.5) * uContrast + 0.5;
+                float lum = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+                rgb = mix(vec3(lum), rgb, uSaturation);
+                rgb.r += uTemperature * 0.2;
+                rgb.b -= uTemperature * 0.2;
+                gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), color.a);
             }
         """.trimIndent()
     }
@@ -72,6 +85,26 @@ class EffectRenderView @JvmOverloads constructor(
 
     @Volatile
     private var mirror = false
+
+    // R12 滤镜扩展：对比度/饱和度/色温（GL 线程读，主线程写）
+    @Volatile
+    private var contrast = 1.0f
+
+    @Volatile
+    private var saturation = 1.0f
+
+    @Volatile
+    private var temperature = 0.0f
+
+    // R12 双指缩放平移（NDC 空间，中心缩放）
+    @Volatile
+    private var zoom = 1.0f
+
+    @Volatile
+    private var offsetX = 0.0f
+
+    @Volatile
+    private var offsetY = 0.0f
 
     @Volatile
     private var videoWidth = 0
@@ -121,6 +154,59 @@ class EffectRenderView @JvmOverloads constructor(
 
     fun isMirror(): Boolean = mirror
 
+    /** 对比度 0.5~1.5（1 = 原始），围绕中间调拉伸 */
+    fun setContrast(value: Float) {
+        contrast = value.coerceIn(0.5f, 1.5f)
+    }
+
+    fun currentContrast(): Float = contrast
+
+    /** 饱和度 0~2（0 黑白 / 1 原始 / 2 浓郁） */
+    fun setSaturation(value: Float) {
+        saturation = value.coerceIn(0f, 2f)
+    }
+
+    fun currentSaturation(): Float = saturation
+
+    /** 色温 -0.5~0.5（负冷正暖，0 = 原始） */
+    fun setTemperature(value: Float) {
+        temperature = value.coerceIn(-0.5f, 0.5f)
+    }
+
+    fun currentTemperature(): Float = temperature
+
+    /** 双指缩放：累积相对因子，1~5 倍；回落 1 倍时清平移 */
+    fun applyZoom(factor: Float) {
+        zoom = (zoom * factor).coerceIn(1f, 5f)
+        if (zoom <= 1.001f) {
+            offsetX = 0f
+            offsetY = 0f
+        } else {
+            clampOffset()
+        }
+    }
+
+    /** 双指平移：入参为视图归一化位移（x 右正、y 上正），仅放大后可拖动 */
+    fun applyPan(dxNorm: Float, dyNorm: Float) {
+        if (zoom <= 1f) return
+        offsetX += dxNorm * 2f
+        offsetY += dyNorm * 2f
+        clampOffset()
+    }
+
+    /** 复位缩放平移（滤镜面板按钮用） */
+    fun resetTransform() {
+        zoom = 1f
+        offsetX = 0f
+        offsetY = 0f
+    }
+
+    private fun clampOffset() {
+        val limit = zoom - 1f
+        offsetX = offsetX.coerceIn(-limit, limit)
+        offsetY = offsetY.coerceIn(-limit, limit)
+    }
+
     /** 由宿主转发内核 onVideoSizeChanged（旋转 90/270 时宽高比计算交换宽高） */
     fun setVideoSize(w: Int, h: Int, rotation: Int) {
         videoWidth = w
@@ -141,8 +227,13 @@ class EffectRenderView @JvmOverloads constructor(
         private var aTexCoordLoc = 0
         private var uSTMatrixLoc = 0
         private var uScaleLoc = 0
+        private var uZoomLoc = 0
+        private var uOffsetLoc = 0
         private var uBrightnessLoc = 0
         private var uMirrorLoc = 0
+        private var uContrastLoc = 0
+        private var uSaturationLoc = 0
+        private var uTemperatureLoc = 0
         private var sTextureLoc = 0
 
         private val stMatrix = FloatArray(16)
@@ -165,8 +256,13 @@ class EffectRenderView @JvmOverloads constructor(
             aTexCoordLoc = GLES20.glGetAttribLocation(program, "aTextureCoord")
             uSTMatrixLoc = GLES20.glGetUniformLocation(program, "uSTMatrix")
             uScaleLoc = GLES20.glGetUniformLocation(program, "uScale")
+            uZoomLoc = GLES20.glGetUniformLocation(program, "uZoom")
+            uOffsetLoc = GLES20.glGetUniformLocation(program, "uOffset")
             uBrightnessLoc = GLES20.glGetUniformLocation(program, "uBrightness")
             uMirrorLoc = GLES20.glGetUniformLocation(program, "uMirror")
+            uContrastLoc = GLES20.glGetUniformLocation(program, "uContrast")
+            uSaturationLoc = GLES20.glGetUniformLocation(program, "uSaturation")
+            uTemperatureLoc = GLES20.glGetUniformLocation(program, "uTemperature")
             sTextureLoc = GLES20.glGetUniformLocation(program, "sTexture")
 
             // EGL 上下文重建场景：旧纹理 id 已失效，先释放旧 ST 再新建
@@ -216,8 +312,13 @@ class EffectRenderView @JvmOverloads constructor(
 
             val scale = computeFitScale()
             GLES20.glUniform2f(uScaleLoc, scale[0], scale[1])
+            GLES20.glUniform1f(uZoomLoc, zoom)
+            GLES20.glUniform2f(uOffsetLoc, offsetX, offsetY)
             GLES20.glUniform1f(uBrightnessLoc, brightness)
             GLES20.glUniform1f(uMirrorLoc, if (mirror) 1f else 0f)
+            GLES20.glUniform1f(uContrastLoc, contrast)
+            GLES20.glUniform1f(uSaturationLoc, saturation)
+            GLES20.glUniform1f(uTemperatureLoc, temperature)
 
             GLES20.glEnableVertexAttribArray(aPositionLoc)
             GLES20.glVertexAttribPointer(aPositionLoc, 2, GLES20.GL_FLOAT, false, 0, quadPos)

@@ -20,7 +20,7 @@ import tv.danmaku.ijk.media.player.IjkMediaPlayer
  * - 速度：setSpeed 走 native（配 soundtouch 选项变速不变调）；音量双声道 ijk 不支持，no-op
  * - 外挂字幕/清晰度切换：ijk 弱支持，不实现 TrackSelectable（06 草案 §四"差异不进核心"的验证）
  */
-class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable {
+class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, PlaylistSelectable {
 
     companion object {
         init {
@@ -41,6 +41,10 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable {
     // playWhenReady 语义适配（06 草案 §二）：prepared 后据此决定是否 start
     private var pendingPlayWhenReady = false
 
+    // 播放队列（R11）：ijk 无 timeline 概念，内部模拟（切换 = 释放旧实例 + prepare 新实例）
+    private val playlist = mutableListOf<KernelMediaSource>()
+    private var playlistIndex = -1
+
     // ijk 无缓冲百分比查询接口，用 onInfo 事件粗略维护
     @Volatile
     private var bufferedPercent = 0
@@ -55,6 +59,48 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable {
 
     override fun prepare(source: KernelMediaSource) {
         mainHandler.post { doPrepare(source) }
+    }
+
+    // —— PlaylistSelectable（R11）：内部队列模拟 ——
+
+    override fun setPlaylist(items: List<KernelMediaSource>, startIndex: Int) {
+        mainHandler.post {
+            playlist.clear()
+            playlist.addAll(items)
+            playlistIndex = startIndex.coerceIn(0, items.size - 1)
+            doPrepare(playlist[playlistIndex])
+        }
+    }
+
+    override fun next(): Boolean {
+        val n = playlistIndex + 1
+        if (playlistIndex < 0 || n >= playlist.size) return false
+        playlistIndex = n
+        mainHandler.post { doPrepare(playlist[n]) }
+        listener?.onMediaItemChanged(n)
+        return true
+    }
+
+    override fun previous(): Boolean {
+        val pIdx = playlistIndex - 1
+        if (playlistIndex < 0 || pIdx < 0) return false
+        playlistIndex = pIdx
+        mainHandler.post { doPrepare(playlist[pIdx]) }
+        listener?.onMediaItemChanged(pIdx)
+        return true
+    }
+
+    override val currentIndex: Int
+        get() = playlistIndex
+
+    override val itemCount: Int
+        get() = playlist.size
+
+    override fun selectIndex(index: Int) {
+        if (index !in playlist.indices) return
+        playlistIndex = index
+        mainHandler.post { doPrepare(playlist[index]) }
+        listener?.onMediaItemChanged(index)
     }
 
     private fun doPrepare(source: KernelMediaSource) {
@@ -89,8 +135,18 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable {
             true
         }
         p.setOnCompletionListener {
-            state = KernelState.ENDED
-            stopPolling()
+            // ijk 回调在 native 线程：连播判定 post 回主线程（与 doPrepare 同一执行域）
+            mainHandler.post {
+                if (playlistIndex >= 0 && playlistIndex + 1 < playlist.size) {
+                    // 列表自动连播：不经 ENDED 直接切下一项
+                    playlistIndex += 1
+                    listener?.onMediaItemChanged(playlistIndex)
+                    doPrepare(playlist[playlistIndex])
+                } else {
+                    state = KernelState.ENDED
+                    stopPolling()
+                }
+            }
         }
         p.setOnVideoSizeChangedListener { _, width, height, _, _ ->
             listener?.onVideoSizeChanged(width, height, 0)

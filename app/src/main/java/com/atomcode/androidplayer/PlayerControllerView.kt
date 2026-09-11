@@ -40,6 +40,15 @@ class PlayerControllerView @JvmOverloads constructor(
         val isOrientationLocked: Boolean
         fun onShowEffectPanel()
         fun onShowFloatWindow()
+        fun onShowPlaylist()
+        fun onPreviousMediaItem()
+        fun onNextMediaItem()
+
+        /** 双指缩放（R12）：相对因子，滤镜模式下作用于 EffectRenderView */
+        fun onEffectZoom(factor: Float)
+
+        /** 双指平移（R12）：视图归一化位移（x 右正、y 上正） */
+        fun onEffectPan(dxNorm: Float, dyNorm: Float)
     }
 
     private var host: Host? = null
@@ -58,6 +67,9 @@ class PlayerControllerView @JvmOverloads constructor(
     private val btnTouchLock: TextView
     private val btnEffect: TextView
     private val btnFloat: TextView
+    private val btnPlaylist: TextView
+    private val btnPrev: TextView
+    private val btnNext: TextView
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -67,6 +79,22 @@ class PlayerControllerView @JvmOverloads constructor(
 
     // 触控锁（V0.2 收尾）：锁定后拦截一切触摸防误触，双击解锁
     private var touchLocked = false
+
+    // 双指缩放平移（R12）：multiTouch 期间屏蔽单指手势（单击/双击/滑动）
+    private var multiTouch = false
+    private var lastMultiX = 0f
+    private var lastMultiY = 0f
+
+    private val scaleGestureDetector = android.view.ScaleGestureDetector(
+        context,
+        object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                val factor = detector.scaleFactor
+                if (factor != 1f) host?.onEffectZoom(factor)
+                return true
+            }
+        }
+    )
 
     // 手势状态
     private var firstTouch = false
@@ -126,6 +154,9 @@ class PlayerControllerView @JvmOverloads constructor(
         btnTouchLock = findViewById(R.id.btnTouchLock)
         btnEffect = findViewById(R.id.btnEffect)
         btnFloat = findViewById(R.id.btnFloat)
+        btnPlaylist = findViewById(R.id.btnPlaylist)
+        btnPrev = findViewById(R.id.btnPrev)
+        btnNext = findViewById(R.id.btnNext)
 
         btnPlayPause.setOnClickListener { togglePlayPause() }
         btnFullscreen.setOnClickListener { host?.onToggleFullscreen() }
@@ -140,6 +171,9 @@ class PlayerControllerView @JvmOverloads constructor(
         btnTouchLock.setOnClickListener { lock() }
         btnEffect.setOnClickListener { host?.onShowEffectPanel() }
         btnFloat.setOnClickListener { host?.onShowFloatWindow() }
+        btnPlaylist.setOnClickListener { host?.onShowPlaylist() }
+        btnPrev.setOnClickListener { host?.onPreviousMediaItem() }
+        btnNext.setOnClickListener { host?.onNextMediaItem() }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
@@ -254,7 +288,19 @@ class PlayerControllerView @JvmOverloads constructor(
     // ---------- 手势（docs/learning/03 R6 §②） ----------
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // R12：缩放手势检测全程喂事件（多指时由它接管，onScale 回调宿主）
+        scaleGestureDetector.onTouchEvent(event)
         when (event.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount >= 2) {
+                    multiTouch = true
+                    lastMultiX = (event.getX(0) + event.getX(1)) / 2f
+                    lastMultiY = (event.getY(0) + event.getY(1)) / 2f
+                    // 取消进行中的单指状态（滑动手势目标、提示条）
+                    pendingGestureSeek = -1
+                    gestureTip.visibility = GONE
+                }
+            }
             MotionEvent.ACTION_DOWN -> {
                 firstTouch = true
                 changePosition = false
@@ -263,7 +309,18 @@ class PlayerControllerView @JvmOverloads constructor(
                 startBrightness = currentWindowBrightness()
                 startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
             }
+            MotionEvent.ACTION_MOVE -> {
+                if (multiTouch && event.pointerCount >= 2) {
+                    // 双指中点位移 → 平移（视图归一化；屏幕 y 向下，NDC y 向上故取负）
+                    val cx = (event.getX(0) + event.getX(1)) / 2f
+                    val cy = (event.getY(0) + event.getY(1)) / 2f
+                    host?.onEffectPan((cx - lastMultiX) / width, (lastMultiY - cy) / height)
+                    lastMultiX = cx
+                    lastMultiY = cy
+                }
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                multiTouch = false
                 if (pendingGestureSeek >= 0) {
                     host?.kernelRef?.seekTo(pendingGestureSeek)
                     pendingGestureSeek = -1
@@ -275,7 +332,8 @@ class PlayerControllerView @JvmOverloads constructor(
                 firstTouch = false
             }
         }
-        gestureDetector.onTouchEvent(event)
+        // 双指期间不喂单指手势检测（避免误触发单击/双击/滑动）
+        if (!multiTouch) gestureDetector.onTouchEvent(event)
         return true
     }
 

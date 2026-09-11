@@ -72,3 +72,6 @@
  | 2026-09-11 | v1.3 | R10 验收通过 + 学习阶段完结：03 补 ijkplayer Java 层架构与 module.sh 裁剪体系、路线复盘；07 回填字幕专题（SubtitleConfiguration，99 清单消项）；03 修正 dkplayer 仓库地址。R1~R10 全部验收，随时可启动 V0.1 编码 |
 | 2026-09-11 | v1.4 | V0.5 四轮迭代（比例/倍速/ijk 第二内核/本地分组排序）：06 草案抽象经 IjkPlayerKernel 实测成立（playWhenReady 模拟、能力探测隐藏弱支持项）；沉淀 ijk 已知限制：holderCallback 只加不移除、loop 需 prepare 前设置、currentSpeed 为记忆值 |
 | 2026-09-11 | v1.5 | V0.1/V0.2 验收收尾 + V0.5 续（URL 输入/重力感应方向锁/播放历史/缓存管理）：断点 store 扩 meta 三字段（mediaId\|title\|ts，哈希键不可逆故 meta 存原始 mediaId）；SimpleCache.cacheSize 增量记账 O(1)；方向锁 LOCKED 语义=冻结锁定瞬间方向，FULL_SENSOR 才重力感应 |
+| 2026-09-12 | v1.6 | V0.5 收官批次（新接手环境 + 全项清零）：修复 master 不可编译的基线问题（版本目录 `_`+纯数字段 alias 规则、jcenter 构件迁往阿里云镜像、Tracks.Group 为包装类非子类、Media3 1.4.1 API 迁移三连：withSpeed/getCacheSpace/removeResource）；V0.2 触控锁屏收尾；新增 GL 滤镜管线（render/EffectRenderView，SurfaceTexture→OES→着色器，双内核 attachSurface 通吃）、小窗悬浮（渲染转移方案）、TV 焦点适配；坑沉淀 docs/notes/v0.5-pitfalls.md；tags v0.1~v0.5 补齐 |
+| 2026-09-12 | v1.7 | 启动 V0.6 轮次（R11~R16 规划落盘 04 文档：列表连播/渲染进阶/离线下载/缩略图预览/Cast/直播）；R11 验收：07 专题五（两流派对比 + timeline API 实测 + PlaylistSelectable 设计决策），实现文件夹整组连播/队列对话框/上下集/自动连播 + 旧项断点缓冲落盘 |
+| 2026-09-12 | v1.8 | R12 验收：07 专题六（片元滤镜链公式/手势门卫/NDC 坑），实现对比度/饱和度/色温三 uniform + 双指缩放平移复位；R11+R12 攒批提交 |
