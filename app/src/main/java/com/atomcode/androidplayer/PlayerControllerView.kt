@@ -3,8 +3,6 @@ package com.atomcode.androidplayer
 import android.app.Activity
 import android.content.Context
 import android.media.AudioManager
-import android.os.Handler
-import android.os.Looper
 import android.util.AttributeSet
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -13,16 +11,17 @@ import android.view.Window
 import android.widget.FrameLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.common.Player
+import com.atomcode.androidplayer.kernel.KernelPlayer
+import com.atomcode.androidplayer.kernel.KernelState
 import java.util.Locale
 
 /**
- * V0.2 自定义控制器（实现要点全部来自 docs/learning/03 R6 小结）：
+ * V0.2 自定义控制器（实现要点来自 docs/learning/03 R6 小结）：
  * - 单击显隐控制栏 / 双击播放暂停
  * - 水平滑快进快退（首滑定方向，抬起才 seek）
  * - 左半屏上下滑调亮度、右半屏调音量
- * - 进度条 500ms 主线程轮询
+ * - V0.3 起改依赖 KernelPlayer 抽象（不再直接依赖 ExoPlayer）；
+ *   进度轮询已收口到内核层（onProgressChanged），本类只消费事件
  * - 全屏切换（横竖屏由 Activity 处理 configChanges）
  */
 class PlayerControllerView @JvmOverloads constructor(
@@ -31,7 +30,7 @@ class PlayerControllerView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs) {
 
     interface Host {
-        val player: ExoPlayer?
+        val kernelRef: KernelPlayer?
         fun onToggleFullscreen()
     }
 
@@ -45,9 +44,6 @@ class PlayerControllerView @JvmOverloads constructor(
     private val btnFullscreen: TextView
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-
-    private val handler = Handler(Looper.getMainLooper())
-    private var progressRunnable: Runnable? = null
 
     private var controlsVisible = true
     private var seeking = false          // 用户正在拖动进度条（SeekBar 或手势）
@@ -68,8 +64,8 @@ class PlayerControllerView @JvmOverloads constructor(
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
-            host?.player?.let { p ->
-                if (p.isPlaying) p.pause() else p.play()
+            host?.kernelRef?.let { k ->
+                if (k.isPlaying) k.pause() else k.play()
             }
             return true
         }
@@ -98,27 +94,24 @@ class PlayerControllerView @JvmOverloads constructor(
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) updateTimeText(progress.toLong(), host?.player?.duration ?: 0L)
+                if (fromUser) updateTimeText(progress.toLong(), host?.kernelRef?.durationMs ?: 0L)
             }
 
             override fun onStartTrackingTouch(sb: SeekBar) { seeking = true }
 
             override fun onStopTrackingTouch(sb: SeekBar) {
                 seeking = false
-                host?.player?.seekTo(sb.progress.toLong())
+                host?.kernelRef?.seekTo(sb.progress.toLong())
             }
         })
     }
 
     fun bind(host: Host) {
         this.host = host
-        startProgressPolling()
-        updatePlayPauseIcon()
     }
 
     fun unbind() {
         host = null
-        stopProgressPolling()
     }
 
     // ---------- 控制栏显隐 ----------
@@ -131,48 +124,37 @@ class PlayerControllerView @JvmOverloads constructor(
     // ---------- 播放控制 ----------
 
     private fun togglePlayPause() {
-        host?.player?.let { p ->
-            if (p.isPlaying) p.pause() else p.play()
+        host?.kernelRef?.let { k ->
+            if (k.isPlaying) k.pause() else k.play()
         }
     }
 
-    fun onPlayerStateChanged() {
-        updatePlayPauseIcon()
+    /** 由宿主转发内核状态事件（KernelListener 回调落在本类方法上） */
+    fun onKernelStateChanged(state: KernelState) {
+        updatePlayPauseIcon(state)
+        if (state == KernelState.ENDED) {
+            if (!controlsVisible) toggleControls()
+        }
     }
 
-    private fun updatePlayPauseIcon() {
-        val playing = host?.player?.isPlaying == true
+    private fun updatePlayPauseIcon(state: KernelState = KernelState.IDLE) {
+        val playing = state == KernelState.PLAYING ||
+            (state == KernelState.IDLE && host?.kernelRef?.isPlaying == true)
         btnPlayPause.text = context.getString(if (playing) R.string.ctrl_pause else R.string.ctrl_play)
     }
 
-    // ---------- 进度轮询（docs/learning/02 §3.2：不靠回调，主线程 500ms 轮询） ----------
+    // ---------- 进度（内核层轮询收口，这里只消费 onProgressChanged） ----------
 
-    private fun startProgressPolling() {
-        stopProgressPolling()
-        val runnable = object : Runnable {
-            override fun run() {
-                val p = host?.player
-                if (p != null && !seeking) {
-                    val duration = p.duration.coerceAtLeast(0L)
-                    val position = p.currentPosition.coerceIn(0L, duration)
-                    if (duration > 0) {
-                        seekBar.max = duration.toInt()
-                        seekBar.progress = position.toInt()
-                        seekBar.secondaryProgress = p.bufferedPosition.toInt()
-                    }
-                    updateTimeText(position, duration)
-                }
-                updatePlayPauseIcon()
-                handler.postDelayed(this, POLL_INTERVAL_MS)
-            }
+    /** 由宿主转发内核进度事件 */
+    fun onKernelProgress(positionMs: Long, bufferedPercentage: Int) {
+        if (seeking) return
+        val duration = host?.kernelRef?.durationMs ?: 0L
+        if (duration > 0) {
+            seekBar.max = duration.toInt()
+            seekBar.progress = positionMs.toInt()
+            seekBar.secondaryProgress = bufferedPercentage * seekBar.max / 100
         }
-        progressRunnable = runnable
-        handler.post(runnable)
-    }
-
-    private fun stopProgressPolling() {
-        progressRunnable?.let { handler.removeCallbacks(it) }
-        progressRunnable = null
+        updateTimeText(positionMs, duration)
     }
 
     private fun updateTimeText(positionMs: Long, durationMs: Long) {
@@ -208,7 +190,7 @@ class PlayerControllerView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (pendingGestureSeek >= 0) {
-                    host?.player?.seekTo(pendingGestureSeek)
+                    host?.kernelRef?.seekTo(pendingGestureSeek)
                     pendingGestureSeek = -1
                 }
                 gestureTip.visibility = GONE
@@ -224,8 +206,8 @@ class PlayerControllerView @JvmOverloads constructor(
         e2: MotionEvent,
     ): Boolean {
         val down = e1 ?: return true
-        val p = host?.player ?: return true
-        val duration = p.duration
+        val k = host?.kernelRef ?: return true
+        val duration = k.durationMs
         if (duration <= 0) return true // 直播流不提供滑动手势
 
         if (firstTouch) {
@@ -248,7 +230,7 @@ class PlayerControllerView @JvmOverloads constructor(
     }
 
     private fun slideToChangePosition(deltaX: Float, duration: Long) {
-        val current = host?.player?.currentPosition ?: return
+        val current = host?.kernelRef?.currentPositionMs ?: return
         // 全屏宽划完 ≈ 120 秒（R6 实测 dkplayer 映射）
         val target = (current + deltaX / width * SLIDE_SEEK_RANGE_MS).toLong()
             .coerceIn(0L, duration)
@@ -297,7 +279,6 @@ class PlayerControllerView @JvmOverloads constructor(
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = false
 
     companion object {
-        private const val POLL_INTERVAL_MS = 500L
         private const val SLIDE_SEEK_RANGE_MS = 120_000f
     }
 }

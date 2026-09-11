@@ -39,6 +39,7 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.androidx.constraintlayout)
+    implementation(libs.androidx.recyclerview)
 
     // Media3 (ExoPlayer) —— 学习文档 docs/learning/02 对应的实现
     implementation(libs.media3.exoplayer)

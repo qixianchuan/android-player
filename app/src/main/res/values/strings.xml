@@ -11,4 +11,7 @@
     <string name="ctrl_seek_tip">%1$s（%2$s）</string>
     <string name="ctrl_brightness_tip">亮度 %1$d%%</string>
     <string name="ctrl_volume_tip">音量 %1$d%%</string>
+    <string name="local_refresh">本地</string>
+    <string name="local_header">本地视频（点右上按钮刷新）</string>
+    <string name="play_error">播放失败 [%1$s]：%2$s</string>
 </resources>

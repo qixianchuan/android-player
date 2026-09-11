@@ -46,12 +46,13 @@
 - 验收：完整手势交互流畅，无状态错乱（如暂停态手势误触）——待真机/模拟器验证
 
 ### V0.3 架构化 + 本地视频库
-- [ ] 抽象内核接口层（IPlayerKernel），ExoPlayer 为第一个实现；为 ijk 预留
-- [ ] 播放状态机统一管理（IDLE/BUFFERING/READY/ENDED/ERROR）
-- [ ] 错误处理与自动重试、网络提示（无网/超时）
-- [ ] 本地视频扫描：MediaStore API 拿全盘视频列表（缩略图、时长、大小）
-- [ ] 文件夹分组浏览、排序
-- 验收：App 启动即见视频库，点选即播，播完返回列表
+- [x] 抽象内核接口层（KernelPlayer，照 06 草案"最小稳定核心+可选扩展"），Media3Kernel 为第一个实现
+- [x] 播放状态机统一管理（KernelState 7 态：IDLE/PREPARING/BUFFERING/READY/PLAYING/PAUSED/ENDED）
+- [x] 错误处理：结构化 KernelError（NETWORK/PROTOCOL/DECODE/UNSUPPORTED/UNKNOWN 分类）+ Toast 提示（自动重试 V0.4 完善）；BEHIND_LIVE_WINDOW 直播自愈
+- [x] 本地视频扫描：MediaStore API 拿全盘视频列表（权限动态申请 READ_MEDIA_VIDEO）
+- [ ] 文件夹分组浏览、排序（待做）
+- [x] 进度轮询收口到内核层（onProgressChanged 事件驱动，UI 零轮询）
+- 验收：App 启动后点"本地"刷新列表、点选即播 ✅（代码层完成，真机验证待环境）；网络流三按钮（MP4/HLS/DASH）继续可用
 
 ### V0.4 播放体验完善
 - [ ] 记忆播放位置（断点续播），播完自动下一个
