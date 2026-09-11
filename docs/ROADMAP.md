@@ -1,0 +1,77 @@
+# AndroidPlayer 开发路线图
+
+> 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
+> 技术栈：Kotlin + Android View 体系
+> 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
+>
+> 📚 配套学习文档：[docs/learning/](learning/README.md)（学习总览、10 轮学习迭代计划、基础概念与 API 精讲）
+
+## 一、学习资料清单（先学后写）
+
+### 官方文档（第一优先级）
+- Media3 入门：https://developer.android.com/media/media3/exoplayer/hello-world
+- ExoPlayer Codelab：https://codelabs.developers.google.com/codelabs/exoplayer-intro
+- Media3 各专题页（列表播放 / MediaSession / 缓存 / 字幕）：developer.android.com 的 media 章节下逐页过
+- 官方 demo 源码：https://github.com/androidx/media → `demos/main`，重点读 `PlayerActivity`
+
+### 开源项目源码阅读（按顺序）
+1. **dkplayer**（gitee.com/tcy020/dkplayer）— 结构最清晰，通读学架构分层
+2. **GSYVideoPlayer**（gitee.com/CarGuo/GSYVideoPlayer）— 功能最全，重点读它的
+   《项目解析说明》doc/GSYVIDEO_PLAYER_PROJECT_INFO.md，学多内核切换、列表播放实现
+3. **iPlayer**（github.com/hty527/iPlayer）— 轻量对照，看三内核切换与无缝转场
+4. **ijkplayer**（github.com/bilibili/ijkplayer）— 进阶：FFmpeg/JNI/so 编译
+
+### 基础知识补充
+- 音视频基础：掘金《移动开发者必知的音视频基础知识》1、2
+- 选型参考：搜 "ijkplayer 与 ExoPlayer 的真实性能与场景边界"（决策矩阵）
+- 关键概念自查清单：硬解(MediaCodec) vs 软解(FFmpeg)、HLS/DASH、IJK 四种模式
+  (0/1/2/3 对应 PlayerView/TextureView/SurfaceView/无渲染)、Surface 与解码器绑定
+
+## 二、迭代规划
+
+### V0.1 最小可播（~1 周）
+- [ ] 建工程：Kotlin、View 体系、ViewBinding
+- [ ] 集成 androidx.media3（exoplayer + ui + hls）
+- [ ] 用默认 PlayerView 播放：本地 asset 视频 + 网络直链 mp4
+- [ ] 理解并正确处理 Player 生命周期：onStart 绑定 / onStop pause / onDestroy release
+- 验收：一个 Activity，输入 URL 或选本地文件即可播放
+
+### V0.2 自定义控制器（1~2 周，工作量最大）
+- [ ] 弃用默认 control view，自定义 Controller 层：播放/暂停、进度条、时长/剩余时间
+- [ ] 手势：单击显隐控制栏、双击播放暂停、水平滑快进、左侧上下滑亮度、右侧上下滑音量
+- [ ] 横竖屏：全屏切换、重力感应开关、屏幕方向锁定
+- [ ] 锁屏按钮、倍速菜单
+- 参考：dkplayer 的 Controller 抽象；GSY 的手势处理
+- 验收：完整手势交互流畅，无状态错乱（如暂停态手势误触）
+
+### V0.3 架构化 + 本地视频库
+- [ ] 抽象内核接口层（IPlayerKernel），ExoPlayer 为第一个实现；为 ijk 预留
+- [ ] 播放状态机统一管理（IDLE/BUFFERING/READY/ENDED/ERROR）
+- [ ] 错误处理与自动重试、网络提示（无网/超时）
+- [ ] 本地视频扫描：MediaStore API 拿全盘视频列表（缩略图、时长、大小）
+- [ ] 文件夹分组浏览、排序
+- 验收：App 启动即见视频库，点选即播，播完返回列表
+
+### V0.4 播放体验完善
+- [ ] 记忆播放位置（断点续播），播完自动下一个
+- [ ] MediaSession 集成：后台音频播放、通知栏/耳机线控
+- [ ] 画中画 PiP（Android 8+）
+- [ ] 外挂字幕（SRT）加载与切换
+- [ ] 音轨/清晰度切换（多码率源）
+
+### V0.5 进阶能力（按兴趣选做）
+- [ ] 边播边缓存：media3 SimpleCache（网络视频二次打开秒开）
+- [ ] 视频比例切换：适应/填充/拉伸/16:9/4:3
+- [ ] 镜像、亮度滤镜（GL 渲染）
+- [ ] 引入 ijkplayer 第二内核，实现内核切换（验证 V0.3 的抽象）
+- [ ] 小窗悬浮播放
+- [ ] Android TV 焦点适配
+
+### 每期收尾
+- 打 git tag（v0.1、v0.2…）；CHANGELOG 记一行
+- 遇到的坑记录到 docs/notes/
+
+## 三、工程约定
+- 语言：Kotlin；minSdk 24 / targetSdk 最新稳定；单 module 起步，V0.3 后按需拆分
+- 内核依赖统一在版本目录（libs.versions.toml）管理
+- 所有网络测试源可用公开测试流（如 Google 的测试 HLS 地址）+ 本地文件双覆盖
