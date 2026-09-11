@@ -4,4 +4,11 @@
     <string name="play_mp4">MP4</string>
     <string name="play_hls">HLS</string>
     <string name="play_dash">DASH</string>
+    <string name="ctrl_play">播放</string>
+    <string name="ctrl_pause">暂停</string>
+    <string name="ctrl_fullscreen">全屏</string>
+    <string name="ctrl_time">%1$s/%2$s</string>
+    <string name="ctrl_seek_tip">%1$s（%2$s）</string>
+    <string name="ctrl_brightness_tip">亮度 %1$d%%</string>
+    <string name="ctrl_volume_tip">音量 %1$d%%</string>
 </resources>

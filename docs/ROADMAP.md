@@ -38,12 +38,12 @@
 - 工程说明：源码在 `app/`，版本目录 `gradle/libs.versions.toml`；云端开发配置 `.devcontainer/`（Codespaces 自动装 Android SDK）与 `.github/workflows/build.yml`（push 自动编译出 APK artifact）
 
 ### V0.2 自定义控制器（1~2 周，工作量最大）
-- [ ] 弃用默认 control view，自定义 Controller 层：播放/暂停、进度条、时长/剩余时间
-- [ ] 手势：单击显隐控制栏、双击播放暂停、水平滑快进、左侧上下滑亮度、右侧上下滑音量
-- [ ] 横竖屏：全屏切换、重力感应开关、屏幕方向锁定
+- [x] 弃用默认 control view，自定义 Controller 层：播放/暂停、进度条、时长/剩余时间
+- [x] 手势：单击显隐控制栏、双击播放暂停、水平滑快进、左侧上下滑亮度、右侧上下滑音量
+- [ ] 横竖屏：全屏切换（已实现按钮切换横竖屏；重力感应开关、方向锁定待做）
 - [ ] 锁屏按钮、倍速菜单
-- 参考：dkplayer 的 Controller 抽象；GSY 的手势处理
-- 验收：完整手势交互流畅，无状态错乱（如暂停态手势误触）
+- 参考：dkplayer 的 Controller 抽象；GSY 的手势处理（docs/learning/03 R6 小结已实测落地）
+- 验收：完整手势交互流畅，无状态错乱（如暂停态手势误触）——待真机/模拟器验证
 
 ### V0.3 架构化 + 本地视频库
 - [ ] 抽象内核接口层（IPlayerKernel），ExoPlayer 为第一个实现；为 ijk 预留
