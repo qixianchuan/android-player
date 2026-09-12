@@ -20,8 +20,8 @@ android {
         applicationId = "com.atomcode.androidplayer"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.1.0"
+        versionCode = 2
+        versionName = "1.2.0"
     }
 
     signingConfigs {
@@ -34,6 +34,12 @@ android {
                 keyPassword = releaseProps.getProperty("RELEASE_KEY_PASSWORD")
             }
         }
+    }
+
+    lint {
+        // R41 基线：media3 @UnstableApi 存量 65 处锁进 baseline，新增问题仍按 Error 拦截
+        baseline = file("lint-baseline.xml")
+        abortOnError = true
     }
 
     buildTypes {
@@ -71,6 +77,10 @@ android {
 dependencies {
     // R25：内核桥纯逻辑单测（stateOf/translateError 无 Android 依赖）
     testImplementation(libs.junit)
+    // R39：Robolectric 4.16（支持 SDK 36）——PositionStore 的 SharedPreferences 路径
+    // 只有它能在 JVM 上真跑；无 Android 基建的纯逻辑测试仍走 JUnit（R33 决策不变）
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core) // ApplicationProvider
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)

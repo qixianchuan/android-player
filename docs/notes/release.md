@@ -13,6 +13,12 @@
 - 已知警告（无功能影响）：R8 解析 Kotlin metadata 报 warning——Kotlin 2.2.10 比 AGP 8.9.1 内置 R8 新，
   仅损失 Kotlin 元数据级优化；AGP 升级时自愈
 
+## Lint 基线（R41）
+- `lintDebug` 已设 `abortOnError = true` + 基线 `app/lint-baseline.xml`：存量 65 处 media3 `@UnstableApi` 锁进基线，**新增** lint Error 仍会拦截构建
+- 基线随代码进版本库；修掉一处后基线里对应条目失效即可（lint 自动忽略已修复条目）
+- 已修复：PipController NewApi（API 31 分支）、下载服务通知 MissingPermission（checkSelfPermission）、Manifest touchscreen optional
+- 注意：`@file:OptIn(UnstableApi)` 对 AGP lint 无效（反而每文件多报 1 个 error），基线才是正解
+
 ## 发布检查清单
 - [x] debug + release 双构建通过
 - [ ] 真机全功能冒烟（连播/滤镜/下载/投屏/直播/EQ/截图；混淆开启后的首轮冒烟重点：ijk 内核播放、Cast 投屏）

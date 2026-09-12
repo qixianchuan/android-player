@@ -96,7 +96,16 @@ class PlayerDownloadService : DownloadService(
     )
 
     private fun notify(notification: Notification) {
-        androidx.core.app.NotificationManagerCompat.from(this).notify(DOWNLOAD_RESULT_NOTIFICATION_ID, notification)
+        // R41 lint：API 33+ 通知需运行时权限检查（POST_NOTIFICATIONS 已在 Manifest 声明）
+        val granted =
+            android.os.Build.VERSION.SDK_INT < 33 ||
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    this,
+                    android.Manifest.permission.POST_NOTIFICATIONS,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            androidx.core.app.NotificationManagerCompat.from(this).notify(DOWNLOAD_RESULT_NOTIFICATION_ID, notification)
+        }
     }
 
     private fun contentIntent(): PendingIntent = PendingIntent.getActivity(

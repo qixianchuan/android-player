@@ -1,0 +1,32 @@
+version: '1.0'
+name: master-pipeline
+displayName: 主干构建与测试门禁
+triggers:
+  push:
+    branches:
+      include:
+        - master
+stages:
+  - stage:
+    name: verify
+    displayName: 构建与单测门禁
+    steps:
+      - step: build@gradle
+        name: build_and_test
+        displayName: assembleDebug + testDebugUnitTest
+        jdkVersion: '17'
+        gradleVersion: '8.9'
+        commands:
+          # 门禁一：debug 构建通过（含 Kotlin 编译与资源链接）
+          - ./gradlew assembleDebug --no-daemon --stacktrace
+          # 门禁二：单元测试全绿（JUnit 纯逻辑 + Robolectric）
+          - ./gradlew testDebugUnitTest --no-daemon
+        artifacts:
+          - name: DEBUG_APK
+            path:
+              - app/build/outputs/apk/debug/*.apk
+        caches:
+          - key: gradle-cache-{{ checksum "gradle/libs.versions.toml" }}
+            paths:
+              - ~/.gradle/caches
+            policy: pull-push

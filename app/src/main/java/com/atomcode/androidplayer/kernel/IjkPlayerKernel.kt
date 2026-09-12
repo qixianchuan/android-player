@@ -45,9 +45,15 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     private val playlist = mutableListOf<KernelMediaSource>()
     private var playlistIndex = -1
 
+    // R40 重连用：当前源快照（单项 prepare 路径 playlist 为空，不能依赖队列取回）
+    private var currentSource: KernelMediaSource? = null
+
     // ijk 无缓冲百分比查询接口，用 onInfo 事件粗略维护
     @Volatile
     private var bufferedPercent = 0
+
+    // R40 直播重连：当前重连尝试数（prepared 成功归零；换源/释放清零）
+    private var reconnectAttempt = 0
 
     private var state: KernelState = KernelState.IDLE
         set(value) {
@@ -106,6 +112,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     private fun doPrepare(source: KernelMediaSource) {
         // 换源前先释放旧实例（ijk 实例不可复用，官方推荐 reset/release 换新）
         releasePlayer()
+        currentSource = source // R40：重连快照（单项路径 playlist 为空时回退用）
         state = KernelState.PREPARING
         bufferedPercent = 0
 
@@ -131,7 +138,19 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
             true // OnInfoListener 契约要求返回 Boolean（true = 已处理）
         }
         p.setOnErrorListener { _, what, extra ->
-            emitError(mapErrorCategory(what), what, "ijk error what=$what extra=$extra")
+            val category = mapErrorCategory(what)
+            // R40 直播自愈：网络类错误 + 直播流 → 退避重连；其余上抛 UI 层
+            val reconnectDelay = if (category == KernelError.Category.NETWORK) {
+                ReconnectPolicy.nextDelay(reconnectAttempt, currentDurationForPolicy())
+            } else {
+                null
+            }
+            if (reconnectDelay != null) {
+                reconnectAttempt += 1
+                scheduleReconnect(reconnectDelay)
+            } else {
+                emitError(category, what, "ijk error what=$what extra=$extra")
+            }
             true
         }
         p.setOnCompletionListener {
@@ -153,6 +172,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         }
         p.setOnPreparedListener {
             state = KernelState.READY
+            reconnectAttempt = 0 // R40：起播成功，重连计数归零
             val start = source.startPositionMs
             if (start > 0L) p.seekTo(start)
             if (pendingPlayWhenReady) {
@@ -177,6 +197,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
 
     private fun releasePlayer() {
         stopPolling()
+        mainHandler.removeCallbacks(reconnectRunnable) // R40：释放时撤销挂起中的重连
         player?.let { p ->
             try {
                 p.stop()
@@ -185,6 +206,29 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
             p.release()
         }
         player = null
+    }
+
+    // —— R40 直播重连 ——
+
+    /** 当前源时长（重连判定用）：取队列当前项，异常兜底 0（视为直播） */
+    private fun currentDurationForPolicy(): Long = try {
+        player?.duration ?: 0L
+    } catch (_: IllegalStateException) {
+        0L
+    }
+
+    private val reconnectRunnable = Runnable {
+        // 重连 = 换新实例重 prepare 当前项（ijk 实例不可复用，同 doPrepare 惯例）
+        // 优先队列当前项（连播中），回退 currentSource（单项播放路径）
+        val src = playlist.getOrNull(playlistIndex) ?: currentSource
+        if (src != null && state != KernelState.IDLE && state != KernelState.ENDED) {
+            doPrepare(src)
+        }
+    }
+
+    private fun scheduleReconnect(delayMs: Long) {
+        state = KernelState.BUFFERING // 对 UI 表现为"缓冲中"，不弹错误
+        mainHandler.postDelayed(reconnectRunnable, delayMs)
     }
 
     // —— KernelPlayer：控制 ——

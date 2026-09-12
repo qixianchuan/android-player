@@ -25,16 +25,17 @@ class PipController(private val activity: Activity) {
     fun update(playing: Boolean, floatMode: Boolean) {
         if (!supportsPip()) return
         if (floatMode) return
-        val params = android.app.PictureInPictureParams.Builder()
-            .setAutoEnterEnabled(playing)
-            .build()
-        applyParams(params)
+        applyParams(playing)
     }
 
-    /** setPictureInPictureParams 需 API 26+（supportsPip 已含版本判断） */
-    private fun applyParams(params: android.app.PictureInPictureParams) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            activity.setPictureInPictureParams(params)
+    /** builder 与 build 全部收在版本判断内（lint NewApi 无法跨方法推断 supportsPip 的守卫）；
+     *  setAutoEnterEnabled 是 API 31+，26~30 走不带该参数的 builder */
+    private fun applyParams(playing: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
+        val builder = android.app.PictureInPictureParams.Builder()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(playing)
         }
+        activity.setPictureInPictureParams(builder.build())
     }
 }

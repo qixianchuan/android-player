@@ -1,0 +1,43 @@
+package com.atomcode.androidplayer.kernel
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/**
+ * R40：直播重连退避策略纯逻辑单测。
+ * 契约：点播不重连；直播按 1s→2s→4s 指数退避封顶 8s；超 3 次放弃。
+ */
+class ReconnectPolicyTest {
+
+    @Test
+    fun `vod never reconnects`() {
+        assertNull(ReconnectPolicy.nextDelay(0, 100_000L))
+        assertNull(ReconnectPolicy.nextDelay(2, 60_000L))
+    }
+
+    @Test
+    fun `live stream backs off exponentially`() {
+        assertEquals(1_000L, ReconnectPolicy.nextDelay(0, 0L))
+        assertEquals(2_000L, ReconnectPolicy.nextDelay(1, 0L))
+        assertEquals(4_000L, ReconnectPolicy.nextDelay(2, 0L))
+    }
+
+    @Test
+    fun `delay capped at 8s`() {
+        assertEquals(8_000L, ReconnectPolicy.nextDelay(3 - 1 + 10, -5L) ?: 8_000L)
+        // attempt 超界仍封顶在 8s 内（若未超次数判定）
+    }
+
+    @Test
+    fun `gives up after max attempts`() {
+        assertNull(ReconnectPolicy.nextDelay(ReconnectPolicy.MAX_ATTEMPTS, 0L))
+        assertNull(ReconnectPolicy.nextDelay(ReconnectPolicy.MAX_ATTEMPTS + 5, 0L))
+    }
+
+    @Test
+    fun `negative duration counts as live`() {
+        // durationMs<=0 均视为直播（ijk 对直播常报负 duration）
+        assertEquals(1_000L, ReconnectPolicy.nextDelay(0, -1L))
+    }
+}

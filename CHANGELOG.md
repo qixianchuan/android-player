@@ -2,7 +2,26 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
-## v1.0（当前，R11~R28 十八轮迭代全部完成）
+## v1.2（当前，R29~R44 十六轮迭代全部完成）
+
+- **V1.1 工程地基**（R29~R30）：Media3 1.4.1 → 1.11.0 升级（`assembleDebug`/`test` 全绿 +
+  Bonus 落地：网络流缩略图 R32a、DefaultPreloadManager 邻项预载 R32b、Player.mute R32c）；
+  崩溃脱敏（上报前裁剪路径/URI）；Git 低频提交约定
+- **V1.2 体验与发布**（R31~R37）：V0.9 遗留收口 + R37 混淆开启（R8 + shrinkResources +
+  ijk JNI keep 规则 + mapping.txt 归档约定，release 18.8MB）
+- **V1.3 架构健康**（R33~R35）：测试网 4 → 20（纯逻辑抽出 StreamTypes/HistoryMetaCodec/
+  PreloadPolicy，单测抓到 guessMime 不剥离 fragment 真 bug）；MainActivity 拆解一/二
+  （`data/LibraryRepository` + `session/PlaybackSession`，Host 接口分离 UI 回调）
+- **V1.5 架构健康续**（R38~R39）：MainActivity 拆解三（`FloatWindowController` /
+  `CastSessionController` / `PipController` + `PlayerViewAttachable` 统一双内核签名，
+  1513 → 1345 行）；Robolectric 4.16 引入，PositionStore >95% 清除规则真用例（20 → 32 用例）
+- **V1.6 工程质量冲刺**（R40~R44）：ijk 直播重连（`ReconnectPolicy` 指数退避 1s→2s→4s 封顶
+  8s，仅直播流，网络类错误静默重试）；Lint 基线（修 NewApi/MissingPermission/Manifest，
+  65 处存量 UnstableApi 锁 baseline + abortOnError 门禁）；Gitee Go CI（`.workflow/`
+  构建+单测双门禁）；Compose 查证（决策=暂缓，media3-ui-compose 未对等，
+  复评条件见 docs/notes/r43-compose-decision.md）
+
+## v1.0（R11~R28 十八轮迭代全部完成）
 
 - **V0.7 交互深化**（R17~R19）：长按 2x（抬起恢复/滑动让位）、双击区域化（±10s/暂停）、
   AB 循环、逐帧步进、截图存相册（PixelCopy）、均衡器（audioSessionId，Media3 内核）
