@@ -13,6 +13,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import com.atomcode.androidplayer.kernel.KernelPlayer
 import com.atomcode.androidplayer.kernel.KernelState
+import com.atomcode.androidplayer.kernel.SpeedSelectable
 import java.util.Locale
 
 /**
@@ -99,6 +100,11 @@ class PlayerControllerView @JvmOverloads constructor(
     // R14 进度缩略图预览：本次拖动是否启用（按媒体类型能力探测）
     private var seekPreviewing = false
 
+    // R17 长按临时倍速：按住 2x，抬起恢复；滑动开始即让位（避免组合手势语义混乱）
+    private var longPressBoost = false
+    private var savedSpeed = 1.0f
+    private val tipDismissRunnable = Runnable { gestureTip.visibility = GONE }
+
     // 双指缩放平移（R12）：multiTouch 期间屏蔽单指手势（单击/双击/滑动）
     private var multiTouch = false
     private var lastMultiX = 0f
@@ -140,10 +146,34 @@ class PlayerControllerView @JvmOverloads constructor(
                 unlock()
                 return true
             }
-            host?.kernelRef?.let { k ->
-                if (k.isPlaying) k.pause() else k.play()
+            if (longPressBoost) return true // 长按倍速期间忽略双击
+            val k = host?.kernelRef ?: return true
+            val duration = k.durationMs
+            when {
+                // R17 双击区域化：左 1/3 快退、右 1/3 快进、中间播放/暂停（直播退化为暂停）
+                duration > 0 && e.x < width / 3f -> {
+                    k.seekTo((k.currentPositionMs - 10_000L).coerceAtLeast(0L))
+                    showTransientTip(context.getString(R.string.gesture_seek_back))
+                }
+                duration > 0 && e.x > width * 2f / 3f -> {
+                    k.seekTo((k.currentPositionMs + 10_000L).coerceAtMost(duration))
+                    showTransientTip(context.getString(R.string.gesture_seek_fwd))
+                }
+                else -> if (k.isPlaying) k.pause() else k.play()
             }
             return true
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            // R17 长按临时倍速：点播有效（直播追不上窗口无意义），抬起恢复 / 滑动让位
+            if (touchLocked || multiTouch || longPressBoost) return
+            val k = host?.kernelRef ?: return
+            val selectable = k as? SpeedSelectable ?: return
+            if (k.durationMs <= 0) return
+            savedSpeed = selectable.currentSpeed()
+            k.setSpeed(2f)
+            longPressBoost = true
+            showTransientTip(context.getString(R.string.gesture_boost_2x))
         }
 
         override fun onScroll(
@@ -294,6 +324,24 @@ class PlayerControllerView @JvmOverloads constructor(
         bottomBar.visibility = VISIBLE
     }
 
+    // ---------- 瞬时提示（R17：双击 seek / 长按倍速，800ms 自动消失） ----------
+
+    private fun showTransientTip(text: String) {
+        gestureTip.removeCallbacks(tipDismissRunnable)
+        gestureTip.text = text
+        gestureTip.visibility = VISIBLE
+        gestureTip.postDelayed(tipDismissRunnable, 800)
+    }
+
+    private fun cancelSpeedBoost() {
+        if (!longPressBoost) return
+        // setSpeed 在 KernelPlayer 核心接口（SpeedSelectable 只补查询），勿在扩展接口上调
+        host?.kernelRef?.setSpeed(savedSpeed)
+        longPressBoost = false
+        gestureTip.removeCallbacks(tipDismissRunnable)
+        gestureTip.visibility = GONE
+    }
+
     // ---------- 播放控制 ----------
 
     private fun togglePlayPause() {
@@ -403,13 +451,14 @@ class PlayerControllerView @JvmOverloads constructor(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                multiTouch = false
                 if (pendingGestureSeek >= 0) {
                     host?.kernelRef?.seekTo(pendingGestureSeek)
                     pendingGestureSeek = -1
                 }
+                if (longPressBoost) cancelSpeedBoost() // R17：抬起恢复原速
                 if (!touchLocked) {
                     // 锁定态下 gestureTip 是常驻解锁提示，不随 UP 隐藏
+                    gestureTip.removeCallbacks(tipDismissRunnable)
                     gestureTip.visibility = GONE
                 }
                 firstTouch = false
@@ -436,6 +485,8 @@ class PlayerControllerView @JvmOverloads constructor(
                 changeVolume = e2.x > width / 2f
                 changeBrightness = !changeVolume
             }
+            // R17：滑动开始即取消长按倍速（组合手势让位，语义单一化）
+            cancelSpeedBoost()
             firstTouch = false
         }
 
