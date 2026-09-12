@@ -1,8 +1,20 @@
 # Changelog
 
-> 版本节点以 git tag 为准；V0.1~V0.5 迭代内容见 [docs/ROADMAP.md](docs/ROADMAP.md)
+> 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
-## v0.6（当前，列表与体系化六轮全部完成）
+## v1.0（当前，R11~R28 十八轮迭代全部完成）
+
+- **V0.7 交互深化**（R17~R19）：长按 2x（抬起恢复/滑动让位）、双击区域化（±10s/暂停）、
+  AB 循环、逐帧步进、截图存相册（PixelCopy）、均衡器（audioSessionId，Media3 内核）
+- **V0.8 内容生态**（R20~R22）：收藏体系（JSON 存储）、字幕样式面板（大小/颜色/背景）、
+  本地库搜索（MediaStore LIKE）
+- **V0.9 工程质量**（R23~R25）：队列邻项预加载（官方 PreloadConfiguration）、崩溃落盘
+  （PlayerApp）、播放事件日志链（AnalyticsListener）、EventBridge 单测 4 用例全绿 + CI test
+  ——**单测首杀真 bug**：直播自愈分支因 IOException 继承关系永不可达（V0.3 起），已修复
+- **V1.0 发布准备**（R26~R28）：深色主题确认（DayNight）+ 无障碍补齐、
+  sw600dp 大屏两栏布局、release 签名构建（keystore 不入库）、发布流程文档
+
+## v0.6（列表与体系化六轮全部完成）
 
 ### 新增
 - **播放队列/连播**（R11）：`PlaylistSelectable` 可选扩展接口（Media3 原生 timeline /

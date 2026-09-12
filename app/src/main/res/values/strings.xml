@@ -51,6 +51,7 @@
     <string name="subtitle_size">字幕大小</string>
     <string name="subtitle_bg">字幕背景</string>
     <string name="local_search_hint">搜索本地视频…</string>
+    <string name="preview_image_desc">拖动位置的画面预览</string>
     <string name="downloads_manage">下载管理</string>
     <string name="download_channel_name">离线下载</string>
     <string name="download_channel_desc">离线视频下载进度与结果</string>

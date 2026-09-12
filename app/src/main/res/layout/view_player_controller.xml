@@ -33,6 +33,7 @@
             android:id="@+id/previewImage"
             android:layout_width="160dp"
             android:layout_height="90dp"
+            android:contentDescription="@string/preview_image_desc"
             android:scaleType="fitCenter" />
 
         <TextView
