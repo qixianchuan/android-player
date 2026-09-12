@@ -113,8 +113,8 @@
 - [x] 构建链修复（R29）：wrapper 三件套入库（此前缺失）+ 腾讯镜像 + 本机基线构建绿；CI 验证待 gitee 镜像仓库启用
 - [x] 平台合规（R30）：AGP 8.9.1 + Gradle 8.11.1 + compileSdk/targetSdk 34→36 + edge-to-edge insets 避让（API 36 禁用 opt-out）+ DownloadService onTimeout（dataSync 6h 上限）；编译+单测全绿
 
-### V1.2 依赖现代化（R31~R32，规划 2026-09-12）⬜
-- [ ] Media3 1.4.1 → 1.11.0 升级（R31，breaking changes 全清单查证先行）
+### V1.2 依赖现代化（R31~R32，规划 2026-09-12）
+- [x] Media3 1.4.1 → 1.11.0 升级（R31，breaking changes 全清单查证先行；零代码适配，唯一连带坑是 Kotlin 插件需对齐 2.2.10，见 docs/notes/media3-1.11-upgrade.md）
 - [ ] 升级红利变现（R32）：官方抽帧闭环网络流缩略图 / DefaultPreloadManager / PlayerTransferState
 
 ### V1.3 架构健康（R33~R35，规划 2026-09-12）⬜
