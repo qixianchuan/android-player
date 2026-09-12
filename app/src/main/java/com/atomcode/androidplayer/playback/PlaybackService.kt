@@ -41,6 +41,12 @@ class PlaybackService : MediaSessionService() {
             .build()
         // R19：挂应用级固定 audioSessionId，Equalizer 引擎（AudioFx）据此生效
         player.setAudioSessionId(com.atomcode.androidplayer.audio.AudioFx.sessionId(this))
+        // R23：连播队列邻项预加载（官方 PreloadConfiguration，目标 5s）——切项起播更快
+        player.setPreloadConfiguration(
+            ExoPlayer.PreloadConfiguration(/* targetPreloadDurationUs = */ 5_000_000L)
+        )
+        // R24：播放事件日志链（状态/加载/错误 → Logcat + 本地文件）
+        player.addAnalyticsListener(LoggingAnalyticsListener(this))
         mediaSession = MediaSession.Builder(this, player).build()
     }
 

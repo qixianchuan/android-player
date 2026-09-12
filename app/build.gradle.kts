@@ -31,10 +31,20 @@ android {
     }
     buildFeatures {
         viewBinding = true
+        buildConfig = true
+    }
+
+    testOptions {
+        // R25：PlaybackException 构造内部调 SystemClock.elapsedRealtime，
+        // 单测 stub 返回默认值（0）即可，不需要 Robolectric
+        unitTests.isReturnDefaultValues = true
     }
 }
 
 dependencies {
+    // R25：内核桥纯逻辑单测（stateOf/translateError 无 Android 依赖）
+    testImplementation(libs.junit)
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
