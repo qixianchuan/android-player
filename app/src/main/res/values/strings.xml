@@ -15,6 +15,10 @@
     <string name="ctrl_float">小窗</string>
     <string name="ctrl_playlist">列表</string>
     <string name="ctrl_download">下载</string>
+    <string name="ctrl_cast">投屏</string>
+    <string name="cast_unsupported">当前设备不支持投屏（缺少 Google 服务）</string>
+    <string name="cast_local_only">仅网络流视频支持投屏</string>
+    <string name="cast_connected">已投屏到电视</string>
     <string name="downloads_manage">下载管理</string>
     <string name="download_channel_name">离线下载</string>
     <string name="download_channel_desc">离线视频下载进度与结果</string>

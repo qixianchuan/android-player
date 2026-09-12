@@ -80,6 +80,41 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     // R14 进度缩略图：拖动抽帧器（仅本地资源启用，网络流降级为纯时间提示）
     private val frameFetcher by lazy { com.atomcode.androidplayer.preview.SeekFrameFetcher(this) }
 
+    // R15 Cast 投屏：CastContext 无 GMS 时为 null（能力探测）；castMode 下渲染在接收端
+    private val castContext: com.google.android.gms.cast.framework.CastContext? by lazy {
+        try {
+            com.google.android.gms.cast.framework.CastContext.getSharedInstance(this)
+        } catch (_: Exception) {
+            null
+        }
+    }
+    private var castMode = false
+
+    private val sessionManagerListener =
+        object : com.google.android.gms.cast.framework.SessionManagerListener<com.google.android.gms.cast.framework.CastSession> {
+            override fun onSessionStarted(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) {
+                enterCast()
+            }
+
+            override fun onSessionResumed(session: com.google.android.gms.cast.framework.CastSession, wasSuspended: Boolean) {
+                enterCast()
+            }
+
+            override fun onSessionEnded(session: com.google.android.gms.cast.framework.CastSession, error: Int) {
+                exitCast()
+            }
+
+            override fun onSessionSuspended(session: com.google.android.gms.cast.framework.CastSession, reason: Int) {
+                exitCast()
+            }
+
+            override fun onSessionStarting(session: com.google.android.gms.cast.framework.CastSession) {}
+            override fun onSessionStartFailed(session: com.google.android.gms.cast.framework.CastSession, error: Int) {}
+            override fun onSessionEnding(session: com.google.android.gms.cast.framework.CastSession) {}
+            override fun onSessionResumeFailed(session: com.google.android.gms.cast.framework.CastSession, error: Int) {}
+            override fun onSessionResuming(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) {}
+        }
+
     private val subtitlePicker =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -672,6 +707,62 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // 浮窗已由控制器隐藏；fetcher 保持绑定以便下次拖动复用，切媒体时统一重绑
     }
 
+    // ---------- Cast 投屏（R15，第三内核模型） ----------
+
+    override fun onShowCastDialog() {
+        val ctx = castContext
+        if (ctx == null) {
+            android.widget.Toast.makeText(this, R.string.cast_unsupported, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selector = androidx.mediarouter.media.MediaRouteSelector.Builder()
+            .addControlCategory(
+                com.google.android.gms.cast.CastMediaControlIntent.categoryForCast(
+                    com.google.android.gms.cast.CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID
+                )
+            )
+            .build()
+        androidx.mediarouter.app.MediaRouteChooserDialogFragment().apply {
+            routeSelector = selector
+        }.show(supportFragmentManager, "cast_chooser")
+    }
+
+    /** 会话建立：本地内核暂停并断开，切换到 CastKernel（第三内核）重投当前网络流 */
+    private fun enterCast() {
+        if (castMode) return
+        val uri = currentMediaId
+        if (uri == null || !uri.startsWith("http")) {
+            // 接收端拿不到手机本地 content:// 文件
+            android.widget.Toast.makeText(this, R.string.cast_local_only, android.widget.Toast.LENGTH_LONG).show()
+            castContext?.sessionManager?.endCurrentSession(true)
+            return
+        }
+        castMode = true
+        kernelRef?.pause() // 防双声：本地先停
+        releaseKernel()
+        val ck = com.atomcode.androidplayer.kernel.CastKernel(this)
+        ck.setListener(kernelListener)
+        kernel = ck
+        binding.playerView.visibility = View.GONE
+        // 重投当前流（带断点）；播放进度事件经 kernelListener 回流控制器
+        ck.prepare(
+            KernelMediaSource(
+                uri = uri,
+                startPositionMs = positionStore.get(uri),
+            )
+        )
+        android.widget.Toast.makeText(this, R.string.cast_connected, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** 会话结束：切回本地内核，从断点恢复当前流 */
+    private fun exitCast() {
+        if (!castMode) return
+        castMode = false
+        releaseKernel()
+        binding.playerView.visibility = View.VISIBLE
+        currentMediaId?.let { playUrl(it) } // 从断点续播回本地
+    }
+
     // ---------- 离线下载（R13，服务 V0.6） ----------
 
     override fun onDownloadCurrent() {
@@ -1113,8 +1204,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     override fun onStop() {
         super.onStop()
-        // 小窗模式：渲染已被悬浮窗接管，不断开（否则小窗画面黑屏）
-        if (floatMode) return
+        // 官方模式：会话监听随 onStart/onStop 注册注销
+        castContext?.sessionManager?.removeSessionManagerListener(
+            sessionManagerListener,
+            com.google.android.gms.cast.framework.CastSession::class.java,
+        )
+        // 小窗/Cast 模式：渲染已被外部接管，不断开（否则小窗黑屏/投屏断流）
+        if (floatMode || castMode) return
         // 退出前落盘当前进度（07 专题二：onStop 节点保存 currentPosition）
         val k = kernel
         val mediaId = currentMediaId
@@ -1124,6 +1220,15 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // 释放 Controller 但不销毁 Service：播放转入后台继续（07 专题一），
         // 返回 App 后重新点选即从断点恢复
         releaseKernel()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // R15：Cast 会话监听（官方 onStart 注册 / onStop 注销模式）
+        castContext?.sessionManager?.addSessionManagerListener(
+            sessionManagerListener,
+            com.google.android.gms.cast.framework.CastSession::class.java,
+        )
     }
 
     override fun onResume() {

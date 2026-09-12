@@ -49,6 +49,9 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.datasource)
     implementation(libs.media3.common)
+    // Cast 投屏（R15）：media3-cast 的 CastPlayer 适配为第三内核
+    implementation(libs.media3.cast)
+    implementation(libs.play.services.cast.framework)
     // ijkplayer 第二内核（V0.5）：java 层 + 三种 ABI 的 so
     implementation(libs.ijkplayer.java)
     implementation(libs.ijkplayer.armv7a)

@@ -1,0 +1,139 @@
+package com.atomcode.androidplayer.kernel
+
+import android.content.Context
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.cast.CastPlayer
+import com.google.android.gms.cast.framework.CastContext
+
+/**
+ * Cast 第三内核（R15，服务 V0.6 投屏）：
+ * - CastPlayer 实现 Player 接口 → 经适配收口进 KernelPlayer 抽象，
+ *   "最小稳定核心"的第三次验证（前两次：Media3、ijk）
+ * - 渲染发生在接收端（电视）：attachSurface 为 no-op，本地 PlayerView 置空
+ * - 状态映射复用 Media3 语义（CastPlayer 本就是 Player 实现）
+ * - 能力边界：仅网络流可投（接收端拿不到手机本地 content:// 文件）；字幕/轨道
+ *   切换不实现（Default Receiver 弱支持，能力探测自动隐藏）
+ */
+@UnstableApi
+class CastKernel(context: Context) : KernelPlayer, SpeedSelectable {
+
+    private val castPlayer = CastPlayer(CastContext.getSharedInstance(context))
+    private var listener: KernelListener? = null
+
+    private val playerListener = object : Player.Listener {
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            emitState(playbackState)
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            emitState(castPlayer.playbackState)
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) listener?.onStateChanged(KernelState.PLAYING)
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            // 投屏错误多与网络/接收端相关，统一 NETWORK 分类（细分待专题）
+            listener?.onError(KernelError(KernelError.Category.NETWORK, error.errorCode, error.message))
+        }
+    }
+
+    init {
+        castPlayer.addListener(playerListener)
+    }
+
+    private fun emitState(playbackState: Int) {
+        val state = when (playbackState) {
+            Player.STATE_IDLE -> KernelState.IDLE
+            Player.STATE_BUFFERING -> KernelState.BUFFERING
+            Player.STATE_READY -> if (castPlayer.playWhenReady) KernelState.PLAYING else KernelState.READY
+            Player.STATE_ENDED -> KernelState.ENDED
+            else -> KernelState.PREPARING
+        }
+        listener?.onStateChanged(state)
+    }
+
+    // —— KernelPlayer：生命周期 ——
+
+    override fun prepare(source: KernelMediaSource) {
+        val item = MediaItem.fromUri(source.uri)
+        if (source.startPositionMs > 0L) {
+            castPlayer.setMediaItem(item, source.startPositionMs)
+        } else {
+            castPlayer.setMediaItem(item)
+        }
+        castPlayer.prepare()
+        castPlayer.play()
+    }
+
+    override fun release() {
+        castPlayer.removeListener(playerListener)
+        castPlayer.release()
+        listener = null
+    }
+
+    // —— KernelPlayer：控制 ——
+
+    override fun play() {
+        castPlayer.play()
+    }
+
+    override fun pause() {
+        castPlayer.pause()
+    }
+
+    override fun seekTo(positionMs: Long) {
+        castPlayer.seekTo(positionMs.coerceAtLeast(0L))
+    }
+
+    override fun setSpeed(speed: Float) {
+        castPlayer.playbackParameters = castPlayer.playbackParameters.withSpeed(speed)
+    }
+
+    override fun setVolume(left: Float, right: Float) {
+        // 远端音量（0~1 标量，无声道分离——与 ijk 双声道 no-op 同款能力边界）
+        castPlayer.volume = (left + right) / 2f
+    }
+
+    override fun setLooping(loop: Boolean) {
+        castPlayer.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+
+    // —— KernelPlayer：查询 ——
+
+    override val isPlaying: Boolean
+        get() = castPlayer.isPlaying
+
+    override val currentPositionMs: Long
+        get() = castPlayer.currentPosition.coerceAtLeast(0L)
+
+    override val durationMs: Long
+        get() = castPlayer.duration.coerceAtLeast(0L)
+
+    override val bufferedPercentage: Int
+        get() = castPlayer.bufferedPercentage
+
+    // —— KernelPlayer：渲染（远端渲染，本地 Surface 不参与） ——
+
+    override fun attachSurface(surface: Any?) {
+        // no-op：画面在接收端输出
+    }
+
+    // —— KernelPlayer：事件 ——
+
+    override fun setListener(listener: KernelListener?) {
+        this.listener = listener
+    }
+
+    // —— SpeedSelectable ——
+
+    override fun currentSpeed(): Float = castPlayer.playbackParameters.speed
+
+    override val speedPresets: List<Float>
+        get() = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f) // Default Receiver 实测上限 2x
+}

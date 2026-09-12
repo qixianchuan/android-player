@@ -198,5 +198,14 @@
             android:minWidth="0dp"
             android:layout_marginStart="8dp"
             android:text="@string/ctrl_download" />
+
+        <Button
+            android:id="@+id/btnCast"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:layout_marginStart="8dp"
+            android:text="@string/ctrl_cast" />
     </LinearLayout>
 </merge>

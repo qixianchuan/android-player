@@ -44,6 +44,7 @@ class PlayerControllerView @JvmOverloads constructor(
         fun onPreviousMediaItem()
         fun onNextMediaItem()
         fun onDownloadCurrent()
+        fun onShowCastDialog()
 
         /** R14 拖动预览：开始拖动进度条。返回当前媒体是否支持抽帧预览 */
         fun onSeekPreviewStart(): Boolean
@@ -81,6 +82,7 @@ class PlayerControllerView @JvmOverloads constructor(
     private val btnPrev: TextView
     private val btnNext: TextView
     private val btnDownload: TextView
+    private val btnCast: TextView
     private val previewOverlay: View
     private val previewImage: android.widget.ImageView
     private val previewTime: TextView
@@ -175,6 +177,7 @@ class PlayerControllerView @JvmOverloads constructor(
         btnPrev = findViewById(R.id.btnPrev)
         btnNext = findViewById(R.id.btnNext)
         btnDownload = findViewById(R.id.btnDownload)
+        btnCast = findViewById(R.id.btnCast)
         previewOverlay = findViewById(R.id.previewOverlay)
         previewImage = findViewById(R.id.previewImage)
         previewTime = findViewById(R.id.previewTime)
@@ -196,6 +199,7 @@ class PlayerControllerView @JvmOverloads constructor(
         btnPrev.setOnClickListener { host?.onPreviousMediaItem() }
         btnNext.setOnClickListener { host?.onNextMediaItem() }
         btnDownload.setOnClickListener { host?.onDownloadCurrent() }
+        btnCast.setOnClickListener { host?.onShowCastDialog() }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
