@@ -133,7 +133,7 @@
 ### V1.6 工程质量冲刺（R39~R44，规划 2026-09-12，六轮均无需真机）
 > 延续"先织网、再拆楼、最后发布质量"排序；候选池两项（ijk 直播重连 / Compose 调研）本轮销账，R42 把 R29 遗留的"CI 验证"补齐（远端在 Gitee，.github workflow 不会触发，改配 Gitee Go）。
 - [x] 测试网补强（R39）：Robolectric 4.16 引入拍板（支持 SDK 36，测试数 20→32）+ PlaybackPositionStore >95% 清除规则/防抖/直播跳过/历史聚合真用例
-- [x] ijk 直播重连（R40）：ReconnectPolicy 指数退避纯函数（1s→2s→4s 封顶 8s、仅 duration<=0 重连）+ IjkPlayerKernel onError 接入（网络类错误静默重试，BUFFERING 表现；prepared 归零、release 撤销；候选池销账一）
+- [x] ijk 直播重连（R40）：ReconnectPolicy 指数退避纯函数（1s→2s→4s→8s 封顶、仅 duration<=0 重连）+ IjkPlayerKernel onError 接入（网络类错误静默重试，BUFFERING 表现；prepared 归零、release 撤销；候选池销账一；review 修正 MAX_ATTEMPTS 3→4 使 8s 封顶可达）
 - [x] Lint 基线（R41）：`lintDebug` 全量跑（70 errors）→ 修 NewApi/MissingPermission/Manifest 3 类 + `lint-baseline.xml` 锁定 65 处存量 UnstableApi，abortOnError 门禁就位
 - [x] CI 门禁（R42）：Gitee Go 流水线 `.workflow/MasterPipeline.yml` + `BranchPipeline.yml`（JDK 17 / Gradle 8.9，assembleDebug + testDebugUnitTest 双门禁，gradle 缓存按 toml checksum；需在 Gitee 仓库"流水线"页启用后生效）
 - [x] Compose 迁移查证（R43）：决策=暂缓（media3-ui-compose 1.11 官方自认未与 media3-ui 对等；迁移需重写控制器/重接滤镜/改造悬浮窗，收益不足；状态持有器与 PlayerPool 可后续单独引入；详见 docs/notes/r43-compose-decision.md；候选池销账二）

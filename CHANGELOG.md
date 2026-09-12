@@ -15,7 +15,7 @@
 - **V1.5 架构健康续**（R38~R39）：MainActivity 拆解三（`FloatWindowController` /
   `CastSessionController` / `PipController` + `PlayerViewAttachable` 统一双内核签名，
   1513 → 1345 行）；Robolectric 4.16 引入，PositionStore >95% 清除规则真用例（20 → 32 用例）
-- **V1.6 工程质量冲刺**（R40~R44）：ijk 直播重连（`ReconnectPolicy` 指数退避 1s→2s→4s 封顶
+- **V1.6 工程质量冲刺**（R40~R44）：ijk 直播重连（`ReconnectPolicy` 指数退避 1s→2s→4s→8s 封顶，
   8s，仅直播流，网络类错误静默重试）；Lint 基线（修 NewApi/MissingPermission/Manifest，
   65 处存量 UnstableApi 锁 baseline + abortOnError 门禁）；Gitee Go CI（`.workflow/`
   构建+单测双门禁）；Compose 查证（决策=暂缓，media3-ui-compose 未对等，
