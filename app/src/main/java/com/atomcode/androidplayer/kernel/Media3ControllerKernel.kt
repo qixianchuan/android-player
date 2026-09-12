@@ -24,7 +24,7 @@ import com.google.common.util.concurrent.MoreExecutors
  * - 事件经 Media3EventBridge 翻译成 KernelState/KernelError
  * - 进度轮询收口在本层（500ms 主线程模型）
  */
-class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable, PlaylistSelectable {
+class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable, PlaylistSelectable, MuteSelectable {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -269,6 +269,15 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     // —— SpeedSelectable：查询（setSpeed 在 KernelPlayer 核心接口，勿在此重复定义） ——
 
     override fun currentSpeed(): Float = controller?.playbackParameters?.speed ?: 1.0f
+
+    // —— MuteSelectable（R32c，media3 1.9+ Player.mute()/unmute() 官方设备静音） ——
+
+    override fun isMuted(): Boolean = controller?.isDeviceMuted ?: false
+
+    override fun setMuted(muted: Boolean) {
+        val c = controller ?: return
+        if (muted) c.mute() else c.unmute()
+    }
 
     // —— KernelPlayer：生命周期 ——
 

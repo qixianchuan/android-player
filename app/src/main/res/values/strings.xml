@@ -41,6 +41,8 @@
     <string name="tools_equalizer">均衡器</string>
     <string name="eq_enable">启用均衡器</string>
     <string name="eq_unsupported">均衡器仅 Media3 内核支持（设备/内核不支持时也会提示）</string>
+    <string name="mute_on">静音开</string>
+    <string name="mute_off">静音关</string>
     <string name="ctrl_favorites">收藏</string>
     <string name="favorites_none">暂无收藏</string>
     <string name="favorites_add">收藏当前视频</string>

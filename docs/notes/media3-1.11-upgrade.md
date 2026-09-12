@@ -57,3 +57,34 @@ media3-ui-compose-material3 —— 这些是 R32"红利变现"的原料，本轮
 2. 单测出现一条新 warning：`@UnstableApi is not annotated with '@RequiresOptIn'`（1.11 里该注解
    不再是 OptIn 类型），现无实际影响；若未来某轮 cleanup，可顺手清掉测试里的无效 `@OptIn`。
 3. `MediaMetadata.artworkData` 大数组崩溃修复（#2943 附近）——本项目未设置 artworkData，无感。
+
+## 五、R32 红利变现记录（2026-09-12，三项全落地）
+
+### R32a · 官方抽帧闭环网络流缩略图（preview/SeekFrameFetcher）
+
+- 模块：`media3-inspector-frame`（1.10 从主包拆出，需单独依赖）
+- API（源码实测，jsDelivr 读 `FrameExtractor.java`）：`Builder(Context, MediaItem)`
+  → `setSeekParameters(SeekParameters.CLOSEST_SYNC)` + `setEffects(listOf(Presentation.createForHeight(180)))`
+  → `getFrame(positionMs): ListenableFuture<Frame>` → `.bitmap`；**用完必须 `close()`**（持有解码管线）
+- 路由策略：本地（content/file）仍走 MMR（快、零管线开销），网络流（http/https）走 FrameExtractor；
+  `bind()` 现对四类 scheme 都返回 true——R14 的"网络流禁用预览"边界正式闭环
+- 复用原代数防过期：拖动连发只认最新 gen，过期 future 调 `cancel(true)` 防排队堆积
+
+### R32b · DefaultPreloadManager 替换 PreloadConfiguration（playback/PlaybackService）
+
+- 网络查证全被墙（raw/jsDelivr @release 404、api.github DNS 失败）→ 改走**本地 Gradle 缓存 AAR 解包 + javap**
+  读 1.11.0 真实签名，零猜测写码。这条"离线查证"路径值得复用。
+- 关键集成顺序（javap 实测，编译器抓过一次错）：`Builder.buildExoPlayer()` 先造出与 manager
+  **共享渲染器/LoadControl** 的 player → 配置 player（audioAttributes/audioSessionId/listener）→
+  `Builder.build()` 造 manager。**不是** `manager.build()` 先行，manager 也没有 `buildExoPlayer`。
+- 优先级模型：`TargetPreloadStatusControl<Int, PreloadStatus>`，rankingData=队列下标；
+  ±1 项 `specifiedRangeCached(5s)`（秒开）、±2 项 `SOURCE_PREPARED`、更远 `NOT_PRELOADED`
+- 队列同步：监听 `onTimelineChanged` 增量 add/remove（uri 键 diff）+ `setCurrentPlayingIndex` + `invalidate()`
+- R23 的 `ExoPlayer.PreloadConfiguration` 退役（只 prep 不选轨，能力是它的子集）
+
+### R32c · Player.mute()/unmute() 设备静音（kernel/MuteSelectable）
+
+- media3 1.9+ 新 API；ijk 无设备静音（只有流音量）→ 按能力扩展接口 `MuteSelectable`，
+  `Media3ControllerKernel` 实现之，工具面板能力探测后展示（与 EQ 同款模式）
+- 本项目此前零静音入口（grep 证据），此为纯增量能力，无迁移
+

@@ -56,5 +56,27 @@ class Media3EventBridgeTest {
         assertEquals(KernelError.Category.DECODE, result.category)
     }
 
+    @Test
+    fun `translateError maps manifest parsing errors to protocol category`() {
+        val error = PlaybackException(
+            "manifest",
+            null,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+        )
+        val result = Media3EventBridge.translateError(error) { fail("清单解析错误不应触发直播自愈") }
+        assertEquals(KernelError.Category.PROTOCOL, result.category)
+    }
+
+    @Test
+    fun `translateError maps unrecognized errors to unknown category`() {
+        val error = PlaybackException(
+            "whatever",
+            RuntimeException("not an io failure"), // 非 IOException cause
+            PlaybackException.ERROR_CODE_UNSPECIFIED,
+        )
+        val result = Media3EventBridge.translateError(error) { fail("未知错误不应触发直播自愈") }
+        assertEquals(KernelError.Category.UNKNOWN, result.category)
+    }
+
     private fun fail(message: String): Nothing = throw AssertionError(message)
 }

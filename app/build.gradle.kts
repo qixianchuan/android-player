@@ -83,6 +83,8 @@ dependencies {
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.session)
     implementation(libs.media3.datasource)
+    // R32a 官方抽帧：网络流进度缩略图（media3-inspector-frame，1.10+ 拆分出的新模块）
+    implementation(libs.media3.inspector.frame)
     implementation(libs.media3.common)
     // Cast 投屏（R15）：media3-cast 的 CastPlayer 适配为第三内核
     implementation(libs.media3.cast)

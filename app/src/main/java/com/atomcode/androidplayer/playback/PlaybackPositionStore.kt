@@ -48,12 +48,12 @@ class PlaybackPositionStore(context: Context) {
     }
 
     /** 记录标题/最后观看时间（轮 C 播放历史用）；mediaId 存进 meta 供续播还原。
-     *  不依赖 pos 是否已存在（首次观看也要进历史）；进度看完/清除时由 save/clear 同步删 meta */
+     *  编解码收口 HistoryMetaCodec（R33 纯函数化，纳入测试网） */
     fun saveMeta(mediaId: String, title: String) {
         if (mediaId.isBlank()) return
         val key = safeKey(mediaId)
         prefs.edit()
-            .putString("meta_" + key, "$mediaId|$title|${System.currentTimeMillis()}")
+            .putString("meta_" + key, HistoryMetaCodec.encode(mediaId, title, System.currentTimeMillis()))
             .apply()
     }
 
@@ -65,14 +65,8 @@ class PlaybackPositionStore(context: Context) {
             val posKey = key.removePrefix("meta_")
             val pos = prefs.getLong(posKey, -1L)
             if (pos <= 0L) return@forEach
-            // 分隔符 |：mediaId 与 title 理论上可含 |，故按第一个 | 与最后一个 | 切
-            val first = value.indexOf('|')
-            val last = value.lastIndexOf('|')
-            if (first <= 0 || last <= first) return@forEach
-            val mediaId = value.substring(0, first)
-            val title = value.substring(first + 1, last)
-            val ts = value.substring(last + 1).toLongOrNull() ?: 0L
-            out.add(HistoryEntry(mediaId, title, pos, ts))
+            val meta = HistoryMetaCodec.decode(value) ?: return@forEach
+            out.add(HistoryEntry(meta.mediaId, meta.title, pos, meta.ts))
         }
         return out.sortedByDescending { it.lastTs }
     }

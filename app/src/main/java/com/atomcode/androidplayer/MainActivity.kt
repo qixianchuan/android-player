@@ -20,10 +20,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.media3.ui.PlayerView
+import com.atomcode.androidplayer.data.LibraryRepository
 import com.atomcode.androidplayer.databinding.ActivityMainBinding
 import com.atomcode.androidplayer.kernel.KernelError
-import com.atomcode.androidplayer.kernel.KernelFactory
-import com.atomcode.androidplayer.kernel.KernelListener
 import com.atomcode.androidplayer.kernel.KernelMediaSource
 import com.atomcode.androidplayer.kernel.KernelPlayer
 import com.atomcode.androidplayer.kernel.KernelState
@@ -33,6 +32,7 @@ import com.atomcode.androidplayer.kernel.PlaylistSelectable
 import com.atomcode.androidplayer.kernel.SpeedSelectable
 import com.atomcode.androidplayer.kernel.TrackSelectable
 import com.atomcode.androidplayer.playback.PlaybackPositionStore
+import com.atomcode.androidplayer.session.PlaybackSession
 
 /**
  * V0.4：播放运行在 PlaybackService（后台播放/通知栏控制），Activity 经
@@ -45,18 +45,12 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     private lateinit var binding: ActivityMainBinding
 
-    private var kernel: KernelPlayer? = null
-
-    // 断点续播（07 专题二）：mediaId 主键持久化
+    // ---------- 播放会话（R35：内核生命周期/队列/进度缓冲/断点落盘/AB 循环/字幕记忆收口 PlaybackSession） ----------
     private val positionStore by lazy { PlaybackPositionStore(this) }
-    private var currentMediaId: String? = null
+    private val session by lazy { PlaybackSession(this, positionStore, sessionHost) }
 
     // R20 收藏
     private val favoritesStore by lazy { com.atomcode.androidplayer.playback.FavoritesStore(this) }
-
-    // 外挂字幕（07 专题四）：选一次记住，下次播放自动带上；再次选择替换
-    private var subtitleUri: String? = null
-    private var subtitleMimeType: String? = null
 
     // 滤镜模式（V0.5）：镜像 + 亮度（GL 渲染管线），开启后画面走 EffectRenderView
     private var effectEnabled = false
@@ -71,17 +65,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     private var floatStartX = 0
     private var floatStartY = 0
 
-    // 播放队列（R11）：UI 侧持有当前列表（队列对话框/切换落盘用），内核经 PlaylistSelectable 驱动
-    private var currentPlaylist: List<KernelMediaSource> = emptyList()
-
-    /** 列表切换时旧项进度的内存缓冲：transition 后 currentPosition 已指向新项，
-     *  靠进度轮询的最新值在切换瞬间落盘（mediaId -> (position, duration)） */
-    private val progressBuffer = mutableMapOf<String, Pair<Long, Long>>()
+    // 播放队列（R11）：UI 侧队列对话框仍读 session.currentPlaylist
+    // R18 AB 循环 / R11 进度缓冲：状态由 session 持有，UI 读写经 session
 
     /** 最近一次本地列表分组结果（本地点选 → 整组队列的定位用） */
-    private var lastGrouped: List<Pair<String, List<LocalVideo>>> = emptyList()
+    private var lastGrouped: List<Pair<String, List<LibraryRepository.LocalVideo>>> = emptyList()
 
-    // R14 进度缩略图：拖动抽帧器（仅本地资源启用，网络流降级为纯时间提示）
+    // R14 进度缩略图：拖动抽帧器（R32a 起网络流也支持：本地走 MMR、网络走官方 FrameExtractor）
     private val frameFetcher by lazy { com.atomcode.androidplayer.preview.SeekFrameFetcher(this) }
 
     // R18 截图回调线程桥
@@ -97,10 +87,16 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
     private var castMode = false
 
-    // R18 AB 循环：a/b 为循环区间（ms），null = 未设置；判定挂 500ms 进度轮询
-    private var loopPointA: Long? = null
-    private var loopPointB: Long? = null
-    private var loopEnabled = false
+    // R18 AB 循环：状态由 session 持有（R35），UI 面板读写经 session
+    private var loopPointA: Long?
+        get() = session.loopPointA
+        set(v) { session.loopPointA = v }
+    private var loopPointB: Long?
+        get() = session.loopPointB
+        set(v) { session.loopPointB = v }
+    private var loopEnabled: Boolean
+        get() = session.loopEnabled
+        set(v) { session.loopEnabled = v }
 
     private val sessionManagerListener =
         object : com.google.android.gms.cast.framework.SessionManagerListener<com.google.android.gms.cast.framework.CastSession> {            override fun onSessionStarted(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) {
@@ -129,77 +125,59 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     private val subtitlePicker =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
-                subtitleUri = uri.toString()
-                subtitleMimeType = resolveSubtitleMime(uri)
+                session.subtitleUri = uri.toString()
+                session.subtitleMimeType = resolveSubtitleMime(uri)
                 android.widget.Toast.makeText(this, R.string.subtitle_selected, android.widget.Toast.LENGTH_SHORT).show()
             }
         }
 
-    /** 字幕 MIME 推断：系统对 .srt 常返回 text/plain（无法被 Media3 解析为字幕），按扩展名兜底 */
-    private fun resolveSubtitleMime(uri: android.net.Uri): String {
-        val fromSystem = contentResolver.getType(uri)
-        if (fromSystem != null && fromSystem != "text/plain") return fromSystem
-        return when (uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()) {
-            "vtt", "webvtt" -> androidx.media3.common.MimeTypes.TEXT_VTT
-            else -> androidx.media3.common.MimeTypes.APPLICATION_SUBRIP // srt 及未知扩展默认 SRT
-        }
-    }
+    /** 字幕 MIME 推断（R33 收口到 util/StreamTypes）：系统对 .srt 常返回 text/plain，按扩展名兜底 */
+    private fun resolveSubtitleMime(uri: android.net.Uri): String =
+        com.atomcode.androidplayer.util.StreamTypes.guessSubtitleMime(
+            uri.lastPathSegment,
+            contentResolver.getType(uri),
+        )
 
-    private val kernelListener = object : KernelListener {
-        override fun onStateChanged(state: KernelState) {
+    // ---------- 播放会话（R35）：UI 级回调经 sessionHost 接收，会话级逻辑在 PlaybackSession ----------
+
+    private val sessionHost = object : PlaybackSession.Host {
+        override fun onSessionStateChanged(state: KernelState) {
             binding.controllerView.onKernelStateChanged(state)
             if (state == KernelState.ENDED) {
-                // 播完：store.save 会按 >95% 规则清记录，这里显式清一次兜底。
-                // 列表模式且还有下一项时不清（中间项的 AUTO 切换不该清当前项记录）
-                val ps = kernel as? PlaylistSelectable
-                val hasMore = ps != null && ps.currentIndex < ps.itemCount - 1
-                if (!hasMore) {
-                    currentMediaId?.let { positionStore.clear(it) }
-                }
+                // ENDED 时历史清理（>95% 规则 + 兜底清）在 PlaybackSession.onStateChanged
+                updatePipParams(playing = false)
+            } else {
+                updatePipParams(playing = state == KernelState.PLAYING)
             }
-            updatePipParams(playing = state == KernelState.PLAYING)
         }
 
-        override fun onProgressChanged(positionMs: Long, bufferedPercentage: Int) {
+        override fun onSessionProgress(positionMs: Long, bufferedPercentage: Int) {
             binding.controllerView.onKernelProgress(positionMs, bufferedPercentage)
-            // R14：轮询值进内存缓冲，列表切换瞬间据此落盘旧项断点
-            currentMediaId?.let { id ->
-                progressBuffer[id] = positionMs to (kernelRef?.durationMs ?: 0L)
-            }
-            // R18：A-B 循环判定（轮询粒度 500ms，B 点最多越界半秒，预览场景可接受）
-            val a = loopPointA
-            val b = loopPointB
-            if (loopEnabled && a != null && b != null && positionMs >= b) {
-                kernel?.seekTo(a)
-            }
         }
 
-        override fun onVideoSizeChanged(width: Int, height: Int, rotationDegrees: Int) {
+        override fun onSessionVideoSizeChanged(width: Int, height: Int, rotationDegrees: Int) {
             // 滤镜视图用视频尺寸计算 FIT 缩放（含旋转交换宽高）
             binding.effectView.setVideoSize(width, height, rotationDegrees)
         }
 
-        override fun onMediaItemChanged(index: Int) {
-            // R11 列表切换：先落盘旧项断点，再更新当前项与历史记录
-            val oldId = currentMediaId
-            if (oldId != null) {
-                progressBuffer[oldId]?.let { (pos, dur) -> positionStore.save(oldId, pos, dur) }
-            }
-            val source = currentPlaylist.getOrNull(index) ?: return
-            currentMediaId = source.uri
-            positionStore.saveMeta(source.uri, source.uri.substringAfterLast('/').ifBlank { source.uri })
-            // R14：列表切换同步重绑抽帧目标
-            frameFetcher.bind(source.uri)
-            loadHistory()
-        }
-
-        override fun onError(error: KernelError) {
+        override fun onSessionError(error: KernelError) {
             // V0.3 先做最小提示；分类重试策略在 V0.4 完善
             android.widget.Toast.makeText(
                 this@MainActivity,
                 getString(R.string.play_error, error.category.name, error.message ?: ""),
                 android.widget.Toast.LENGTH_SHORT,
             ).show()
+        }
+
+        override fun onSessionMediaChanged(mediaId: String?) {
+            if (mediaId != null) {
+                frameFetcher.bind(mediaId) // R14：列表切换同步重绑抽帧目标
+                loadHistory()
+            }
+        }
+
+        override fun onKernelAttached(kernel: KernelPlayer) {
+            attachRender(kernel)
         }
     }
 
@@ -270,9 +248,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         }
     }
 
-    // Host 接口：控制器只读的内核引用
+    // Host 接口：控制器只读的内核引用（R35 收口 session.kernel）
     override val kernelRef: KernelPlayer?
-        get() = kernel
+        get() = session.kernel
 
     override fun onToggleFullscreen() {
         if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
@@ -293,15 +271,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         )
     }
 
-    /** 流类型识别（01 文档：M3U8→HLS / MPD→DASH / 其余按 MP4 走） */
-    private fun guessMime(url: String): String? {
-        val path = url.substringBefore('?').lowercase()
-        return when {
-            path.endsWith(".m3u8") -> MIME_HLS
-            path.endsWith(".mpd") -> MIME_DASH
-            else -> null // 无 MIME 时 Media3 按 URI 探测（MP4 直链够用）
-        }
-    }
+    /** 流类型识别（R33 收口到 util/StreamTypes，纯逻辑可单测） */
+    private fun guessMime(url: String): String? =
+        com.atomcode.androidplayer.util.StreamTypes.guessMime(url)
 
     // 视频比例切换（V0.5）：循环 resizeMode，Tip 实时反馈当前模式
     override fun onCycleResizeMode() {
@@ -327,7 +299,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     // 倍速播放（V0.5，06 草案 SpeedSelectable 可选扩展接口）
     override fun onShowSpeedPicker() {
-        val speedKernel = kernel as? SpeedSelectable
+        val speedKernel = session.kernel as? SpeedSelectable
         if (speedKernel == null) {
             android.widget.Toast.makeText(this, R.string.speed_unsupported, android.widget.Toast.LENGTH_SHORT).show()
             return
@@ -339,7 +311,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.ctrl_speed)
             .setSingleChoiceItems(labels, checked) { dialog, which ->
-                kernel?.setSpeed(presets[which]) // setSpeed 在 KernelPlayer 核心接口（SpeedSelectable 只补查询）
+                session.kernel?.setSpeed(presets[which]) // setSpeed 在 KernelPlayer 核心接口（SpeedSelectable 只补查询）
                 dialog.dismiss()
             }
             .show()
@@ -347,7 +319,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     // 清晰度/音轨/字幕轨切换（06 草案 TrackSelectable 可选扩展接口）
     override fun onShowTracks() {
-        val selectable = kernel as? TrackSelectable
+        val selectable = session.kernel as? TrackSelectable
         val tracks = selectable?.availableTracks()
         if (tracks.isNullOrEmpty()) {
             android.widget.Toast.makeText(this, R.string.track_empty, android.widget.Toast.LENGTH_SHORT).show()
@@ -375,7 +347,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     /** 开启滤镜：画面改走 EffectRenderView（播放中实时切换渲染路径） */
     private fun enableEffect() {
         effectEnabled = true
-        val k = kernel ?: return
+        val k = session.kernel ?: return
         binding.playerView.visibility = View.GONE
         binding.effectView.visibility = View.VISIBLE
         binding.effectView.onResume()
@@ -389,7 +361,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         binding.effectView.onPause()
         binding.effectView.visibility = View.GONE
         binding.playerView.visibility = View.VISIBLE
-        val k = kernel ?: return
+        val k = session.kernel ?: return
         when (k) {
             is Media3ControllerKernel -> k.attachPlayerView(binding.playerView)
             is IjkPlayerKernel -> k.attachPlayerView(binding.playerView)
@@ -484,7 +456,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             android.widget.Toast.makeText(this, R.string.float_effect_conflict, android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        val k = kernel
+        val k = session.kernel
         if (k == null) {
             android.widget.Toast.makeText(this, R.string.float_not_playing, android.widget.Toast.LENGTH_SHORT).show()
             return
@@ -547,13 +519,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         floatMode = false
         removeFloatWindow()
         binding.playerView.visibility = View.VISIBLE
-        kernel?.let { k ->
+        session.kernel?.let { k ->
             when (k) {
                 is Media3ControllerKernel -> k.attachPlayerView(binding.playerView)
                 is IjkPlayerKernel -> k.attachPlayerView(binding.playerView)
             }
         }
-        updatePipParams(playing = kernel?.isPlaying == true)
+        updatePipParams(playing = session.kernel?.isPlaying == true)
     }
 
     private fun removeFloatWindow() {
@@ -623,8 +595,16 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         if (kernelRef is Media3ControllerKernel) {
             actions.add(ToolAction(getString(R.string.tools_equalizer)) { showEqualizerDialog() })
         }
+        // R32c：设备静音开关（MuteSelectable 能力探测；ijk 内核不展示）
+        (kernelRef as? com.atomcode.androidplayer.kernel.MuteSelectable)?.let { mute ->
+            actions.add(
+                ToolAction(if (mute.isMuted()) getString(R.string.mute_off) else getString(R.string.mute_on)) {
+                    mute.setMuted(!mute.isMuted())
+                }
+            )
+        }
         // R20/R21：收藏与字幕样式并入工具面板
-        currentMediaId?.let { id ->
+        session.currentMediaId?.let { id ->
             val title = id.substringAfterLast('/').ifBlank { id }
             val favLabel = if (favoritesStore.contains(id)) {
                 getString(R.string.favorites_remove)
@@ -671,7 +651,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     /** 逐帧步进：按 25fps 近似（40ms），步进前自动暂停 */
     private fun stepFrame(direction: Int) {
-        val k = kernel ?: return
+        val k = session.kernel ?: return
         k.pause()
         val step = 40L * direction
         val target = (k.currentPositionMs + step).coerceIn(0L, (k.durationMs - 1).coerceAtLeast(0L))
@@ -739,7 +719,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         val favs = favoritesStore.all()
         data class Act(val label: String, val run: () -> Unit)
         val acts = mutableListOf<Act>()
-        currentMediaId?.let { id ->
+        session.currentMediaId?.let { id ->
             val title = id.substringAfterLast('/').ifBlank { id }
             if (favoritesStore.contains(id)) {
                 acts.add(Act(getString(R.string.favorites_remove)) {
@@ -962,28 +942,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
 
     private fun playUrl(url: String, mimeType: String? = null) {
-        releaseKernel()
-        val k = KernelFactory.create(this)
-        k.setListener(kernelListener)
-        kernel = k
-        // 断点续播：读上次位置，>0 则从断点起播
-        val startPos = positionStore.get(url)
-        val source = KernelMediaSource(
-            uri = url,
-            mimeType = mimeType,
-            startPositionMs = startPos,
-            subtitleUri = subtitleUri,
-            subtitleMimeType = subtitleMimeType,
-        )
-        currentPlaylist = listOf(source) // 单项列表：transition 回调统一更新 currentMediaId
-        frameFetcher.bind(url) // R14：抽帧目标重绑（本地资源才生效）
-        attachRender(k)
-        // MediaController 连接 Service 是异步的，kernel 内部已做 pending 暂存，UI 层无需感知
-        k.prepare(source)
-        k.play()
-        // 播放历史：记标题与最后观看时间（title 取 URI 末段，07 专题二主键=mediaId）
-        positionStore.saveMeta(url, url.substringAfterLast('/').ifBlank { url })
-        loadHistory()
+        // R35：内核生命周期/断点/字幕/历史落盘全部收口 PlaybackSession（渲染经 onKernelAttached 回调）
+        session.playUrl(url, mimeType)
     }
 
     /** 渲染挂载（playUrl / playPlaylist 共用）：滤镜模式走 EffectRenderView，常规挂 PlayerView */
@@ -1004,13 +964,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     // ---------- 播放队列（R11，服务 V0.6 连播） ----------
 
     override fun onShowPlaylist() {
-        val ps = kernel as? PlaylistSelectable
+        val ps = session.kernel as? PlaylistSelectable
         if (ps == null || ps.itemCount <= 1) {
             android.widget.Toast.makeText(this, R.string.playlist_empty, android.widget.Toast.LENGTH_SHORT).show()
             return
         }
         val cur = ps.currentIndex
-        val labels = currentPlaylist.mapIndexed { i, s ->
+        val labels = session.currentPlaylist.mapIndexed { i, s ->
             val title = s.uri.substringAfterLast('/').ifBlank { s.uri }
             if (i == cur) "▶ $title" else "   $title"
         }
@@ -1024,11 +984,11 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
 
     override fun onPreviousMediaItem() {
-        (kernel as? PlaylistSelectable)?.previous()
+        (session.kernel as? PlaylistSelectable)?.previous()
     }
 
     override fun onNextMediaItem() {
-        (kernel as? PlaylistSelectable)?.next()
+        (session.kernel as? PlaylistSelectable)?.next()
     }
 
     // —— 双指缩放平移（R12）：仅滤镜模式作用于 EffectRenderView ——
@@ -1041,7 +1001,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         if (effectEnabled) binding.effectView.applyPan(dxNorm, dyNorm)
     }
 
-    // —— 进度缩略图预览（R14）：MMR 后台抽帧，代数防过期 ——
+    // —— 进度缩略图预览（R14/R32a）：本地 MMR / 网络流官方 FrameExtractor，代数防过期 ——
 
     override fun onSeekPreviewStart(): Boolean = frameFetcher.isReady
 
@@ -1075,10 +1035,10 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         }.show(supportFragmentManager, "cast_chooser")
     }
 
-    /** 会话建立：本地内核暂停并断开，切换到 CastKernel（第三内核）重投当前网络流 */
+    /** 会话建立：本地内核暂停并断开，切换到 CastKernel（第三内核）重投当前网络流（R35 收口 session.castToCurrentStream） */
     private fun enterCast() {
         if (castMode) return
-        val uri = currentMediaId
+        val uri = session.currentMediaId
         if (uri == null || !uri.startsWith("http")) {
             // 接收端拿不到手机本地 content:// 文件
             android.widget.Toast.makeText(this, R.string.cast_local_only, android.widget.Toast.LENGTH_LONG).show()
@@ -1087,18 +1047,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         }
         castMode = true
         kernelRef?.pause() // 防双声：本地先停
-        releaseKernel()
-        val ck = com.atomcode.androidplayer.kernel.CastKernel(this)
-        ck.setListener(kernelListener)
-        kernel = ck
+        session.castToCurrentStream(uri)
         binding.playerView.visibility = View.GONE
-        // 重投当前流（带断点）；播放进度事件经 kernelListener 回流控制器
-        ck.prepare(
-            KernelMediaSource(
-                uri = uri,
-                startPositionMs = positionStore.get(uri),
-            )
-        )
         android.widget.Toast.makeText(this, R.string.cast_connected, android.widget.Toast.LENGTH_SHORT).show()
     }
 
@@ -1108,13 +1058,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         castMode = false
         releaseKernel()
         binding.playerView.visibility = View.VISIBLE
-        currentMediaId?.let { playUrl(it) } // 从断点续播回本地
+        session.currentMediaId?.let { playUrl(it) } // 从断点续播回本地
     }
 
     // ---------- 离线下载（R13，服务 V0.6） ----------
 
     override fun onDownloadCurrent() {
-        val id = currentMediaId
+        val id = session.currentMediaId
         if (id == null) {
             android.widget.Toast.makeText(this, R.string.download_none, android.widget.Toast.LENGTH_SHORT).show()
             return
@@ -1208,29 +1158,12 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     /** 建立队列并起播（本地文件夹整组连播的入口） */
     private fun playPlaylist(sources: List<KernelMediaSource>, startIndex: Int) {
-        releaseKernel()
-        val k = KernelFactory.create(this)
-        k.setListener(kernelListener)
-        kernel = k
-        currentPlaylist = sources
-        currentMediaId = sources.getOrNull(startIndex)?.uri // transition 回调会再校准
-        attachRender(k)
-        val ps = k as? PlaylistSelectable
-        if (ps != null) {
-            ps.setPlaylist(sources, startIndex)
-        } else {
-            // 内核无列表能力（理论不可达：双内核均已实现），退化为单项播放
-            sources.getOrNull(startIndex)?.let {
-                k.prepare(it)
-                k.play()
-                positionStore.saveMeta(it.uri, it.uri.substringAfterLast('/').ifBlank { it.uri })
-                loadHistory()
-            }
-        }
+        // R35：队列建立与首项历史记录收口 PlaybackSession（渲染经 onKernelAttached 回调）
+        session.playPlaylist(sources, startIndex)
     }
 
     /** 本地视频点选 → 所在文件夹整组作为队列（按当前排序），从点选项起播 */
-    private fun onLocalVideoClick(v: LocalVideo) {
+    private fun onLocalVideoClick(v: LibraryRepository.LocalVideo) {
         val group = lastGrouped.firstOrNull { it.first == v.folder }?.second ?: listOf(v)
         val sources = group.map { item ->
             KernelMediaSource(
@@ -1243,16 +1176,10 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         playPlaylist(sources, startIndex)
     }
 
-    // ---------- 本地视频库（V0.3：MediaStore 扫描；V0.5：文件夹分组 + 排序） ----------
+    // ---------- 本地视频库（V0.3：MediaStore 扫描；V0.5：文件夹分组 + 排序；R34：数据层收口 LibraryRepository） ----------
 
-    /** 排序模式循环顺序（点"排序"按钮循环切换） */
-    private enum class SortMode(val labelRes: Int) {
-        NAME(R.string.local_sort_name),
-        SIZE(R.string.local_sort_size),
-        DURATION(R.string.local_sort_duration),
-    }
-
-    private var sortMode = SortMode.NAME
+    /** 排序模式循环顺序（点"排序"按钮循环切换）；模型与比较逻辑在 LibraryRepository.SortMode */
+    private var sortMode = LibraryRepository.SortMode.NAME
 
     private fun setupLocalVideos() {
         binding.btnRefreshLocal.setOnClickListener {
@@ -1320,12 +1247,19 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     /** 排序模式循环：名称 → 大小 → 时长 → 名称，按钮文字同步更新后重排 */
     private fun cycleSortMode() {
         sortMode = when (sortMode) {
-            SortMode.NAME -> SortMode.SIZE
-            SortMode.SIZE -> SortMode.DURATION
-            SortMode.DURATION -> SortMode.NAME
+            LibraryRepository.SortMode.NAME -> LibraryRepository.SortMode.SIZE
+            LibraryRepository.SortMode.SIZE -> LibraryRepository.SortMode.DURATION
+            LibraryRepository.SortMode.DURATION -> LibraryRepository.SortMode.NAME
         }
-        binding.btnSortLocal.setText(sortMode.labelRes)
+        binding.btnSortLocal.setText(sortModeLabelRes(sortMode))
         loadLocalVideos()
+    }
+
+    /** SortMode → 按钮文案（UI 层关注点，留在 Activity） */
+    private fun sortModeLabelRes(mode: LibraryRepository.SortMode): Int = when (mode) {
+        LibraryRepository.SortMode.NAME -> R.string.local_sort_name
+        LibraryRepository.SortMode.SIZE -> R.string.local_sort_size
+        LibraryRepository.SortMode.DURATION -> R.string.local_sort_duration
     }
 
     private fun hasReadPermission(): Boolean =
@@ -1352,60 +1286,14 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
 
     private fun loadLocalVideos() {
-        // R22：搜索过滤（内存过滤，MediaStore 全量扫描保留——千条级实测够用，分页取舍记 notes）
+        // R22：搜索过滤（R34 起扫描+过滤收口 LibraryRepository）
         val query = binding.etSearchLocal.text?.toString()?.trim().orEmpty()
-        val list = mutableListOf<LocalVideo>()
-        val collection = android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        val selection = if (query.isEmpty()) null else "${android.provider.MediaStore.Video.Media.DISPLAY_NAME} LIKE ?"
-        val selectionArgs = if (query.isEmpty()) null else arrayOf("%$query%")
-        val projection = arrayOf(
-            android.provider.MediaStore.Video.Media._ID,
-            android.provider.MediaStore.Video.Media.DISPLAY_NAME,
-            android.provider.MediaStore.Video.Media.DURATION,
-            android.provider.MediaStore.Video.Media.SIZE,
-            android.provider.MediaStore.Video.Media.BUCKET_DISPLAY_NAME, // 所在文件夹名（分组用）
-        )
-        contentResolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media._ID)
-            val nameCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media.DISPLAY_NAME)
-            val durCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media.DURATION)
-            val sizeCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media.SIZE)
-            val bucketCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
-            while (cursor.moveToNext()) {
-                val contentUri = android.content.ContentUris.withAppendedId(collection, cursor.getLong(idCol))
-                list.add(
-                    LocalVideo(
-                        uri = contentUri.toString(),
-                        name = cursor.getString(nameCol) ?: "",
-                        durationMs = cursor.getLong(durCol),
-                        sizeBytes = cursor.getLong(sizeCol),
-                        folder = cursor.getString(bucketCol) ?: "其他",
-                    )
-                )
-            }
-        }
-        // 分组：按文件夹聚合，文件夹间按名称排序；组内按当前排序模式排
-        val grouped = list.groupBy { it.folder }
-            .toSortedMap(compareBy { it })
-            .map { (folder, videos) ->
-                val sorted = when (sortMode) {
-                    SortMode.NAME -> videos.sortedBy { it.name.lowercase() }
-                    SortMode.SIZE -> videos.sortedByDescending { it.sizeBytes }
-                    SortMode.DURATION -> videos.sortedByDescending { it.durationMs }
-                }
-                folder to sorted
-            }
+        val list = LibraryRepository.loadLocalVideos(this, query)
+        // 分组排序纯逻辑（R34 收口 LibraryRepository.groupAndSort，纳入测试网）
+        val grouped = LibraryRepository.groupAndSort(list, sortMode)
         (binding.localList.adapter as? VideoAdapter)?.submit(grouped)
         lastGrouped = grouped // R11：缓存分组结果，本地点选整组连播时定位用
     }
-
-    data class LocalVideo(
-        val uri: String,
-        val name: String,
-        val durationMs: Long = 0L,
-        val sizeBytes: Long = 0L,
-        val folder: String = "",
-    )
 
     /** 播放历史 Adapter（轮 C）：单行显示 标题 + 断点位置 + 观看时间 */
     private class HistoryAdapter(
@@ -1455,16 +1343,16 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     /** 列表行：文件夹头 或 视频（分组浏览模型） */
     private sealed class Row {
         data class Folder(val name: String) : Row()
-        data class Video(val item: LocalVideo) : Row()
+        data class Video(val item: LibraryRepository.LocalVideo) : Row()
     }
 
     private class VideoAdapter(
-        private val onClick: (LocalVideo) -> Unit,
+        private val onClick: (LibraryRepository.LocalVideo) -> Unit,
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         private val rows = mutableListOf<Row>()
 
-        fun submit(grouped: List<Pair<String, List<LocalVideo>>>) {
+        fun submit(grouped: List<Pair<String, List<LibraryRepository.LocalVideo>>>) {
             rows.clear()
             grouped.forEach { (folder, videos) ->
                 if (videos.isNotEmpty()) {
@@ -1509,7 +1397,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             }
         }
 
-        private fun formatMeta(v: LocalVideo): String {
+        private fun formatMeta(v: LibraryRepository.LocalVideo): String {
             val parts = mutableListOf<String>()
             if (v.durationMs > 0) {
                 val totalSec = v.durationMs / 1000
@@ -1537,7 +1425,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
      * 不会走到这里）。播放器区 focusable，焦点落在上面时：OK 键 = 播放/暂停。
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        val k = kernel ?: return super.onKeyDown(keyCode, event)
+        val k = session.kernel ?: return super.onKeyDown(keyCode, event)
         when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (k.isPlaying) k.pause() else k.play()
             KeyEvent.KEYCODE_MEDIA_PLAY -> k.play()
@@ -1575,12 +1463,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         )
         // 小窗/Cast 模式：渲染已被外部接管，不断开（否则小窗黑屏/投屏断流）
         if (floatMode || castMode) return
-        // 退出前落盘当前进度（07 专题二：onStop 节点保存 currentPosition）
-        val k = kernel
-        val mediaId = currentMediaId
-        if (k != null && mediaId != null) {
-            positionStore.save(mediaId, k.currentPositionMs, k.durationMs)
-        }
+        // 退出前落盘当前进度（07 专题二：onStop 节点保存 currentPosition；R35 收口 session.saveProgressNow）
+        session.saveProgressNow()
         // 释放 Controller 但不销毁 Service：播放转入后台继续（07 专题一），
         // 返回 App 后重新点选即从断点恢复
         releaseKernel()
@@ -1608,9 +1492,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         if (effectEnabled) binding.effectView.onPause()
     }
 
+    /** 释放内核（R35 收口 session.releaseKernel；onStop 小窗/Cast 模式不释放的判定留在 UI 层） */
     private fun releaseKernel() {
-        kernel?.release()
-        kernel = null
+        session.releaseKernel()
     }
 
     companion object {

@@ -3,7 +3,13 @@ package com.atomcode.androidplayer.playback
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.preload.TargetPreloadStatusControl
+import androidx.media3.exoplayer.source.preload.DefaultPreloadManager
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -13,41 +19,96 @@ import androidx.media3.session.MediaSessionService
  * - 通知栏控制由 MediaSessionService 自动生成 MediaStyle 通知
  * - 耳机线控/蓝牙/系统媒体控件经 MediaController 连接本会话
  * - 划掉最近任务：播放中默认保活；改为即停（pauseAllPlayersAndStopSelf）
+ *
+ * R32b：邻项预加载升级为官方 DefaultPreloadManager（1.11.0 红利）——
+ * 播放器经 Builder.buildExoPlayer() 创建，与预加载管理器共享渲染器/LoadControl（官方集成路径，
+ * javap 实测签名见 docs/notes/）；R23 的 ExoPlayer.PreloadConfiguration（只 prep 不选轨）退役。
  */
+@UnstableApi
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private var preloadManager: DefaultPreloadManager? = null
+
+    /** 当前播放下标（预加载优先级控制的参照点） */
+    private var currentPlayingIndex = 0
+
+    /** 已加入预加载管理器的 uri → MediaItem（队列变化时做增量增删） */
+    private val preloadedUris = LinkedHashMap<String, MediaItem>()
+
+    /**
+     * 邻项优先级：策略收口在 PreloadPolicy（R33 纯函数化，纳入测试网）。
+     * 相邻 ±1 项缓存开头 5s（起播秒开），±2 项 prep 到可播，更远不预载。
+     */
+    private inner class AdjacentPreloadControl :
+        TargetPreloadStatusControl<Int, DefaultPreloadManager.PreloadStatus> {
+        override fun getTargetPreloadStatus(rankingData: Int): DefaultPreloadManager.PreloadStatus =
+            PreloadPolicy.targetFor(rankingData, currentPlayingIndex)
+    }
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
-            .setSeekBackIncrementMs(10_000)
-            .setSeekForwardIncrementMs(10_000)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .build(),
-                /* handleAudioFocus = */ true,
-            )
-            // V0.5：边播边缓存——DataSource 层注入缓存（docs/learning/01 R4 小结），
-            // 所有 MediaItem 的网络读取自动经缓存，对上层业务透明。
-            // R13：换离线优先路由——已完整下载的内容走 downloadCache（断网可播），
-            // 其余走播放边播缓存链，业务层无感知
+        // R32b：DefaultPreloadManager 与播放器共享组件（官方推荐：MediaSourceFactory 一致，
+        // 离线优先路由/缓存链在预加载与播放两条路径上行为相同）。
+        // 集成顺序（javap 实测）：Builder.buildExoPlayer() 先造出与 manager 共享
+        // 渲染器/LoadControl 的 player，再 Builder.build() 造 manager
+        val builder = DefaultPreloadManager.Builder(this, AdjacentPreloadControl())
             .setMediaSourceFactory(
                 androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this)
                     .setDataSourceFactory(OfflineFirstDataSourceFactory(this))
             )
-            .build()
+        val player = builder.buildExoPlayer()
+        player.setSeekBackIncrementMs(10_000)
+        player.setSeekForwardIncrementMs(10_000)
+        player.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            /* handleAudioFocus = */ true,
+        )
         // R19：挂应用级固定 audioSessionId，Equalizer 引擎（AudioFx）据此生效
         player.setAudioSessionId(com.atomcode.androidplayer.audio.AudioFx.sessionId(this))
-        // R23：连播队列邻项预加载（官方 PreloadConfiguration，目标 5s）——切项起播更快
-        player.setPreloadConfiguration(
-            ExoPlayer.PreloadConfiguration(/* targetPreloadDurationUs = */ 5_000_000L)
-        )
         // R24：播放事件日志链（状态/加载/错误 → Logcat + 本地文件）
         player.addAnalyticsListener(LoggingAnalyticsListener(this))
+        // R32b：队列变化 → 同步进预加载管理器（增量 add/remove + 当前下标 + 重排序）
+        player.addListener(
+            object : Player.Listener {
+                override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                    syncPreloadQueue(player)
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    currentPlayingIndex = player.currentMediaItemIndex
+                    preloadManager?.setCurrentPlayingIndex(currentPlayingIndex)
+                }
+            }
+        )
+        val manager = builder.build()
+        preloadManager = manager
         mediaSession = MediaSession.Builder(this, player).build()
+    }
+
+    /** 把播放队列增量同步进预加载管理器：新增项按其队列下标作为 rankingData 加入，消失项移除 */
+    private fun syncPreloadQueue(player: Player) {
+        val manager = preloadManager ?: return
+        val current = LinkedHashMap<String, MediaItem>()
+        for (i in 0 until player.mediaItemCount) {
+            val item = player.getMediaItemAt(i)
+            val uri = item.localConfiguration?.uri?.toString() ?: continue
+            current[uri] = item
+            if (!preloadedUris.containsKey(uri)) {
+                manager.add(item, i)
+            }
+        }
+        preloadedUris.keys.filterNot { it in current }.forEach { uri ->
+            preloadedUris[uri]?.let { manager.remove(it) }
+        }
+        preloadedUris.clear()
+        preloadedUris.putAll(current)
+        currentPlayingIndex = player.currentMediaItemIndex
+        manager.setCurrentPlayingIndex(currentPlayingIndex)
+        manager.invalidate()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
@@ -62,7 +123,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        // 官方要求成对释放（07 专题一坑清单）
+        // 官方要求成对释放（07 专题一坑清单）；R32b：预加载管理器先于播放器释放
+        preloadManager?.release()
+        preloadManager = null
         mediaSession?.run {
             player.release()
             release()

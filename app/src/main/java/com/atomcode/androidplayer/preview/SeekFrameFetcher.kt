@@ -7,21 +7,27 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Presentation
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.inspector.frame.FrameExtractor
 import java.util.concurrent.Executors
 
 /**
- * 进度条拖动抽帧器（R14，服务 V0.6 进度缩略图预览）。
+ * 进度条拖动抽帧器（R14，服务 V0.6 进度缩略图预览；R32a 升级闭环网络流）。
  *
- * 查证结论（docs/learning/07 专题八）：Media3 1.4.1 无官方缩略图 API（jar 类清单证据），
- * 降级方案 = MediaMetadataRetriever 即时抽帧。
+ * 查证结论演进：
+ * - R14 时（media3 1.4.1）无官方缩略图 API，降级方案 = MediaMetadataRetriever 即时抽帧，仅本地资源
+ * - R32a（media3 1.11.0）官方 `media3-inspector-frame` FrameExtractor 落地，网络流抽帧闭环：
+ *   本地仍走 MMR（快、零解码管线开销），网络流走 FrameExtractor（exoplayer 管线，支持 HLS/DASH）
  *
- * 设计要点：
- * - **仅本地资源启用**（content:// / file://）：网络流 MMR 抽帧需 range 拉流，延迟不可控
- * - 单线程 executor 串行化 MMR 访问（MMR 非线程安全）；setDataSource 懒初始化（主线程零开销）
- * - **代数（generation）防过期**：拖动会连发请求，只接受最新一代的结果，旧帧丢弃
- * - API 分级：27+ 用 getScaledFrameAtTime（缩略图尺寸直接抽）；
- *   24~26 降级 getFrameAtTime + 手动缩放（OPTION_CLOSEST_SYNC，关键帧级精度，预览够用）
+ * 共同设计要点：
+ * - 单线程 executor 串行化（MMR 非线程安全；FrameExtractor 单实例也要求单线程访问）
+ * - **代数（generation）防过期**：拖动连发请求，只接受最新一代的结果
+ * - 精度取舍：CLOSEST_SYNC 关键帧级（预览够用，官方性能指南同样建议非精确时用 CLOSEST_SYNC）
  */
+@UnstableApi
 class SeekFrameFetcher(context: Context) {
 
     private val appContext = context.applicationContext
@@ -35,8 +41,17 @@ class SeekFrameFetcher(context: Context) {
     private var retriever: MediaMetadataRetriever? = null
     private var retrieverUri: String? = null
 
+    // 网络流抽帧器（R32a 官方 media3-inspector-frame），同样只在 executor 线程访问
+    private var extractor: FrameExtractor? = null
+    private var extractorUri: String? = null
+
     @Volatile
     private var generation = 0
+
+    private companion object {
+        /** 预览帧目标高度（官方性能指南：Presentation 降采样省内存提速度） */
+        const val PREVIEW_HEIGHT_PX = 180
+    }
 
     /** 当前媒体是否支持抽帧预览（bind 成功且未 release） */
     val isReady: Boolean
@@ -49,7 +64,11 @@ class SeekFrameFetcher(context: Context) {
     fun bind(uri: String): Boolean {
         generation++
         scheduleRelease()
-        val supported = uri.startsWith("content://") || uri.startsWith("file://")
+        // R32a：本地（content/file → MMR）与网络流（http/https → 官方 FrameExtractor）都支持
+        val supported = uri.startsWith("content://") ||
+            uri.startsWith("file://") ||
+            uri.startsWith("http://") ||
+            uri.startsWith("https://")
         if (supported) pendingUri = uri
         return supported
     }
@@ -58,25 +77,62 @@ class SeekFrameFetcher(context: Context) {
     fun fetch(positionMs: Long, onFrame: (Bitmap?) -> Unit) {
         val uri = pendingUri ?: return
         val gen = ++generation
+        val isNetwork = uri.startsWith("http://") || uri.startsWith("https://")
         executor.execute {
-            var r = retriever
-            if (r == null || retrieverUri != uri) {
-                runCatching { r?.release() }
-                r = MediaMetadataRetriever().apply {
-                    setDataSource(appContext, Uri.parse(uri))
-                }
-                retrieverUri = uri
-                retriever = r
-            }
-            if (gen != generation) return@execute
-            val frame = try {
-                extractFrame(r!!, positionMs)
-            } catch (_: Exception) {
-                null
+            val frame = if (isNetwork) {
+                extractViaFrameExtractor(uri, positionMs, gen)
+            } else {
+                extractViaMmr(uri, positionMs, gen)
             }
             if (gen == generation) {
                 mainHandler.post { onFrame(frame) }
             }
+        }
+    }
+
+    /** 网络流抽帧（R32a）：官方 FrameExtractor（exoplayer 管线，支持 HLS/DASH/MP4） */
+    private fun extractViaFrameExtractor(uri: String, positionMs: Long, gen: Int): Bitmap? {
+        try {
+            var ex = extractor
+            if (ex == null || extractorUri != uri) {
+                ex?.close()
+                // CLOSEST_SYNC 关键帧级精度（预览够用）+ Presentation 降采样（官方性能指南）
+                ex = FrameExtractor.Builder(appContext, MediaItem.fromUri(uri))
+                    .setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                    .setEffects(listOf(Presentation.createForHeight(PREVIEW_HEIGHT_PX)))
+                    .build()
+                extractorUri = uri
+                extractor = ex
+            }
+            if (gen != generation) return null
+            val future = ex.getFrame(positionMs)
+            // getFrame 内部有自己的任务队列；代数过期就取消等待，避免拖动时排队堆积
+            if (gen != generation) {
+                future.cancel(true)
+                return null
+            }
+            return future.get().bitmap
+        } catch (_: Exception) {
+            return null
+        }
+    }
+
+    /** 本地抽帧：MediaMetadataRetriever（R14 原路径，快、零解码管线开销） */
+    private fun extractViaMmr(uri: String, positionMs: Long, gen: Int): Bitmap? {
+        var r = retriever
+        if (r == null || retrieverUri != uri) {
+            runCatching { r?.release() }
+            r = MediaMetadataRetriever().apply {
+                setDataSource(appContext, Uri.parse(uri))
+            }
+            retrieverUri = uri
+            retriever = r
+        }
+        if (gen != generation) return null
+        return try {
+            extractFrame(r!!, positionMs)
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -92,6 +148,9 @@ class SeekFrameFetcher(context: Context) {
             runCatching { retriever?.release() }
             retriever = null
             retrieverUri = null
+            runCatching { extractor?.close() }
+            extractor = null
+            extractorUri = null
         }
     }
 

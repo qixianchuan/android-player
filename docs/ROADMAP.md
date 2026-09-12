@@ -115,11 +115,11 @@
 
 ### V1.2 依赖现代化（R31~R32，规划 2026-09-12）
 - [x] Media3 1.4.1 → 1.11.0 升级（R31，breaking changes 全清单查证先行；零代码适配，唯一连带坑是 Kotlin 插件需对齐 2.2.10，见 docs/notes/media3-1.11-upgrade.md）
-- [ ] 升级红利变现（R32）：官方抽帧闭环网络流缩略图 / DefaultPreloadManager / PlayerTransferState
+- [x] 升级红利变现（R32）：官方抽帧闭环网络流缩略图（R32a）/ DefaultPreloadManager 邻项预加载（R32b）/ Player.mute() 静音（R32c）——全部编译验证通过
 
-### V1.3 架构健康（R33~R35，规划 2026-09-12）⬜
-- [ ] 测试网扩容（R33）：4 用例 → 20+，CI 门禁
-- [ ] MainActivity 拆解（R34~R35）：媒体库层 + 播放会话层，1413 行 → 目标 ≤500 行
+### V1.3 架构健康（R33~R35，2026-09-12）✅ 完成
+- [x] 测试网扩容（R33）：4 用例 → 20（纯逻辑抽出 StreamTypes/HistoryMetaCodec/PreloadPolicy，顺带抓到 guessMime 不剥离 fragment 的真 bug）
+- [x] MainActivity 拆解（R34~R35）：媒体库层 LibraryRepository + 播放会话层 PlaybackSession（Host 接口分离 UI 回调；行数微增但 Activity 不再直接持有内核/队列/AB 状态；DI 决策=继续手动注入，见 docs/notes/v1.3-architecture-notes.md）
 
 ### V1.4 发布质量（R36~R37，规划 2026-09-12）⬜
 - [ ] 真机全功能冒烟（R36，release.md 清单勾完）
@@ -131,7 +131,7 @@
 
 - [ ] V1.1 工程地基：R29 构建链修复（gradlew 三件套 + CI） / R30 targetSdk 36 + AGP 升级 + 行为变更走查
 - [ ] V1.2 依赖现代化：R31 Media3 1.4.1→1.11.0 / R32 红利变现（官方抽帧→网络流缩略图、DefaultPreloadManager、PlayerTransferState）
-- [ ] V1.3 架构健康：R33 测试网扩容 / R34 MainActivity 拆解一（媒体库层）/ R35 拆解二（播放会话层 + DI 决策）
+- [x] V1.3 架构健康：R33 测试网扩容 / R34 MainActivity 拆解一（媒体库层）/ R35 拆解二（播放会话层 + DI 决策）
 - [ ] V1.4 体验与发布：R36 真机全功能冒烟（release.md 遗留）/ R37 混淆开启回归
 - [ ] V2.0 候选池（规划反哺）：Compose 调研 / Room 数据层 / 弹幕 / DRM / ijk 直播重连
 
