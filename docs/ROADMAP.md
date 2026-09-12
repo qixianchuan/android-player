@@ -109,6 +109,16 @@
 - [x] 平板/折叠屏断点布局 + 分屏验证（R27）
 - [x] 签名/release/混淆逐项验证 + V1.0 复盘，打 v1.0（R28）
 
+### V1.1~V2.0 · 接手后续航（R29 起，规划 2026-09-12）
+> 依据与逐轮目标/产出/验收详见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md)。
+> 排序逻辑：先修地基（构建链/平台合规）→ 再升级依赖（Media3 1.11 官方解）→ 再拆架构（先织测试网）→ 最后真机与发布质量。
+
+- [ ] V1.1 工程地基：R29 构建链修复（gradlew 三件套 + CI） / R30 targetSdk 36 + AGP 升级 + 行为变更走查
+- [ ] V1.2 依赖现代化：R31 Media3 1.4.1→1.11.0 / R32 红利变现（官方抽帧→网络流缩略图、DefaultPreloadManager、PlayerTransferState）
+- [ ] V1.3 架构健康：R33 测试网扩容 / R34 MainActivity 拆解一（媒体库层）/ R35 拆解二（播放会话层 + DI 决策）
+- [ ] V1.4 体验与发布：R36 真机全功能冒烟（release.md 遗留）/ R37 混淆开启回归
+- [ ] V2.0 候选池（规划反哺）：Compose 调研 / Room 数据层 / 弹幕 / DRM / ijk 直播重连
+
 ## 三、工程约定
 - 语言：Kotlin；minSdk 24 / targetSdk 最新稳定；单 module 起步，V0.3 后按需拆分
 - 内核依赖统一在版本目录（libs.versions.toml）管理

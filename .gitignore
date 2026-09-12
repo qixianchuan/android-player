@@ -1,5 +1,6 @@
 # Gradle / Android build
 .gradle/
+.gradle-home/
 build/
 app/build/
 */build/
