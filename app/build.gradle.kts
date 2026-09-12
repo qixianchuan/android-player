@@ -38,8 +38,10 @@ android {
 
     buildTypes {
         release {
-            // 混淆保守关闭：media3/ijk 的 keep 规则回归需真机验证（docs/notes/release.md）
-            isMinifyEnabled = false
+            // R37 混淆开启：R8 keep 规则见 proguard-rules.pro（ijk JNI 边界 + 行号保留）；
+            // 真机冒烟清单见 docs/notes/release.md
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (releaseProps.getProperty("RELEASE_STORE_FILE") != null) {
                 signingConfig = signingConfigs.getByName("release")

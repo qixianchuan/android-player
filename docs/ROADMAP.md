@@ -121,9 +121,9 @@
 - [x] 测试网扩容（R33）：4 用例 → 20（纯逻辑抽出 StreamTypes/HistoryMetaCodec/PreloadPolicy，顺带抓到 guessMime 不剥离 fragment 的真 bug）
 - [x] MainActivity 拆解（R34~R35）：媒体库层 LibraryRepository + 播放会话层 PlaybackSession（Host 接口分离 UI 回调；行数微增但 Activity 不再直接持有内核/队列/AB 状态；DI 决策=继续手动注入，见 docs/notes/v1.3-architecture-notes.md）
 
-### V1.4 发布质量（R36~R37，规划 2026-09-12）⬜
-- [ ] 真机全功能冒烟（R36，release.md 清单勾完）
-- [ ] 混淆开启回归（R37）
+### V1.4 发布质量（R36~R37，2026-09-12）
+- [ ] 真机全功能冒烟（R36，release.md 清单；混淆后首轮需重点回归 ijk 内核与 Cast）
+- [x] 混淆开启回归（R37 代码侧：R8 + shrinkResources + ijk JNI keep 规则 + mapping.txt 归档约定；assembleRelease 全绿，真机行为回归并入 R36 冒烟）
 
 ### V1.1~V2.0 · 接手后续航（R29 起，规划 2026-09-12）
 > 依据与逐轮目标/产出/验收详见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md)。

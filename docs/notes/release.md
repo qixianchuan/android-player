@@ -6,11 +6,15 @@
 - `app/build.gradle.kts` 读 local.properties 组装 signingConfigs；未配置时 release 回退未签名（CI 场景）
 
 ## 构建
-- `gradlew assembleRelease` → `app/build/outputs/apk/release/app-release.apk`
-- minifyEnabled 暂为 false：media3 自带 consumer rules，但 ijk/Cast 组合的混淆回归需真机全功能冒烟后再开启（届时从 proguard-android-optimize.txt 起步）
+- `gradlew assembleRelease` → `app/build/outputs/apk/release/app-release.apk`（未配置签名时回退未签名 APK）
+- R37 混淆已开启（R8 + shrinkResources）：keep 规则见 `app/proguard-rules.pro`（ijk JNI 边界 + 行号保留）；
+  自有代码无反射/JNI/Parcelable（内核选择是编译期常量），media3/play-services 自带 consumer rules
+- **mapping.txt 归档**：`app/build/outputs/mapping/release/mapping.txt`，每次发版必须随版本留存，否则混淆后崩溃堆栈无法回溯
+- 已知警告（无功能影响）：R8 解析 Kotlin metadata 报 warning——Kotlin 2.2.10 比 AGP 8.9.1 内置 R8 新，
+  仅损失 Kotlin 元数据级优化；AGP 升级时自愈
 
 ## 发布检查清单
 - [x] debug + release 双构建通过
-- [ ] 真机全功能冒烟（连播/滤镜/下载/投屏/直播/EQ/截图）
-- [ ] 混淆开启回归（后续版本）
+- [ ] 真机全功能冒烟（连播/滤镜/下载/投屏/直播/EQ/截图；混淆开启后的首轮冒烟重点：ijk 内核播放、Cast 投屏）
+- [x] 混淆开启回归（R37 代码侧：R8 全量跑通 + keep 规则就位；真机行为回归并入上行冒烟项）
 - [ ] versionCode 递增 + tag
