@@ -85,7 +85,7 @@
 - [x] 播放列表/连播（R11）：PlaylistSelectable 可选扩展接口（Media3 原生 timeline / ijk 队列模拟），本地文件夹整组连播 + 队列对话框 + 上一集/下一集
 - [x] 滤镜扩展 + 双指缩放（R12）：对比度/饱和度/色温 uniforms + ScaleGestureDetector
 - [x] 离线下载（R13）：DownloadManager/DownloadService，与 SimpleCache 数据面打通
-- [ ] 进度缩略图预览（R14）：Media3 1.4.1 支持度查证先行，不可行则降级评估
+- [x] 进度缩略图预览（R14）：Media3 1.4.1 支持度查证先行（无官方 API），降级 MMR 即时抽帧（本地资源启用）
 - [ ] Cast 投屏（R15）：media3-cast 集成
 - [ ] 直播深化（R16）：直播语义 + 低延迟 HLS + V0.6 复盘
 

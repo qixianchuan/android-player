@@ -45,6 +45,15 @@ class PlayerControllerView @JvmOverloads constructor(
         fun onNextMediaItem()
         fun onDownloadCurrent()
 
+        /** R14 拖动预览：开始拖动进度条。返回当前媒体是否支持抽帧预览 */
+        fun onSeekPreviewStart(): Boolean
+
+        /** R14 拖动预览：请求目标位置抽帧（宿主异步回 setSeekPreviewBitmap） */
+        fun onSeekPreviewRequest(positionMs: Long)
+
+        /** R14 拖动预览：结束（宿主可做资源回收） */
+        fun onSeekPreviewEnd()
+
         /** 双指缩放（R12）：相对因子，滤镜模式下作用于 EffectRenderView */
         fun onEffectZoom(factor: Float)
 
@@ -72,6 +81,9 @@ class PlayerControllerView @JvmOverloads constructor(
     private val btnPrev: TextView
     private val btnNext: TextView
     private val btnDownload: TextView
+    private val previewOverlay: View
+    private val previewImage: android.widget.ImageView
+    private val previewTime: TextView
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -81,6 +93,9 @@ class PlayerControllerView @JvmOverloads constructor(
 
     // 触控锁（V0.2 收尾）：锁定后拦截一切触摸防误触，双击解锁
     private var touchLocked = false
+
+    // R14 进度缩略图预览：本次拖动是否启用（按媒体类型能力探测）
+    private var seekPreviewing = false
 
     // 双指缩放平移（R12）：multiTouch 期间屏蔽单指手势（单击/双击/滑动）
     private var multiTouch = false
@@ -160,6 +175,9 @@ class PlayerControllerView @JvmOverloads constructor(
         btnPrev = findViewById(R.id.btnPrev)
         btnNext = findViewById(R.id.btnNext)
         btnDownload = findViewById(R.id.btnDownload)
+        previewOverlay = findViewById(R.id.previewOverlay)
+        previewImage = findViewById(R.id.previewImage)
+        previewTime = findViewById(R.id.previewTime)
 
         btnPlayPause.setOnClickListener { togglePlayPause() }
         btnFullscreen.setOnClickListener { host?.onToggleFullscreen() }
@@ -181,16 +199,55 @@ class PlayerControllerView @JvmOverloads constructor(
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) updateTimeText(progress.toLong(), host?.kernelRef?.durationMs ?: 0L)
+                if (fromUser) {
+                    updateTimeText(progress.toLong(), host?.kernelRef?.durationMs ?: 0L)
+                    if (seekPreviewing) {
+                        // R14：拖动中实时更新浮窗时间/位置，并请求该位置抽帧（宿主侧节流+防过期）
+                        updatePreviewPosition(progress, sb.max)
+                        previewTime.text = formatTime(progress.toLong())
+                        host?.onSeekPreviewRequest(progress.toLong())
+                    }
+                }
             }
 
-            override fun onStartTrackingTouch(sb: SeekBar) { seeking = true }
+            override fun onStartTrackingTouch(sb: SeekBar) {
+                seeking = true
+                // R14：能力探测——本地媒体才显示抽帧预览浮窗
+                seekPreviewing = host?.onSeekPreviewStart() == true
+                if (seekPreviewing) {
+                    previewTime.text = formatTime(sb.progress.toLong())
+                    previewOverlay.visibility = VISIBLE
+                    updatePreviewPosition(sb.progress, sb.max)
+                }
+            }
 
             override fun onStopTrackingTouch(sb: SeekBar) {
                 seeking = false
+                if (seekPreviewing) {
+                    seekPreviewing = false
+                    previewOverlay.visibility = GONE
+                    host?.onSeekPreviewEnd()
+                }
                 host?.kernelRef?.seekTo(sb.progress.toLong())
             }
         })
+    }
+
+    /** 浮窗跟随拖动位置水平移动（thumb 近似中心，clamp 视图边界） */
+    private fun updatePreviewPosition(progress: Int, max: Int) {
+        if (max <= 0 || previewOverlay.width <= 0) {
+            // 首次显示时宽度未测量，layout 完成后再定位
+            previewOverlay.post { updatePreviewPosition(progress, max) }
+            return
+        }
+        val thumbX = seekBar.left + (progress.toFloat() / max) * seekBar.width
+        previewOverlay.translationX = (thumbX - previewOverlay.width / 2f)
+            .coerceIn(0f, (width - previewOverlay.width).toFloat())
+    }
+
+    /** 宿主抽帧完成回调（R14） */
+    fun setSeekPreviewBitmap(bitmap: android.graphics.Bitmap?) {
+        if (bitmap != null) previewImage.setImageBitmap(bitmap)
     }
 
     fun bind(host: Host) {

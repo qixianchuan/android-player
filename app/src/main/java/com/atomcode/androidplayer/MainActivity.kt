@@ -77,6 +77,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     /** 最近一次本地列表分组结果（本地点选 → 整组队列的定位用） */
     private var lastGrouped: List<Pair<String, List<LocalVideo>>> = emptyList()
 
+    // R14 进度缩略图：拖动抽帧器（仅本地资源启用，网络流降级为纯时间提示）
+    private val frameFetcher by lazy { com.atomcode.androidplayer.preview.SeekFrameFetcher(this) }
+
     private val subtitlePicker =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -133,6 +136,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             val source = currentPlaylist.getOrNull(index) ?: return
             currentMediaId = source.uri
             positionStore.saveMeta(source.uri, source.uri.substringAfterLast('/').ifBlank { source.uri })
+            // R14：列表切换同步重绑抽帧目标
+            frameFetcher.bind(source.uri)
             loadHistory()
         }
 
@@ -588,6 +593,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             subtitleMimeType = subtitleMimeType,
         )
         currentPlaylist = listOf(source) // 单项列表：transition 回调统一更新 currentMediaId
+        frameFetcher.bind(url) // R14：抽帧目标重绑（本地资源才生效）
         attachRender(k)
         // MediaController 连接 Service 是异步的，kernel 内部已做 pending 暂存，UI 层无需感知
         k.prepare(source)
@@ -650,6 +656,20 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     override fun onEffectPan(dxNorm: Float, dyNorm: Float) {
         if (effectEnabled) binding.effectView.applyPan(dxNorm, dyNorm)
+    }
+
+    // —— 进度缩略图预览（R14）：MMR 后台抽帧，代数防过期 ——
+
+    override fun onSeekPreviewStart(): Boolean = frameFetcher.isReady
+
+    override fun onSeekPreviewRequest(positionMs: Long) {
+        frameFetcher.fetch(positionMs) { bitmap ->
+            binding.controllerView.setSeekPreviewBitmap(bitmap)
+        }
+    }
+
+    override fun onSeekPreviewEnd() {
+        // 浮窗已由控制器隐藏；fetcher 保持绑定以便下次拖动复用，切媒体时统一重绑
     }
 
     // ---------- 离线下载（R13，服务 V0.6） ----------
@@ -1079,8 +1099,10 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         super.onDestroy()
         // 解除控制器绑定，避免持有 View 泄漏
         binding.controllerView.unbind()
+        // R14：释放抽帧资源（MMR 内部持文件句柄）
+        frameFetcher.release()
         // 小窗存活期间 Activity 被销毁（如用户划掉任务）：移除悬浮窗，
-        // Media3 播放交 Service 继续（音频+通知栏）；ijk 无 Service 随之停止
+        // Media3 播放交 Service 继续（音频+通知）；ijk 无 Service 随之停止
         if (floatMode) {
             floatMode = false
             removeFloatWindow()
