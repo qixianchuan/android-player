@@ -38,6 +38,9 @@
     <string name="tools_screenshot_saved">截图已保存</string>
     <string name="tools_screenshot_failed">截图失败（需 Android 10+，且非投屏/小窗模式）</string>
     <string name="tools_loop_clear">清除 A、B 点</string>
+    <string name="tools_equalizer">均衡器</string>
+    <string name="eq_enable">启用均衡器</string>
+    <string name="eq_unsupported">均衡器仅 Media3 内核支持（设备/内核不支持时也会提示）</string>
     <string name="downloads_manage">下载管理</string>
     <string name="download_channel_name">离线下载</string>
     <string name="download_channel_desc">离线视频下载进度与结果</string>

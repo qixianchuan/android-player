@@ -39,6 +39,8 @@ class PlaybackService : MediaSessionService() {
                     .setDataSourceFactory(OfflineFirstDataSourceFactory(this))
             )
             .build()
+        // R19：挂应用级固定 audioSessionId，Equalizer 引擎（AudioFx）据此生效
+        player.setAudioSessionId(com.atomcode.androidplayer.audio.AudioFx.sessionId(this))
         mediaSession = MediaSession.Builder(this, player).build()
     }
 

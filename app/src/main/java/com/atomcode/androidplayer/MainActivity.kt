@@ -592,32 +592,30 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             val s = ms / 1000
             "%02d:%02d".format(s / 60, s % 60)
         }
-        val labels = listOf(
-            getString(R.string.tools_set_a) + "（${fmt(kernelRef?.currentPositionMs ?: 0L)}）",
-            getString(R.string.tools_set_b) + "（${fmt(kernelRef?.currentPositionMs ?: 0L)}）",
-            if (loopEnabled) getString(R.string.tools_loop_off) else getString(R.string.tools_loop_on),
-            getString(R.string.tools_loop_clear),
-            getString(R.string.tools_frame_back),
-            getString(R.string.tools_frame_fwd),
-            getString(R.string.tools_screenshot),
+        // 动态 actions 列表（EQ 仅 Media3 内核探测后追加）
+        data class ToolAction(val label: String, val run: () -> Unit)
+        val actions = mutableListOf(
+            ToolAction(getString(R.string.tools_set_a) + "（${fmt(kernelRef?.currentPositionMs ?: 0L)}）") { loopPointA = kernelRef?.currentPositionMs },
+            ToolAction(getString(R.string.tools_set_b) + "（${fmt(kernelRef?.currentPositionMs ?: 0L)}）") { loopPointB = kernelRef?.currentPositionMs },
+            ToolAction(if (loopEnabled) getString(R.string.tools_loop_off) else getString(R.string.tools_loop_on)) { toggleLoop() },
+            ToolAction(getString(R.string.tools_loop_clear)) {
+                loopPointA = null
+                loopPointB = null
+                loopEnabled = false
+                android.widget.Toast.makeText(this, R.string.tools_loop_off_toast, android.widget.Toast.LENGTH_SHORT).show()
+            },
+            ToolAction(getString(R.string.tools_frame_back)) { stepFrame(-1) },
+            ToolAction(getString(R.string.tools_frame_fwd)) { stepFrame(1) },
+            ToolAction(getString(R.string.tools_screenshot)) { saveScreenshot() },
         )
+        if (kernelRef is Media3ControllerKernel) {
+            actions.add(ToolAction(getString(R.string.tools_equalizer)) { showEqualizerDialog() })
+        }
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.ctrl_tools)
-            .setItems(labels.toTypedArray()) { dialog, which ->
-                when (which) {
-                    0 -> loopPointA = kernelRef?.currentPositionMs
-                    1 -> loopPointB = kernelRef?.currentPositionMs
-                    2 -> toggleLoop()
-                    3 -> {
-                        loopPointA = null
-                        loopPointB = null
-                        loopEnabled = false
-                        android.widget.Toast.makeText(this, R.string.tools_loop_off_toast, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                    4 -> stepFrame(-1)
-                    5 -> stepFrame(1)
-                    6 -> saveScreenshot()
-                }
+            .setItems(actions.map { it.label }.toTypedArray()) { dialog, which ->
+                actions[which].run()
+                dialog.dismiss()
             }
             .show()
     }
@@ -699,6 +697,62 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         } catch (_: Exception) {
             android.widget.Toast.makeText(this, R.string.tools_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** 均衡器（R19）：Equalizer 挂应用级 audioSessionId，逐频段 SeekBar */
+    private fun showEqualizerDialog() {
+        val eq = com.atomcode.androidplayer.audio.AudioFx.engine(this)
+        if (eq == null) {
+            android.widget.Toast.makeText(this, R.string.eq_unsupported, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val range = eq.bandLevelRange // [min, max] milliBel，通常 -1500~1500
+        val numBands = eq.numberOfBands.toInt()
+
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+
+        val enableSwitch = android.widget.Switch(this).apply {
+            text = getString(R.string.eq_enable)
+            isChecked = eq.enabled
+            setOnCheckedChangeListener { _, checked -> eq.enabled = checked }
+        }
+        container.addView(enableSwitch)
+
+        for (band in 0 until numBands) {
+            val freqMilliHz = eq.getCenterFreq(band.toShort())
+            val freqLabel = if (freqMilliHz >= 1_000_000) "${freqMilliHz / 1_000_000}kHz" else "${freqMilliHz / 1000}Hz"
+            val levelLabel = android.widget.TextView(this).apply {
+                textSize = 12f
+                text = "$freqLabel  ${eq.getBandLevel(band.toShort()).toInt() / 100}dB"
+            }
+            val seek = android.widget.SeekBar(this).apply {
+                max = range[1].toInt() - range[0].toInt()
+                progress = eq.getBandLevel(band.toShort()).toInt() - range[0].toInt()
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        val level = (progress + range[0]).toShort()
+                        eq.setBandLevel(band.toShort(), level)
+                        levelLabel.text = "$freqLabel  ${level.toInt() / 100}dB"
+                    }
+
+                    override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
+
+                    override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
+                })
+            }
+            container.addView(levelLabel)
+            container.addView(seek)
+        }
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.tools_equalizer)
+            .setView(container)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     // ---------- 画中画 PiP（V0.4，专题依据 docs/learning/07 专题三） ----------
