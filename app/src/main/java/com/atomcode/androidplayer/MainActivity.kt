@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.graphics.PixelFormat
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.PixelCopy
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -80,6 +81,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     // R14 进度缩略图：拖动抽帧器（仅本地资源启用，网络流降级为纯时间提示）
     private val frameFetcher by lazy { com.atomcode.androidplayer.preview.SeekFrameFetcher(this) }
 
+    // R18 截图回调线程桥
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
     // R15 Cast 投屏：CastContext 无 GMS 时为 null（能力探测）；castMode 下渲染在接收端
     private val castContext: com.google.android.gms.cast.framework.CastContext? by lazy {
         try {
@@ -90,9 +94,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
     private var castMode = false
 
+    // R18 AB 循环：a/b 为循环区间（ms），null = 未设置；判定挂 500ms 进度轮询
+    private var loopPointA: Long? = null
+    private var loopPointB: Long? = null
+    private var loopEnabled = false
+
     private val sessionManagerListener =
-        object : com.google.android.gms.cast.framework.SessionManagerListener<com.google.android.gms.cast.framework.CastSession> {
-            override fun onSessionStarted(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) {
+        object : com.google.android.gms.cast.framework.SessionManagerListener<com.google.android.gms.cast.framework.CastSession> {            override fun onSessionStarted(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) {
                 enterCast()
             }
 
@@ -151,9 +159,15 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
         override fun onProgressChanged(positionMs: Long, bufferedPercentage: Int) {
             binding.controllerView.onKernelProgress(positionMs, bufferedPercentage)
-            // R11：轮询值进内存缓冲，列表切换瞬间据此落盘旧项断点
+            // R14：轮询值进内存缓冲，列表切换瞬间据此落盘旧项断点
             currentMediaId?.let { id ->
                 progressBuffer[id] = positionMs to (kernelRef?.durationMs ?: 0L)
+            }
+            // R18：A-B 循环判定（轮询粒度 500ms，B 点最多越界半秒，预览场景可接受）
+            val a = loopPointA
+            val b = loopPointB
+            if (loopEnabled && a != null && b != null && positionMs >= b) {
+                kernel?.seekTo(a)
             }
         }
 
@@ -569,6 +583,122 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             }
         }
         true
+    }
+
+    // ---------- 播放工具面板（R18：AB 循环 / 逐帧 / 截图） ----------
+
+    override fun onShowToolsDialog() {
+        val fmt = { ms: Long ->
+            val s = ms / 1000
+            "%02d:%02d".format(s / 60, s % 60)
+        }
+        val labels = listOf(
+            getString(R.string.tools_set_a) + "（${fmt(kernelRef?.currentPositionMs ?: 0L)}）",
+            getString(R.string.tools_set_b) + "（${fmt(kernelRef?.currentPositionMs ?: 0L)}）",
+            if (loopEnabled) getString(R.string.tools_loop_off) else getString(R.string.tools_loop_on),
+            getString(R.string.tools_loop_clear),
+            getString(R.string.tools_frame_back),
+            getString(R.string.tools_frame_fwd),
+            getString(R.string.tools_screenshot),
+        )
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.ctrl_tools)
+            .setItems(labels.toTypedArray()) { dialog, which ->
+                when (which) {
+                    0 -> loopPointA = kernelRef?.currentPositionMs
+                    1 -> loopPointB = kernelRef?.currentPositionMs
+                    2 -> toggleLoop()
+                    3 -> {
+                        loopPointA = null
+                        loopPointB = null
+                        loopEnabled = false
+                        android.widget.Toast.makeText(this, R.string.tools_loop_off_toast, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    4 -> stepFrame(-1)
+                    5 -> stepFrame(1)
+                    6 -> saveScreenshot()
+                }
+            }
+            .show()
+    }
+
+    private fun toggleLoop() {
+        val a = loopPointA
+        val b = loopPointB
+        if (loopEnabled) {
+            loopEnabled = false
+            android.widget.Toast.makeText(this, R.string.tools_loop_off_toast, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (a == null || b == null || a >= b) {
+            android.widget.Toast.makeText(this, R.string.tools_loop_need_ab, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        loopEnabled = true
+        android.widget.Toast.makeText(this, R.string.tools_loop_on_toast, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** 逐帧步进：按 25fps 近似（40ms），步进前自动暂停 */
+    private fun stepFrame(direction: Int) {
+        val k = kernel ?: return
+        k.pause()
+        val step = 40L * direction
+        val target = (k.currentPositionMs + step).coerceIn(0L, (k.durationMs - 1).coerceAtLeast(0L))
+        k.seekTo(target)
+        if (direction > 0) {
+            android.widget.Toast.makeText(this, R.string.tools_frame_hint, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * 截图：PixelCopy（API 26+）从窗口复制播放区域——SurfaceView/GLSurfaceView
+     * （滤镜模式）通吃，字幕 overlay 一并截到；保存走 MediaStore（Android 10+ 免权限）。
+     */
+    private fun saveScreenshot() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q || castMode || floatMode) {
+            android.widget.Toast.makeText(this, R.string.tools_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val targetView = if (effectEnabled) binding.effectView else binding.playerView
+        if (targetView.width <= 0 || targetView.height <= 0) {
+            android.widget.Toast.makeText(this, R.string.tools_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val loc = IntArray(2)
+        targetView.getLocationOnScreen(loc)
+        val bounds = android.graphics.Rect(loc[0], loc[1], loc[0] + targetView.width, loc[1] + targetView.height)
+        val dest = android.graphics.Bitmap.createBitmap(targetView.width, targetView.height, android.graphics.Bitmap.Config.ARGB_8888)
+        val listener = object : PixelCopy.OnPixelCopyFinishedListener {
+            override fun onPixelCopyFinished(copyResult: Int) {
+                if (copyResult == PixelCopy.SUCCESS) {
+                    saveBitmapToGallery(dest)
+                } else {
+                    android.widget.Toast.makeText(this@MainActivity, R.string.tools_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        PixelCopy.request(window, bounds, dest, listener, mainHandler)
+    }
+
+    private fun saveBitmapToGallery(bitmap: android.graphics.Bitmap) {
+        val name = "androidplayer_${System.currentTimeMillis()}.jpg"
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AndroidPlayer")
+            }
+        }
+        try {
+            val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            if (uri == null) throw IllegalStateException("insert failed")
+            contentResolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            android.widget.Toast.makeText(this, R.string.tools_screenshot_saved, android.widget.Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(this, R.string.tools_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     // ---------- 画中画 PiP（V0.4，专题依据 docs/learning/07 专题三） ----------
