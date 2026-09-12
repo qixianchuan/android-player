@@ -419,6 +419,11 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             )
             return
         }
+        if (castMode) {
+            // CastKernel 渲染在接收端，无法转移本地悬浮窗（review 修复：此前会静默失败）
+            android.widget.Toast.makeText(this, R.string.cast_connected, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         if (effectEnabled) {
             android.widget.Toast.makeText(this, R.string.float_effect_conflict, android.widget.Toast.LENGTH_SHORT).show()
             return
@@ -439,10 +444,11 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         floatController.enter(attachable) { binding.playerView.visibility = View.GONE }
     }
 
-    /** 返回主界面：移除悬浮窗，内核渲染转回主界面 PlayerView */
+    /** 返回主界面：移除悬浮窗，内核渲染转回主界面 PlayerView（review 修复：此前漏回接会黑屏） */
     private fun exitFloat() {
-        floatController.exit(session.kernel as? PlayerViewAttachable)
+        floatController.exit(null) // 先解绑悬浮窗渲染（内核不挂小窗了）
         binding.playerView.visibility = View.VISIBLE
+        (session.kernel as? PlayerViewAttachable)?.attachPlayerView(binding.playerView)
         pipController.update(playing = session.kernel?.isPlaying == true, floatMode = false)
     }
 

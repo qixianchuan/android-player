@@ -119,7 +119,6 @@ class PlaybackPositionStoreTest {
         // 只有 meta 没有断点：不应出现在历史里（saveMeta 单独调用场景）
         store.saveMeta("video2", "无断点")
         assertTrue(store.allHistory().isEmpty())
-        assertNull(null) // 占位保持断言数一致；核心断言在上一行
     }
 
     @Test

@@ -24,9 +24,9 @@ class ReconnectPolicyTest {
     }
 
     @Test
-    fun `delay capped at 8s`() {
-        assertEquals(8_000L, ReconnectPolicy.nextDelay(3 - 1 + 10, -5L) ?: 8_000L)
-        // attempt 超界仍封顶在 8s 内（若未超次数判定）
+    fun `delay capped at 8s on fourth attempt`() {
+        // attempt 0..3 → 1s/2s/4s/8s；封顶在最后一次尝试命中
+        assertEquals(8_000L, ReconnectPolicy.nextDelay(3, 0L))
     }
 
     @Test

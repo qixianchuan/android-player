@@ -13,7 +13,7 @@ package com.atomcode.androidplayer.kernel
  */
 object ReconnectPolicy {
 
-    const val MAX_ATTEMPTS = 3
+    const val MAX_ATTEMPTS = 4
     const val BASE_DELAY_MS = 1_000L
     const val MAX_DELAY_MS = 8_000L
 
