@@ -2,7 +2,30 @@
 
 > 版本节点以 git tag 为准；V0.1~V0.5 迭代内容见 [docs/ROADMAP.md](docs/ROADMAP.md)
 
-## v0.5（当前，全项完成）
+## v0.6（当前，列表与体系化六轮全部完成）
+
+### 新增
+- **播放队列/连播**（R11）：`PlaylistSelectable` 可选扩展接口（Media3 原生 timeline /
+  ijk 内部队列模拟），本地文件夹整组连播、队列对话框、上一集/下一集、播完自动续播，
+  切换时旧项断点经进度缓冲正确落盘
+- **滤镜扩展**（R12）：对比度/饱和度/色温 uniforms + 双指缩放平移（offset clamp）+ 面板复位
+- **离线下载**（R13）：`PlayerDownloadService`（dataSync 前台）+ DownloadIndex 持久化队列，
+  下载/暂停/恢复/删除，独立 2GB 下载缓存与播放缓存物理分离
+- **离线优先播放**（R13）：`OfflineFirstDataSource` 按 DownloadIndex 路由——已下载内容断网可播
+- **进度缩略图预览**（R14）：`SeekFrameFetcher` MMR 即时抽帧（本地资源启用，网络流降级
+  时间提示），代数防过期 + API 分级兼容
+- **Cast 投屏**（R15）：`CastKernel` 第三内核（官方 Default Receiver），投屏对话框 +
+  会话切换，断点续投/切回本地自动续播
+- **直播语义**（R16）：无总时长流自动识别——seekBar 禁用 + 「● 直播」徽标
+
+### 修复
+- MainActivity.onDestroy 编辑残留导致的类体提前闭合（R14 过程中发现并修复）
+
+### 文档
+- 07 专题五~十（列表/渲染/下载/缩略图/Cast/直播），04 R11~R16 验收 + V0.6 复盘，
+  18 轮迭代规划（R11~R28，V0.6~V1.0）落盘
+
+## v0.5（全项完成）
 
 ### 新增
 - **滤镜**：镜像 + 亮度（GL 渲染管线 `render/EffectRenderView`——解码器 → SurfaceTexture(OES)

@@ -304,12 +304,16 @@ class PlayerControllerView @JvmOverloads constructor(
 
     /** 由宿主转发内核状态事件（KernelListener 回调落在本类方法上） */
     fun onKernelStateChanged(state: KernelState) {
+        lastState = state
         updatePlayPauseIcon(state)
         if (state == KernelState.ENDED) {
             // 播完弹出控制栏（触控锁定态除外：避免解锁提示被控制栏顶掉）
             if (!controlsVisible && !touchLocked) toggleControls()
         }
     }
+
+    // R16 直播语义：IDLE/PREPARING 阶段 duration 未知属正常，不算直播
+    private var lastState = KernelState.IDLE
 
     private fun updatePlayPauseIcon(state: KernelState = KernelState.IDLE) {
         val playing = state == KernelState.PLAYING ||
@@ -324,11 +328,25 @@ class PlayerControllerView @JvmOverloads constructor(
         if (seeking) return
         val duration = host?.kernelRef?.durationMs ?: 0L
         if (duration > 0) {
+            seekBar.isEnabled = true
             seekBar.max = duration.toInt()
             seekBar.progress = positionMs.toInt()
             seekBar.secondaryProgress = bufferedPercentage * seekBar.max / 100
+            updateTimeText(positionMs, duration)
+        } else if (isLiveStream()) {
+            // R16 直播语义：无总时长（C.TIME_UNSET → 0），seek 无意义，显示直播徽标
+            seekBar.isEnabled = false
+            seekBar.progress = 0
+            seekBar.secondaryProgress = 0
+            timeText.text = context.getString(R.string.live_badge)
         }
-        updateTimeText(positionMs, duration)
+        // IDLE/PREPARING 阶段的 duration==0 不渲染直播徽标（起播瞬间的时间未知态）
+    }
+
+    /** 直播判定：进入播放生命周期但始终无时长（点播流起播后会拿到 duration） */
+    private fun isLiveStream(): Boolean = when (lastState) {
+        KernelState.BUFFERING, KernelState.READY, KernelState.PLAYING, KernelState.PAUSED -> true
+        else -> false
     }
 
     private fun updateTimeText(positionMs: Long, durationMs: Long) {
