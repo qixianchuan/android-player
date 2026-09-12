@@ -68,6 +68,19 @@ class PlayerDownloadService : DownloadService(
 
     override fun getDownloadManager(): DownloadManager = OfflineStore.downloadManager(this)
 
+    // R30 平台合规：Android 15（API 35）起 dataSync 前台服务有 6 小时硬上限，
+    // 超时系统回调 onTimeout()，须在数秒内收尾。任务持久化在 DownloadIndex，
+    // 服务重启后未完成任务自动续传（RESTARTING 态）。
+    override fun onTimeout(startId: Int) {
+        notify(
+            notificationHelper.buildDownloadFailedNotification(
+                this, R.drawable.ic_launcher, contentIntent(),
+                getString(R.string.download_timeout),
+            )
+        )
+        stopSelf(startId)
+    }
+
     override fun getScheduler(): Scheduler? = null // MVP：不做条件唤醒调度（重装/重启后手动恢复）
 
     override fun getForegroundNotification(

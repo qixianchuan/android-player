@@ -13,14 +13,15 @@ val releaseProps = Properties().apply {
 
 android {
     namespace = "com.atomcode.androidplayer"
-    compileSdk = 34
+    // R30 平台合规：Google Play 自 2026-08-31 起新提交须 targetSdk 36（存量 ≥35）
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.atomcode.androidplayer"
         minSdk = 24
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "1.1.0"
     }
 
     signingConfigs {

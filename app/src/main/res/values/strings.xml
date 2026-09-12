@@ -63,6 +63,7 @@
     <string name="download_action_pause">暂停下载</string>
     <string name="download_action_resume">恢复下载</string>
     <string name="download_action_play">离线播放</string>
+    <string name="download_timeout">下载时长超系统限制已暂停，重新打开应用可续传</string>
     <string name="ctrl_prev">‹‹</string>
     <string name="ctrl_next">››</string>
     <string name="playlist_empty">当前无播放队列（点本地视频整组连播）</string>

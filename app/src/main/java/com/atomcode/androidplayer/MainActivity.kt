@@ -208,6 +208,15 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        // R30 平台合规（targetSdk 36）：Android 15 起强制 edge-to-edge，
+        // windowOptOutEdgeToEdgeEnforcement 已被 API 36 禁用，只能动态避让——
+        // 根布局按系统栏 insets 加 padding；全屏沉浸隐藏系统栏时 insets 归零自动还原。
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
         binding.btnPlayMp4.setOnClickListener { playUrl(SAMPLE_MP4) }
         binding.btnPlayHls.setOnClickListener { playUrl(SAMPLE_HLS, MIME_HLS) }
         binding.btnPlayDash.setOnClickListener { playUrl(SAMPLE_DASH, MIME_DASH) }
