@@ -51,6 +51,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     private val positionStore by lazy { PlaybackPositionStore(this) }
     private var currentMediaId: String? = null
 
+    // R20 收藏
+    private val favoritesStore by lazy { com.atomcode.androidplayer.playback.FavoritesStore(this) }
+
     // 外挂字幕（07 专题四）：选一次记住，下次播放自动带上；再次选择替换
     private var subtitleUri: String? = null
     private var subtitleMimeType: String? = null
@@ -611,6 +614,27 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         if (kernelRef is Media3ControllerKernel) {
             actions.add(ToolAction(getString(R.string.tools_equalizer)) { showEqualizerDialog() })
         }
+        // R20/R21：收藏与字幕样式并入工具面板
+        currentMediaId?.let { id ->
+            val title = id.substringAfterLast('/').ifBlank { id }
+            val favLabel = if (favoritesStore.contains(id)) {
+                getString(R.string.favorites_remove)
+            } else {
+                getString(R.string.favorites_add)
+            }
+            actions.add(
+                ToolAction(favLabel) {
+                    if (favoritesStore.contains(id)) {
+                        favoritesStore.remove(id)
+                        android.widget.Toast.makeText(this, R.string.favorites_removed, android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        favoritesStore.add(id, title)
+                        android.widget.Toast.makeText(this, R.string.favorites_add, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+        }
+        actions.add(ToolAction(getString(R.string.subtitle_style)) { showSubtitleStyleDialog() })
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.ctrl_tools)
             .setItems(actions.map { it.label }.toTypedArray()) { dialog, which ->
@@ -698,6 +722,137 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             android.widget.Toast.makeText(this, R.string.tools_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
+
+    // ---------- 内容生态（V0.8：R20 收藏 / R21 字幕样式 / R22 搜索） ----------
+
+    /** 收藏管理：收藏/取消当前 + 已收藏列表点选二级操作 */
+    private fun showFavoritesDialog() {
+        val favs = favoritesStore.all()
+        data class Act(val label: String, val run: () -> Unit)
+        val acts = mutableListOf<Act>()
+        currentMediaId?.let { id ->
+            val title = id.substringAfterLast('/').ifBlank { id }
+            if (favoritesStore.contains(id)) {
+                acts.add(Act(getString(R.string.favorites_remove)) {
+                    favoritesStore.remove(id)
+                    android.widget.Toast.makeText(this, R.string.favorites_removed, android.widget.Toast.LENGTH_SHORT).show()
+                })
+            } else {
+                acts.add(Act(getString(R.string.favorites_add)) { favoritesStore.add(id, title) })
+            }
+        }
+        favs.forEach { f ->
+            acts.add(Act("▶ ${f.title}") {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle(f.title)
+                    .setItems(
+                        arrayOf(
+                            getString(R.string.favorites_play),
+                            getString(R.string.favorites_remove),
+                        )
+                    ) { d, which ->
+                        when (which) {
+                            0 -> playUrl(f.mediaId)
+                            1 -> {
+                                favoritesStore.remove(f.mediaId)
+                                android.widget.Toast.makeText(this, R.string.favorites_removed, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        d.dismiss()
+                    }
+                    .show()
+            })
+        }
+        if (acts.isEmpty()) {
+            android.widget.Toast.makeText(this, R.string.favorites_none, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.ctrl_favorites)
+            .setItems(acts.map { it.label }.toTypedArray()) { dialog, which ->
+                acts[which].run()
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    /** 应用持久化的字幕样式（R21）：Media3 延迟无官方 API（查证见 07 专题十四），样式可调 */
+    private fun applySubtitleStyle() {
+        val prefs = getSharedPreferences("subtitle_style", MODE_PRIVATE)
+        val size = prefs.getFloat("size", 18f)
+        val colorIdx = prefs.getInt("color", 0)
+        val bgOn = prefs.getBoolean("bg", true)
+        val colors = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFF00.toInt(), 0xFF66FFFF.toInt())
+        val bg = if (bgOn) 0x66000000.toInt() else 0x00000000
+        binding.playerView.subtitleView?.apply {
+            setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, size)
+            setStyle(
+                androidx.media3.ui.CaptionStyleCompat(
+                    /* foregroundColor = */ colors[colorIdx.coerceIn(0, colors.lastIndex)],
+                    /* backgroundColor = */ bg,
+                    /* windowColor = */ 0,
+                    /* edgeType = */ androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE,
+                    /* edgeColor = */ 0,
+                    /* typeface = */ null,
+                )
+            )
+        }
+    }
+
+    /** 字幕样式面板（R21）：大小滑杆 + 颜色三选 + 背景开关，实时应用并持久化 */
+    private fun showSubtitleStyleDialog() {
+        val prefs = getSharedPreferences("subtitle_style", MODE_PRIVATE)
+        val colors = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFF00.toInt(), 0xFF66FFFF.toInt())
+        val colorNames = arrayOf("白色", "黄色", "青色")
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+        val sizeLabel = android.widget.TextView(this).apply { textSize = 12f }
+        fun refreshLabel(size: Float) { sizeLabel.text = getString(R.string.subtitle_size) + " ${size.toInt()}sp" }
+        val sizeSeek = android.widget.SeekBar(this).apply {
+            max = 32 - 12
+            progress = prefs.getFloat("size", 18f).toInt() - 12
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val size = (progress + 12).toFloat()
+                    prefs.edit().putFloat("size", size).apply()
+                    refreshLabel(size)
+                    applySubtitleStyle()
+                }
+
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
+
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
+            })
+        }
+        container.addView(sizeLabel)
+        container.addView(sizeSeek)
+        val bgSwitch = android.widget.Switch(this).apply {
+            text = getString(R.string.subtitle_bg)
+            isChecked = prefs.getBoolean("bg", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("bg", checked).apply()
+                applySubtitleStyle()
+            }
+        }
+        container.addView(bgSwitch)
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.subtitle_style)
+            .setView(container)
+            .setSingleChoiceItems(colorNames, prefs.getInt("color", 0)) { dialog, which ->
+                prefs.edit().putInt("color", which).apply()
+                applySubtitleStyle()
+                dialog.dismiss()
+            }
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+        refreshLabel(prefs.getFloat("size", 18f))
+    }
+
+    /** 收藏/字幕样式入口并入工具面板（R20/R21） */
 
     /** 均衡器（R19）：Equalizer 挂应用级 audioSessionId，逐频段 SeekBar */
     private fun showEqualizerDialog() {
@@ -1125,6 +1280,18 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         }
         // 下载管理（R13）：全量任务列表 + 状态相关操作
         binding.btnDownloads.setOnClickListener { showDownloadsDialog() }
+        // R20 收藏管理
+        binding.btnFavorites.setOnClickListener { showFavoritesDialog() }
+        // R21：应用持久化的字幕样式
+        applySubtitleStyle()
+        // R22 本地库搜索
+        binding.etSearchLocal.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                loadLocalVideos()
+            }
+        })
     }
 
     /** 已用缓存大小（SimpleCache.cacheSize 增量记账，O(1)） */
@@ -1176,8 +1343,12 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
 
     private fun loadLocalVideos() {
+        // R22：搜索过滤（内存过滤，MediaStore 全量扫描保留——千条级实测够用，分页取舍记 notes）
+        val query = binding.etSearchLocal.text?.toString()?.trim().orEmpty()
         val list = mutableListOf<LocalVideo>()
         val collection = android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val selection = if (query.isEmpty()) null else "${android.provider.MediaStore.Video.Media.DISPLAY_NAME} LIKE ?"
+        val selectionArgs = if (query.isEmpty()) null else arrayOf("%$query%")
         val projection = arrayOf(
             android.provider.MediaStore.Video.Media._ID,
             android.provider.MediaStore.Video.Media.DISPLAY_NAME,
@@ -1185,7 +1356,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             android.provider.MediaStore.Video.Media.SIZE,
             android.provider.MediaStore.Video.Media.BUCKET_DISPLAY_NAME, // 所在文件夹名（分组用）
         )
-        contentResolver.query(collection, projection, null, null, null)?.use { cursor ->
+        contentResolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media._ID)
             val nameCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media.DISPLAY_NAME)
             val durCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media.DURATION)

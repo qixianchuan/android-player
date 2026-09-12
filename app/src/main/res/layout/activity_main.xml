@@ -150,11 +150,24 @@
 
         <TextView
             android:id="@+id/localTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/local_header"
+            android:textStyle="bold" />
+
+        <!-- R22 本地库搜索：内存过滤（大集合分页取舍记 notes） -->
+        <EditText
+            android:id="@+id/etSearchLocal"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="@string/local_header"
-            android:textStyle="bold" />
+            android:layout_marginStart="8dp"
+            android:hint="@string/local_search_hint"
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnSortLocal"
@@ -162,6 +175,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minWidth="0dp"
+            android:layout_marginStart="8dp"
             android:text="@string/local_sort_name" />
     </LinearLayout>
 
@@ -190,6 +204,15 @@
             android:layout_weight="1"
             android:textSize="12sp"
             tools:text="缓存：0MB" />
+
+        <Button
+            android:id="@+id/btnFavorites"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:layout_marginEnd="8dp"
+            android:text="@string/ctrl_favorites" />
 
         <Button
             android:id="@+id/btnDownloads"
