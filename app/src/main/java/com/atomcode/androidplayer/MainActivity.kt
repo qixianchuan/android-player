@@ -6,33 +6,30 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.graphics.PixelFormat
-import android.view.Gravity
 import android.view.KeyEvent
 import android.view.PixelCopy
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
-import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import androidx.media3.ui.PlayerView
 import com.atomcode.androidplayer.data.LibraryRepository
 import com.atomcode.androidplayer.databinding.ActivityMainBinding
 import com.atomcode.androidplayer.kernel.KernelError
 import com.atomcode.androidplayer.kernel.KernelMediaSource
 import com.atomcode.androidplayer.kernel.KernelPlayer
 import com.atomcode.androidplayer.kernel.KernelState
-import com.atomcode.androidplayer.kernel.IjkPlayerKernel
-import com.atomcode.androidplayer.kernel.Media3ControllerKernel
 import com.atomcode.androidplayer.kernel.PlaylistSelectable
+import com.atomcode.androidplayer.kernel.PlayerViewAttachable
 import com.atomcode.androidplayer.kernel.SpeedSelectable
 import com.atomcode.androidplayer.kernel.TrackSelectable
 import com.atomcode.androidplayer.playback.PlaybackPositionStore
 import com.atomcode.androidplayer.session.PlaybackSession
+import com.atomcode.androidplayer.ui.CastSessionController
+import com.atomcode.androidplayer.ui.FloatWindowController
+import com.atomcode.androidplayer.ui.PipController
 
 /**
  * V0.4：播放运行在 PlaybackService（后台播放/通知栏控制），Activity 经
@@ -55,15 +52,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     // 滤镜模式（V0.5）：镜像 + 亮度（GL 渲染管线），开启后画面走 EffectRenderView
     private var effectEnabled = false
 
-    // 小窗悬浮播放（V0.5）：渲染转移到 WindowManager 悬浮窗，播放所有权仍在 PlaybackService
-    private var floatMode = false
-    private var floatRoot: FrameLayout? = null
-
-    // 小窗拖动状态
-    private var floatDownRawX = 0f
-    private var floatDownRawY = 0f
-    private var floatStartX = 0
-    private var floatStartY = 0
+    // 小窗悬浮播放（V0.5，R38：窗口创建/拖动/单击回前台/渲染转移全收口 FloatWindowController）
+    private val floatController by lazy { FloatWindowController(this) }
 
     // 播放队列（R11）：UI 侧队列对话框仍读 session.currentPlaylist
     // R18 AB 循环 / R11 进度缓冲：状态由 session 持有，UI 读写经 session
@@ -77,15 +67,17 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     // R18 截图回调线程桥
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
-    // R15 Cast 投屏：CastContext 无 GMS 时为 null（能力探测）；castMode 下渲染在接收端
-    private val castContext: com.google.android.gms.cast.framework.CastContext? by lazy {
-        try {
-            com.google.android.gms.cast.framework.CastContext.getSharedInstance(this)
-        } catch (_: Exception) {
-            null
-        }
+    // R15 Cast 投屏（R38：会话监听/能力探测收口 CastSessionController）；castMode 下渲染在接收端
+    private val castController by lazy {
+        CastSessionController(this, object : CastSessionController.Host {
+            override fun onCastSessionEstablished() = enterCast()
+            override fun onCastSessionEnded() = exitCast()
+        })
     }
     private var castMode = false
+
+    // R38 画中画（参数计算收口 PipController）；onPictureInPictureModeChanged 留在 Activity
+    private val pipController by lazy { PipController(this) }
 
     // R18 AB 循环：状态由 session 持有（R35），UI 面板读写经 session
     private var loopPointA: Long?
@@ -98,29 +90,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         get() = session.loopEnabled
         set(v) { session.loopEnabled = v }
 
-    private val sessionManagerListener =
-        object : com.google.android.gms.cast.framework.SessionManagerListener<com.google.android.gms.cast.framework.CastSession> {            override fun onSessionStarted(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) {
-                enterCast()
-            }
-
-            override fun onSessionResumed(session: com.google.android.gms.cast.framework.CastSession, wasSuspended: Boolean) {
-                enterCast()
-            }
-
-            override fun onSessionEnded(session: com.google.android.gms.cast.framework.CastSession, error: Int) {
-                exitCast()
-            }
-
-            override fun onSessionSuspended(session: com.google.android.gms.cast.framework.CastSession, reason: Int) {
-                exitCast()
-            }
-
-            override fun onSessionStarting(session: com.google.android.gms.cast.framework.CastSession) {}
-            override fun onSessionStartFailed(session: com.google.android.gms.cast.framework.CastSession, error: Int) {}
-            override fun onSessionEnding(session: com.google.android.gms.cast.framework.CastSession) {}
-            override fun onSessionResumeFailed(session: com.google.android.gms.cast.framework.CastSession, error: Int) {}
-            override fun onSessionResuming(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) {}
-        }
+    // R15 Cast 会话监听：R38 收口 CastSessionController（onStart/onStop 经 attach/detachListener 注册注销）
 
     private val subtitlePicker =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
@@ -145,9 +115,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             binding.controllerView.onKernelStateChanged(state)
             if (state == KernelState.ENDED) {
                 // ENDED 时历史清理（>95% 规则 + 兜底清）在 PlaybackSession.onStateChanged
-                updatePipParams(playing = false)
+                pipController.update(playing = false, floatMode = floatController.floatMode)
             } else {
-                updatePipParams(playing = state == KernelState.PLAYING)
+                pipController.update(playing = state == KernelState.PLAYING, floatMode = floatController.floatMode)
             }
         }
 
@@ -362,10 +332,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         binding.effectView.visibility = View.GONE
         binding.playerView.visibility = View.VISIBLE
         val k = session.kernel ?: return
-        when (k) {
-            is Media3ControllerKernel -> k.attachPlayerView(binding.playerView)
-            is IjkPlayerKernel -> k.attachPlayerView(binding.playerView)
-        }
+        (k as? PlayerViewAttachable)?.attachPlayerView(binding.playerView)
     }
 
     private fun showEffectDialog() {
@@ -444,7 +411,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     // ---------- 小窗悬浮播放（V0.5，渲染转移方案） ----------
 
     override fun onShowFloatWindow() {
-        if (floatMode) return
+        if (floatController.floatMode) return
         if (!Settings.canDrawOverlays(this)) {
             android.widget.Toast.makeText(this, R.string.float_need_permission, android.widget.Toast.LENGTH_LONG).show()
             startActivity(
@@ -464,109 +431,19 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         enterFloat(k)
     }
 
-    /** 渲染转移：主界面播放器区让位，内核挂到悬浮窗内的新 PlayerView */
+    /** 渲染转移：窗口创建/内核挂载收口 FloatWindowController（R38）；主界面播放器区让位 */
     private fun enterFloat(k: KernelPlayer) {
-        floatMode = true
         // 小窗与 PiP 自动进入互斥（都属"离开应用"的画中画形态）
-        updatePipParams(playing = k.isPlaying)
-
-        val dm = resources.displayMetrics
-        val sizePx = { dp: Int -> (dp * dm.density).toInt() }
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(0xFF000000.toInt())
-            val pv = PlayerView(this@MainActivity).apply {
-                setUseController(false)
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                )
-            }
-            addView(pv)
-        }
-        floatRoot = root
-
-        val params = WindowManager.LayoutParams(
-            sizePx(320),
-            sizePx(180),
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            } else {
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_PHONE
-            },
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = sizePx(16)
-            y = sizePx(96)
-        }
-        windowManager.addView(root, params)
-        root.setOnTouchListener(floatTouchListener)
-
-        // 内核渲染转移（Media3 直接挂 Controller；ijk 从 PlayerView 取 Surface 桥接）
-        val floatPv = root.getChildAt(0) as PlayerView
-        when (k) {
-            is Media3ControllerKernel -> k.attachPlayerView(floatPv)
-            is IjkPlayerKernel -> k.attachPlayerView(floatPv)
-        }
-        binding.playerView.visibility = View.GONE
+        pipController.update(playing = k.isPlaying, floatMode = true)
+        val attachable = k as? PlayerViewAttachable ?: return
+        floatController.enter(attachable) { binding.playerView.visibility = View.GONE }
     }
 
     /** 返回主界面：移除悬浮窗，内核渲染转回主界面 PlayerView */
     private fun exitFloat() {
-        if (!floatMode) return
-        floatMode = false
-        removeFloatWindow()
+        floatController.exit(session.kernel as? PlayerViewAttachable)
         binding.playerView.visibility = View.VISIBLE
-        session.kernel?.let { k ->
-            when (k) {
-                is Media3ControllerKernel -> k.attachPlayerView(binding.playerView)
-                is IjkPlayerKernel -> k.attachPlayerView(binding.playerView)
-            }
-        }
-        updatePipParams(playing = session.kernel?.isPlaying == true)
-    }
-
-    private fun removeFloatWindow() {
-        floatRoot?.let { root ->
-            runCatching { windowManager.removeViewImmediate(root) }
-            (root.getChildAt(0) as? PlayerView)?.player = null
-        }
-        floatRoot = null
-    }
-
-    /** 小窗触摸：单击返回应用（onResume 统一回归主渲染），拖动移动窗口 */
-    private val floatGestureDetector =
-        android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
-            override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
-                // Activity 若还活着则提到前台，onResume 里 exitFloat
-                startActivity(
-                    Intent(this@MainActivity, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                )
-                return true
-            }
-        })
-
-    private val floatTouchListener = View.OnTouchListener { root, event ->
-        floatGestureDetector.onTouchEvent(event)
-        when (event.actionMasked) {
-            android.view.MotionEvent.ACTION_DOWN -> {
-                floatDownRawX = event.rawX
-                floatDownRawY = event.rawY
-                val params = root.layoutParams as WindowManager.LayoutParams
-                floatStartX = params.x
-                floatStartY = params.y
-            }
-            android.view.MotionEvent.ACTION_MOVE -> {
-                val params = root.layoutParams as WindowManager.LayoutParams
-                params.x = floatStartX + (floatDownRawX - event.rawX).toInt() // END 锚点：左拖 x 增大
-                params.y = floatStartY + (event.rawY - floatDownRawY).toInt()
-                windowManager.updateViewLayout(root, params)
-            }
-        }
-        true
+        pipController.update(playing = session.kernel?.isPlaying == true, floatMode = false)
     }
 
     // ---------- 播放工具面板（R18：AB 循环 / 逐帧 / 截图） ----------
@@ -592,7 +469,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             ToolAction(getString(R.string.tools_frame_fwd)) { stepFrame(1) },
             ToolAction(getString(R.string.tools_screenshot)) { saveScreenshot() },
         )
-        if (kernelRef is Media3ControllerKernel) {
+        if (kernelRef is com.atomcode.androidplayer.kernel.Media3ControllerKernel) {
             actions.add(ToolAction(getString(R.string.tools_equalizer)) { showEqualizerDialog() })
         }
         // R32c：设备静音开关（MuteSelectable 能力探测；ijk 内核不展示）
@@ -666,7 +543,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
      * （滤镜模式）通吃，字幕 overlay 一并截到；保存走 MediaStore（Android 10+ 免权限）。
      */
     private fun saveScreenshot() {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q || castMode || floatMode) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q || castMode || floatController.floatMode) {
             android.widget.Toast.makeText(this, R.string.tools_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
             return
         }
@@ -899,34 +776,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             .show()
     }
 
-    // ---------- 画中画 PiP（V0.4，专题依据 docs/learning/07 专题三） ----------
-
-    /**
-     * autoEnterEnabled 要尽早、随播放参数变化更新（07 专题三坑清单）：
-     * 播放中滑回主屏自动进 PiP；暂停态不自动进入。
-     */
-    private fun updatePipParams(playing: Boolean) {
-        if (!supportsPip()) return
-        if (floatMode) return // 小窗模式下禁用 PiP 自动进入（互斥）
-        val params = android.app.PictureInPictureParams.Builder()
-            .setAutoEnterEnabled(playing)
-            .build()
-        // setPictureInPictureParams 需 API 26+；supportsPip 已含版本判断
-        setPictureInPictureParamsCompat(params)
-    }
-
-    private fun setPictureInPictureParamsCompat(params: android.app.PictureInPictureParams) {
-        // autoEnterEnabled 需要 API 26+（supportsPip 已含系统特性判断）
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            setPictureInPictureParams(params)
-        }
-    }
-
-    private fun supportsPip(): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return false
-        val pm = packageManager
-        return pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
-    }
+    // ---------- 画中画 PiP（V0.4，R38：参数计算收口 PipController；回调 onPictureInPictureModeChanged 是本方法，留在 Activity） ----------
 
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
@@ -946,7 +796,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         session.playUrl(url, mimeType)
     }
 
-    /** 渲染挂载（playUrl / playPlaylist 共用）：滤镜模式走 EffectRenderView，常规挂 PlayerView */
+    /** 渲染挂载（playUrl / playPlaylist 共用）：滤镜模式走 EffectRenderView，常规挂 PlayerView（R38 经 PlayerViewAttachable 统一） */
     private fun attachRender(k: KernelPlayer) {
         if (effectEnabled) {
             binding.playerView.visibility = View.GONE
@@ -954,10 +804,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             binding.effectView.onResume()
             binding.effectView.attachKernel { surface -> k.attachSurface(surface) }
         } else {
-            when (k) {
-                is Media3ControllerKernel -> k.attachPlayerView(binding.playerView)
-                is IjkPlayerKernel -> k.attachPlayerView(binding.playerView)
-            }
+            (k as? PlayerViewAttachable)?.attachPlayerView(binding.playerView)
         }
     }
 
@@ -1018,7 +865,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     // ---------- Cast 投屏（R15，第三内核模型） ----------
 
     override fun onShowCastDialog() {
-        val ctx = castContext
+        val ctx = castController.castContext
         if (ctx == null) {
             android.widget.Toast.makeText(this, R.string.cast_unsupported, android.widget.Toast.LENGTH_SHORT).show()
             return
@@ -1042,7 +889,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         if (uri == null || !uri.startsWith("http")) {
             // 接收端拿不到手机本地 content:// 文件
             android.widget.Toast.makeText(this, R.string.cast_local_only, android.widget.Toast.LENGTH_LONG).show()
-            castContext?.sessionManager?.endCurrentSession(true)
+            castController.castContext?.sessionManager?.endCurrentSession(true)
             return
         }
         castMode = true
@@ -1446,23 +1293,17 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         frameFetcher.release()
         // 小窗存活期间 Activity 被销毁（如用户划掉任务）：移除悬浮窗，
         // Media3 播放交 Service 继续（音频+通知）；ijk 无 Service 随之停止
-        if (floatMode) {
-            floatMode = false
-            removeFloatWindow()
-        }
+        floatController.destroy()
         // 兜底释放（正常路径 onStop 已释放，幂等）
         releaseKernel()
     }
 
     override fun onStop() {
         super.onStop()
-        // 官方模式：会话监听随 onStart/onStop 注册注销
-        castContext?.sessionManager?.removeSessionManagerListener(
-            sessionManagerListener,
-            com.google.android.gms.cast.framework.CastSession::class.java,
-        )
+        // 官方模式：Cast 会话监听随 onStart/onStop 注册注销（R38 收口 castController）
+        castController.detachListener()
         // 小窗/Cast 模式：渲染已被外部接管，不断开（否则小窗黑屏/投屏断流）
-        if (floatMode || castMode) return
+        if (floatController.floatMode || castMode) return
         // 退出前落盘当前进度（07 专题二：onStop 节点保存 currentPosition；R35 收口 session.saveProgressNow）
         session.saveProgressNow()
         // 释放 Controller 但不销毁 Service：播放转入后台继续（07 专题一），
@@ -1472,11 +1313,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     override fun onStart() {
         super.onStart()
-        // R15：Cast 会话监听（官方 onStart 注册 / onStop 注销模式）
-        castContext?.sessionManager?.addSessionManagerListener(
-            sessionManagerListener,
-            com.google.android.gms.cast.framework.CastSession::class.java,
-        )
+        // R15：Cast 会话监听（官方 onStart 注册 / onStop 注销模式，R38 收口 castController）
+        castController.attachListener()
     }
 
     override fun onResume() {
@@ -1484,7 +1322,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // 滤镜 GL 渲染线程随 Activity 前后台启停
         if (effectEnabled) binding.effectView.onResume()
         // 从小窗返回应用：回归主界面渲染
-        if (floatMode) exitFloat()
+        if (floatController.floatMode) exitFloat()
     }
 
     override fun onPause() {

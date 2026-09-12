@@ -20,7 +20,7 @@ import tv.danmaku.ijk.media.player.IjkMediaPlayer
  * - 速度：setSpeed 走 native（配 soundtouch 选项变速不变调）；音量双声道 ijk 不支持，no-op
  * - 外挂字幕/清晰度切换：ijk 弱支持，不实现 TrackSelectable（06 草案 §四"差异不进核心"的验证）
  */
-class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, PlaylistSelectable {
+class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, PlaylistSelectable, PlayerViewAttachable {
 
     companion object {
         init {
@@ -284,9 +284,10 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         }
     }
 
-    /** UI 接线入口：从 PlayerView 取出实际渲染视图并桥接 Surface（Media3 内核不走这条路） */
-    fun attachPlayerView(view: PlayerView) {
-        when (val s = view.videoSurfaceView) {
+    /** UI 接线入口：从 PlayerView 取出实际渲染视图并桥接 Surface（Media3 内核不走这条路）。
+     *  view 可空：null 表示解绑（悬浮窗移除时调用），此时停止监听既有 Surface */
+    override fun attachPlayerView(view: PlayerView?) {
+        when (val s = view?.videoSurfaceView) {
             is TextureView -> {
                 if (s.isAvailable) {
                     attachSurface(Surface(s.surfaceTexture))
@@ -302,6 +303,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
                     holder.addCallback(holderCallback)
                 }
             }
+            null -> attachSurface(null)
         }
     }
 

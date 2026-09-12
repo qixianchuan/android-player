@@ -122,8 +122,13 @@
 - [x] MainActivity 拆解（R34~R35）：媒体库层 LibraryRepository + 播放会话层 PlaybackSession（Host 接口分离 UI 回调；行数微增但 Activity 不再直接持有内核/队列/AB 状态；DI 决策=继续手动注入，见 docs/notes/v1.3-architecture-notes.md）
 
 ### V1.4 发布质量（R36~R37，2026-09-12）
-- [ ] 真机全功能冒烟（R36，release.md 清单；混淆后首轮需重点回归 ijk 内核与 Cast）
+- [ ] 真机全功能冒烟（R36，**推迟**——需真机，排在 R38~R39 代码侧收尾之后；release.md 清单；混淆后首轮需重点回归 ijk 内核与 Cast）
 - [x] 混淆开启回归（R37 代码侧：R8 + shrinkResources + ijk JNI keep 规则 + mapping.txt 归档约定；assembleRelease 全绿，真机行为回归并入 R36 冒烟）
+
+### V1.5 架构健康续（R38~R39，2026-09-12，R36 推迟后的代码侧延续）
+> R38 拆 R34/R35 剩余的两个纯 UI 关注点（08 文档 R35 点名的 Cast 会话此前被并入 R37 轮次外，本轮补齐）；R39 给 PlaybackPositionStore 的 >95% 清除规则补真测试（R33 规划项中唯一未兑现的，此前因无 Android 依赖注入手段搁置）。
+- [x] MainActivity 拆解（三）（R38）：浮动小窗 FloatWindowController + Cast 会话 CastSessionController + PiP 参数 PipController，顺带 PlayerViewAttachable 统一双内核 attachPlayerView 签名（1513 → 1345 行；详见 docs/notes/r38-activity-split-3.md）
+- [ ] 测试网补强（R39）：Robolectric 引入查证（依赖成本 vs SharedPreferences 测试收益）+ PlaybackPositionStore >95% 清除规则用例
 
 ### V1.1~V2.0 · 接手后续航（R29 起，规划 2026-09-12）
 > 依据与逐轮目标/产出/验收详见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md)。
@@ -132,7 +137,8 @@
 - [ ] V1.1 工程地基：R29 构建链修复（gradlew 三件套 + CI） / R30 targetSdk 36 + AGP 升级 + 行为变更走查
 - [ ] V1.2 依赖现代化：R31 Media3 1.4.1→1.11.0 / R32 红利变现（官方抽帧→网络流缩略图、DefaultPreloadManager、PlayerTransferState）
 - [x] V1.3 架构健康：R33 测试网扩容 / R34 MainActivity 拆解一（媒体库层）/ R35 拆解二（播放会话层 + DI 决策）
-- [ ] V1.4 体验与发布：R36 真机全功能冒烟（release.md 遗留）/ R37 混淆开启回归
+- [ ] V1.4 体验与发布：R36 真机全功能冒烟（推迟，排在 R38~R39 后）/ R37 混淆开启回归
+- [ ] V1.5 架构健康续：R38 拆解三（小窗/Cast/PiP 控制器）/ R39 Robolectric 查证 + PositionStore 清除规则用例
 - [ ] V2.0 候选池（规划反哺）：Compose 调研 / Room 数据层 / 弹幕 / DRM / ijk 直播重连
 
 ## 三、工程约定

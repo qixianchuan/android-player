@@ -24,7 +24,7 @@ import com.google.common.util.concurrent.MoreExecutors
  * - 事件经 Media3EventBridge 翻译成 KernelState/KernelError
  * - 进度轮询收口在本层（500ms 主线程模型）
  */
-class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable, PlaylistSelectable, MuteSelectable {
+class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable, PlaylistSelectable, MuteSelectable, PlayerViewAttachable {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -38,7 +38,8 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     // 滤镜模式（V0.5）：Surface 可能在 Controller 连接完成前就绪，需暂存待连接后挂载
     private var pendingSurface: Surface? = null
 
-    fun attachPlayerView(view: androidx.media3.ui.PlayerView?) {
+    /** 挂 PlayerView（R38 经 PlayerViewAttachable 统一签名；null = 解绑） */
+    override fun attachPlayerView(view: androidx.media3.ui.PlayerView?) {
         playerView = view
         pendingSurface = null // 回到 PlayerView 自管渲染，丢弃滤镜 Surface
         view?.player = controller
