@@ -1,0 +1,67 @@
+package com.atomcode.androidplayer.playback
+
+import android.content.Context
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import com.atomcode.androidplayer.offline.OfflineStore
+
+/**
+ * 离线优先路由 DataSource（R13）：
+ * open() 时才拿到 uri——按 DownloadIndex 查询该资源是否已完整离线：
+ * - STATE_COMPLETED → 走 downloadCache（断网可播，不走播放缓存）
+ * - 其余 → 走既有播放边播缓存链（PlaybackCache：SimpleCache 256MB LRU + HTTP 上游）
+ *
+ * 官方 demo 同款"playback 路由"思路：对上层 MediaSourceFactory 完全透明，
+ * 播放离线内容与播网络内容在业务层无差别。
+ */
+@UnstableApi
+class OfflineFirstDataSourceFactory(private val context: Context) : DataSource.Factory {
+
+    override fun createDataSource(): DataSource = OfflineFirstDataSource(context)
+}
+
+@UnstableApi
+private class OfflineFirstDataSource(context: Context) : DataSource {
+
+    private val appContext = context.applicationContext
+
+    // 两条数据链均含 HTTP 上游（离线内容命中缓存时上游不会被读到）
+    private val offlineFactory: DataSource.Factory = CacheDataSource.Factory()
+        .setCache(OfflineStore.downloadCache(context))
+        .setUpstreamDataSourceFactory(DefaultHttpDataSource.Factory())
+
+    private val onlineFactory: DataSource.Factory = PlaybackCache.cacheDataSourceFactory(context)
+
+    private val pendingListeners = mutableListOf<TransferListener>()
+    private var delegate: DataSource? = null
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        // DataSource 约定：open 前调用；delegate 尚未创建，暂存待路由后补挂
+        pendingListeners.add(transferListener)
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        val offline = OfflineStore.isCompleted(appContext, dataSpec.uri.toString())
+        val ds = (if (offline) offlineFactory else onlineFactory).createDataSource()
+        pendingListeners.forEach { ds.addTransferListener(it) }
+        delegate = ds
+        return ds.open(dataSpec)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        delegate?.read(buffer, offset, length) ?: androidx.media3.common.C.RESULT_END_OF_INPUT
+
+    override fun getUri(): android.net.Uri? = delegate?.uri
+
+    override fun getResponseHeaders(): MutableMap<String, MutableList<String>> =
+        delegate?.responseHeaders ?: mutableMapOf()
+
+    override fun close() {
+        delegate?.close()
+        delegate = null
+    }
+}

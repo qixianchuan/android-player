@@ -652,6 +652,101 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         if (effectEnabled) binding.effectView.applyPan(dxNorm, dyNorm)
     }
 
+    // ---------- 离线下载（R13，服务 V0.6） ----------
+
+    override fun onDownloadCurrent() {
+        val id = currentMediaId
+        if (id == null) {
+            android.widget.Toast.makeText(this, R.string.download_none, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (com.atomcode.androidplayer.offline.OfflineStore.download(this, id) != null) {
+            android.widget.Toast.makeText(this, R.string.download_exists, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val title = id.substringAfterLast('/').ifBlank { id }
+        val request = com.atomcode.androidplayer.offline.OfflineStore.buildRequest(id, title)
+        androidx.media3.exoplayer.offline.DownloadService.sendAddDownload(
+            this,
+            com.atomcode.androidplayer.offline.PlayerDownloadService::class.java,
+            request,
+            /* foreground = */ false,
+        )
+        android.widget.Toast.makeText(this, R.string.download_added, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** 下载管理：全量任务快照 → 点选弹出对应操作（状态相关：暂停/恢复/播放/删除） */
+    private fun showDownloadsDialog() {
+        val list = com.atomcode.androidplayer.offline.OfflineStore.downloads(this)
+        if (list.isEmpty()) {
+            android.widget.Toast.makeText(this, R.string.download_none, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = list.map { d ->
+            val title = com.atomcode.androidplayer.offline.OfflineStore.titleOf(d)
+            val suffix = when (d.state) {
+                androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING ->
+                    "下载中 ${d.percentDownloaded.toInt()}%"
+                androidx.media3.exoplayer.offline.Download.STATE_QUEUED -> "排队"
+                androidx.media3.exoplayer.offline.Download.STATE_STOPPED -> "已暂停 ${d.percentDownloaded.toInt()}%"
+                androidx.media3.exoplayer.offline.Download.STATE_COMPLETED -> "已完成"
+                androidx.media3.exoplayer.offline.Download.STATE_FAILED -> "失败"
+                androidx.media3.exoplayer.offline.Download.STATE_REMOVING -> "删除中"
+                androidx.media3.exoplayer.offline.Download.STATE_RESTARTING -> "等待恢复"
+                else -> "未知"
+            }
+            "[$suffix] $title"
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.downloads_manage)
+            .setItems(labels.toTypedArray()) { dialog, which ->
+                showDownloadActions(list[which])
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    private fun showDownloadActions(download: androidx.media3.exoplayer.offline.Download) {
+        val id = download.request.id
+        val actions = buildList {
+            when (download.state) {
+                androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING,
+                androidx.media3.exoplayer.offline.Download.STATE_QUEUED,
+                -> add(R.string.download_action_pause to "pause")
+
+                androidx.media3.exoplayer.offline.Download.STATE_STOPPED,
+                androidx.media3.exoplayer.offline.Download.STATE_RESTARTING,
+                -> add(R.string.download_action_resume to "resume")
+
+                androidx.media3.exoplayer.offline.Download.STATE_COMPLETED ->
+                    add(R.string.download_action_play to "play")
+            }
+            add(R.string.download_action_delete to "delete")
+        }
+        val labels = actions.map { getString(it.first) }.toTypedArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(com.atomcode.androidplayer.offline.OfflineStore.titleOf(download))
+            .setItems(labels) { dialog, which ->
+                when (actions[which].second) {
+                    "pause" -> androidx.media3.exoplayer.offline.DownloadService.sendPauseDownloads(
+                        this, com.atomcode.androidplayer.offline.PlayerDownloadService::class.java, false,
+                    )
+
+                    "resume" -> androidx.media3.exoplayer.offline.DownloadService.sendResumeDownloads(
+                        this, com.atomcode.androidplayer.offline.PlayerDownloadService::class.java, false,
+                    )
+
+                    "play" -> playUrl(id)
+
+                    "delete" -> androidx.media3.exoplayer.offline.DownloadService.sendRemoveDownload(
+                        this, com.atomcode.androidplayer.offline.PlayerDownloadService::class.java, id, false,
+                    )
+                }
+                dialog.dismiss()
+            }
+            .show()
+    }
+
     /** 建立队列并起播（本地文件夹整组连播的入口） */
     private fun playPlaylist(sources: List<KernelMediaSource>, startIndex: Int) {
         releaseKernel()
@@ -733,6 +828,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             updateCacheInfo()
             android.widget.Toast.makeText(this, R.string.cache_cleared, android.widget.Toast.LENGTH_SHORT).show()
         }
+        // 下载管理（R13）：全量任务列表 + 状态相关操作
+        binding.btnDownloads.setOnClickListener { showDownloadsDialog() }
     }
 
     /** 已用缓存大小（SimpleCache.cacheSize 增量记账，O(1)） */

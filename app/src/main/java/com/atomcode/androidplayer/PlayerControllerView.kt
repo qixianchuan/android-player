@@ -43,6 +43,7 @@ class PlayerControllerView @JvmOverloads constructor(
         fun onShowPlaylist()
         fun onPreviousMediaItem()
         fun onNextMediaItem()
+        fun onDownloadCurrent()
 
         /** 双指缩放（R12）：相对因子，滤镜模式下作用于 EffectRenderView */
         fun onEffectZoom(factor: Float)
@@ -70,6 +71,7 @@ class PlayerControllerView @JvmOverloads constructor(
     private val btnPlaylist: TextView
     private val btnPrev: TextView
     private val btnNext: TextView
+    private val btnDownload: TextView
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -157,6 +159,7 @@ class PlayerControllerView @JvmOverloads constructor(
         btnPlaylist = findViewById(R.id.btnPlaylist)
         btnPrev = findViewById(R.id.btnPrev)
         btnNext = findViewById(R.id.btnNext)
+        btnDownload = findViewById(R.id.btnDownload)
 
         btnPlayPause.setOnClickListener { togglePlayPause() }
         btnFullscreen.setOnClickListener { host?.onToggleFullscreen() }
@@ -174,6 +177,7 @@ class PlayerControllerView @JvmOverloads constructor(
         btnPlaylist.setOnClickListener { host?.onShowPlaylist() }
         btnPrev.setOnClickListener { host?.onPreviousMediaItem() }
         btnNext.setOnClickListener { host?.onNextMediaItem() }
+        btnDownload.setOnClickListener { host?.onDownloadCurrent() }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {

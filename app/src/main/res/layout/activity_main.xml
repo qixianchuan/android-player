@@ -192,6 +192,15 @@
             tools:text="缓存：0MB" />
 
         <Button
+            android:id="@+id/btnDownloads"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:layout_marginEnd="8dp"
+            android:text="@string/downloads_manage" />
+
+        <Button
             android:id="@+id/btnClearCache"
             style="?attr/materialButtonOutlinedStyle"
             android:layout_width="wrap_content"

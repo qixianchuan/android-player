@@ -13,6 +13,8 @@
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 离线下载（R13）：DownloadService 前台类型为 dataSync，Android 14 强制声明对应权限 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 小窗悬浮播放（V0.5）：悬浮窗需要"显示在其他应用上层"权限，运行时引导用户授权 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -46,6 +48,12 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- 离线下载服务（R13）：任务经 sendXxxDownload 指令投递，前台通知展示进度 -->
+        <service
+            android:name=".offline.PlayerDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

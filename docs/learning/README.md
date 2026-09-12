@@ -75,3 +75,4 @@
 | 2026-09-12 | v1.6 | V0.5 收官批次（新接手环境 + 全项清零）：修复 master 不可编译的基线问题（版本目录 `_`+纯数字段 alias 规则、jcenter 构件迁往阿里云镜像、Tracks.Group 为包装类非子类、Media3 1.4.1 API 迁移三连：withSpeed/getCacheSpace/removeResource）；V0.2 触控锁屏收尾；新增 GL 滤镜管线（render/EffectRenderView，SurfaceTexture→OES→着色器，双内核 attachSurface 通吃）、小窗悬浮（渲染转移方案）、TV 焦点适配；坑沉淀 docs/notes/v0.5-pitfalls.md；tags v0.1~v0.5 补齐 |
 | 2026-09-12 | v1.7 | 启动 V0.6 轮次（R11~R16 规划落盘 04 文档：列表连播/渲染进阶/离线下载/缩略图预览/Cast/直播）；R11 验收：07 专题五（两流派对比 + timeline API 实测 + PlaylistSelectable 设计决策），实现文件夹整组连播/队列对话框/上下集/自动连播 + 旧项断点缓冲落盘 |
 | 2026-09-12 | v1.8 | R12 验收：07 专题六（片元滤镜链公式/手势门卫/NDC 坑），实现对比度/饱和度/色温三 uniform + 双指缩放平移复位；R11+R12 攒批提交 |
+| 2026-09-12 | v1.9 | R13 验收：07 专题七（下载三层模型/1.4.1 Service 无回调走 Manager.Listener/缓存分离/dataSync 权限）；实现离线下载（下载/暂停/恢复/删除 + 前台通知）+ OfflineFirstDataSource 离线优先路由（已完成下载断网可播） |
