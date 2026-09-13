@@ -160,6 +160,8 @@
 - [x] MainActivity 拆解（四）（R45g）：13 个对话框/面板中 10 个收口 `ui/PlayerDialogs`
   （Host 回调套路，1357 → 1053 行）；离线下载与字幕样式因踩 @UnstableApi 边界留在 Activity
   （已记录原因）；搬移后重落 lint baseline（MainActivity 83 → 75 条）
+- [x] MainActivity 拆解（五）（R45h）：两个 RecyclerView Adapter 收口 `ui/LibraryAdapters`
+  （137 行），Activity 1053 → **932 行**（累计 1357 → 932）
 - [x] 工程收口（R45f）：`.devcontainer` 平台包 34 → 36（compileSdk 36 后容器内构建必失败）；
   CI 门禁补 `lintDebug`（`abortOnError` 此前只在本地生效）；README/设计草案文档同步
 

@@ -22,7 +22,7 @@
 | P2 | 进度条缓冲条 `bufferedPercentage * max` 整型溢出（> 约 5.96 小时的媒体） | 已修 |
 | P2 | 控制栏 15 个按钮 + 带权重进度条挤在一行：竖屏溢出后进度条被压到 0 宽、行尾按钮被裁掉 | 已修（两行 + 横向滚动） |
 | P3 | 平板两栏布局：右侧 `contentScroll` 与 `cacheBar` 都贴 parent 底部，列表最后一行被缓存栏盖住 | 已修（约束到 cacheBar 上方） |
-| P2 | `MainActivity` 1370 行巨石：13 个对话框/面板内联在 Activity 里 | 已修（抽 `ui/PlayerDialogs`，1357 → 1053 行） |
+| P2 | `MainActivity` 1370 行巨石：13 个对话框/面板 + 两个 Adapter 内联在 Activity 里 | 已修（抽 `ui/PlayerDialogs` + `ui/LibraryAdapters`，1357 → 932 行） |
 | P3 | 本地库文件夹排序大小写敏感（`compareBy { it }` 是 String 自然序），与组内文件名排序不一致 | 已修 + 补 7 用例 |
 | P2 | `IjkPlayerKernel.setPlaylist(emptyList())` → `coerceIn(0, -1)` 抛异常 | 已修 |
 | P2 | CI 只跑 build+test，不跑 `lintDebug`（`abortOnError` 门禁实际只在本地生效） | 已修 |
@@ -137,6 +137,10 @@ R38 抽走小窗/Cast/PiP 三个控制器后，Activity 里仍内联着 13 个�
 一律经 `PlayerDialogs.Host` 回调，不持有 binding、不反向依赖 MainActivity。
 **MainActivity 1357 → 1053 行**，纯代码搬移、行为不变。
 
+随后又做了**拆解五**：把两个 RecyclerView Adapter（`HistoryAdapter` / `Row` / `VideoAdapter`）
+抽到 `ui/LibraryAdapters`（137 行），Activity **再降到 932 行**。这两个本来是 Activity 的
+嵌套私有类，抽出后只依赖数据模型与 onClick 回调，可独立复用。
+
 两处**故意留在 Activity**的例外，都是因为踩到 media3 1.11 的 @UnstableApi 边界：
 - 离线下载三件套（`OfflineStore` / `DownloadService` / `Download` 均 @UnstableApi）；
 - 字幕样式（`PlayerView.subtitleView` 与 `CaptionStyleCompat` 也是 @UnstableApi）。
@@ -159,10 +163,10 @@ MainActivity 的 baseline 条目 83 → 75（其中 2 条 `InlinedApi` 因权限
 
 ## 未修复项（建议，均需真机验证或属于后续迭代）
 
-1. **MainActivity 仍是约 1050 行**：本轮已抽走 10 个对话框/面板，剩下的主要是本地媒体库
-   （两个 Adapter + 扫描/排序/搜索）、历史与缓存 UI、生命周期与权限、TV 按键。
-   下一步可把两个 Adapter 抽到 `ui/`、把本地库交互抽成 `LocalLibraryController`。
-   未动理由：越往后越接近"改结构"而非"搬代码"，无真机回归手段时收益递减。
+1. **MainActivity 仍约 932 行**：已抽走 10 个对话框/面板 + 2 个 Adapter，剩下的是
+   生命周期与权限、渲染接线（滤镜/小窗/Cast）、本地库交互（扫描/排序/搜索）、
+   历史与缓存 UI、TV 按键。再往下就是"改结构"而非"搬代码"了（例如把本地库交互抽成
+   `LocalLibraryController`，需要重新设计状态归属），无真机回归手段时收益递减——建议先冒烟。
 2. **ijk 直播重连的"直播"判定依赖 `player.duration`**：点播在 prepared 之前出错时 duration 也是 0，
    会被当成直播而静默重连（与 `ReconnectPolicy` 注释的"点播不重连"不符）。建议改为显式标志
    （是否曾 prepared / 是否已知时长）。

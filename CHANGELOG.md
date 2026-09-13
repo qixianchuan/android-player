@@ -37,6 +37,9 @@
   两处**故意留在 Activity**——它们依赖 media3 1.11 的 @UnstableApi 入口
   （`OfflineStore`/`DownloadService`、`PlayerView.subtitleView`），搬进新文件会让 lint
   baseline 存量条目失配并产生新增 Error；已在代码注释与走查报告记录
+- **MainActivity 拆解五**（`ui/LibraryAdapters`）：两个 RecyclerView Adapter
+  （`HistoryAdapter` / `Row` / `VideoAdapter`，137 行）自 Activity 抽出，Activity 再降
+  **1053 → 932 行**；抽出后只依赖数据模型与 onClick 回调，可独立复用
 - **文件夹排序大小写敏感**（`LibraryRepository.groupAndSort`）：`toSortedMap(compareBy { it })`
   用的是 String 自然序（大小写敏感），与组内文件名的 `lowercase()` 排序不一致——ROM 给出的
   bucket 名大小写混用时用户会看到两段各自 alphabetical 的列表。改为大小写无关，

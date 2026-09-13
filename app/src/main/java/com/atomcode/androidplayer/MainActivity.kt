@@ -29,8 +29,10 @@ import com.atomcode.androidplayer.render.EffectRenderView
 import com.atomcode.androidplayer.session.PlaybackSession
 import com.atomcode.androidplayer.ui.CastSessionController
 import com.atomcode.androidplayer.ui.FloatWindowController
+import com.atomcode.androidplayer.ui.HistoryAdapter
 import com.atomcode.androidplayer.ui.PipController
 import com.atomcode.androidplayer.ui.PlayerDialogs
+import com.atomcode.androidplayer.ui.VideoAdapter
 
 /**
  * V0.4：播放运行在 PlaybackService（后台播放/通知栏控制），Activity 经
@@ -844,128 +846,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
 
     /** 播放历史 Adapter（轮 C）：单行显示 标题 + 断点位置 + 观看时间 */
-    private class HistoryAdapter(
-        private val onClick: (String) -> Unit,
-    ) : RecyclerView.Adapter<HistoryAdapter.VH>() {
-
-        private val items = mutableListOf<PlaybackPositionStore.HistoryEntry>()
-
-        fun submit(list: List<PlaybackPositionStore.HistoryEntry>) {
-            items.clear()
-            items.addAll(list)
-            notifyDataSetChanged()
-        }
-
-        class VH(val text: TextView) : RecyclerView.ViewHolder(text)
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-            VH(
-                LayoutInflater.from(parent.context)
-                    .inflate(android.R.layout.simple_list_item_1, parent, false) as TextView
-            ).also { vh ->
-                // TV 焦点适配：列表行获得遥控器焦点时高亮
-                vh.text.setBackgroundResource(R.drawable.list_row_focus)
-            }
-
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val e = items[position]
-            val text = holder.text
-            if (e.mediaId.isBlank()) {
-                // 空态占位行
-                text.text = e.title
-                text.isEnabled = false
-                text.setOnClickListener(null)
-                text.setPadding(32, 24, 32, 24)
-                return
-            }
-            val posSec = e.positionMs / 1000
-            text.text = "${e.title}（断点 ${posSec / 60}:${"%02d".format(posSec % 60)}）"
-            text.setPadding(32, 16, 32, 16)
-            text.isEnabled = true
-            text.setOnClickListener { onClick(e.mediaId) }
-        }
-
-        override fun getItemCount(): Int = items.size
-    }
-
     /** 列表行：文件夹头 或 视频（分组浏览模型） */
-    private sealed class Row {
-        data class Folder(val name: String) : Row()
-        data class Video(val item: LibraryRepository.LocalVideo) : Row()
-    }
-
-    private class VideoAdapter(
-        private val onClick: (LibraryRepository.LocalVideo) -> Unit,
-    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-
-        private val rows = mutableListOf<Row>()
-
-        fun submit(grouped: List<Pair<String, List<LibraryRepository.LocalVideo>>>) {
-            rows.clear()
-            grouped.forEach { (folder, videos) ->
-                if (videos.isNotEmpty()) {
-                    rows.add(Row.Folder(folder))
-                    videos.forEach { rows.add(Row.Video(it)) }
-                }
-            }
-            notifyDataSetChanged()
-        }
-
-        class VH(val text: TextView) : RecyclerView.ViewHolder(text)
-
-        override fun getItemViewType(position: Int): Int =
-            if (rows[position] is Row.Folder) TYPE_FOLDER else TYPE_VIDEO
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-            VH(
-                LayoutInflater.from(parent.context)
-                    .inflate(android.R.layout.simple_list_item_1, parent, false) as TextView
-            ).also { vh ->
-                // TV 焦点适配：列表行获得遥控器焦点时高亮
-                vh.text.setBackgroundResource(R.drawable.list_row_focus)
-            }
-
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            val text = (holder as VH).text
-            when (val row = rows[position]) {
-                is Row.Folder -> {
-                    text.text = "📁 ${row.name}"
-                    text.setPadding(32, 24, 32, 12)
-                    text.isEnabled = false
-                    text.setOnClickListener(null)
-                }
-                is Row.Video -> {
-                    val v = row.item
-                    val meta = formatMeta(v)
-                    text.text = if (meta.isEmpty()) v.name else "${v.name}（$meta）"
-                    text.setPadding(64, 16, 32, 16)
-                    text.isEnabled = true
-                    text.setOnClickListener { onClick(v) }
-                }
-            }
-        }
-
-        private fun formatMeta(v: LibraryRepository.LocalVideo): String {
-            val parts = mutableListOf<String>()
-            if (v.durationMs > 0) {
-                val totalSec = v.durationMs / 1000
-                parts.add("%02d:%02d".format(totalSec / 60, totalSec % 60))
-            }
-            if (v.sizeBytes > 0) {
-                val mb = v.sizeBytes / (1024.0 * 1024.0)
-                parts.add(if (mb >= 1024) "%.2fGB".format(mb / 1024) else "%.1fMB".format(mb))
-            }
-            return parts.joinToString(" · ")
-        }
-
-        override fun getItemCount(): Int = rows.size
-
-        private companion object {
-            const val TYPE_FOLDER = 0
-            const val TYPE_VIDEO = 1
-        }
-    }
-
     // ---------- TV 焦点适配（V0.5）：遥控器媒体键 + 确认键播放控制 ----------
 
     /**
