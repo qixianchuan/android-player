@@ -95,3 +95,4 @@
 | 2026-09-12 | v1.24 | **V1.6 工程质量冲刺（R39~R44）+ tag v1.2**：Robolectric 4.16 引入（用例 20→32）/ ijk 直播重连 ReconnectPolicy / Lint 基线门禁 / Gitee Go CI（.workflow/）/ Compose 调研决策=暂缓（r43 笔记）/ versionName 1.2.0 |
 | 2026-09-13 | v1.25 | **R45 全仓代码走查**：修 4 类"功能在、路径不通"（清晰度锁死第 0 档 / 通知权限从未申请 / MediaController 连接竞态泄漏 / 缓冲条整型溢出等边界）+ 拆解四/五（ui/PlayerDialogs、ui/LibraryAdapters，1357→932 行）；测试 37→50。沉淀 docs/notes/r45-code-review.md |
 | 2026-09-13 | v1.26 | **R46 文档轮（本轮）**：新增《09-架构总览与模块地图》（分层模块地图/内核能力边界/测试地图 8 文件 57 用例/拆解轨迹/文档地图）；新增 docs/notes/README.md 索引；补本文件索引与迭代记录、04 进度表 R31~R45、07 迭代记录；清理 ROADMAP 重复章节 |
+| 2026-09-13 | v1.27 | 本地接手线同步 R29~R46 后重启迭代：基线三连门禁（assembleDebug/test/lint）全绿；**V1.8 启动（R47~R48）**：R47 ijk 直播判定显式化（notes/v1.8-live-gate.md，遗留 §2 销项，ReconnectPolicyTest 迁移至 liveConfirmed 语义）+ R48 双流水线加 assembleRelease 门禁（遗留 §4 销项） |

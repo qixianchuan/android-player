@@ -13,7 +13,7 @@ stages:
     steps:
       - step: build@gradle
         name: build_and_test
-        displayName: assembleDebug + testDebugUnitTest + lintDebug
+        displayName: assembleDebug + testDebugUnitTest + lintDebug + assembleRelease
         jdkVersion: '17'
         gradleVersion: '8.9'
         commands:
@@ -23,6 +23,8 @@ stages:
           - ./gradlew testDebugUnitTest --no-daemon
           # 门禁三：lint（abortOnError + lint-baseline，R45 补入）
           - ./gradlew lintDebug --no-daemon
+          # 门禁四（R48）：release 构建过 R8 混淆路径（遗留 §4；CI 无签名凭据，产物为未签名 APK）
+          - ./gradlew assembleRelease --no-daemon --stacktrace
         artifacts:
           - name: DEBUG_APK
             path:

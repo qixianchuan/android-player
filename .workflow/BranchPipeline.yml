@@ -15,7 +15,7 @@ stages:
     steps:
       - step: build@gradle
         name: build_and_test
-        displayName: assembleDebug + testDebugUnitTest + lintDebug
+        displayName: assembleDebug + testDebugUnitTest + lintDebug + assembleRelease
         jdkVersion: '17'
         gradleVersion: '8.9'
         commands:
@@ -23,6 +23,8 @@ stages:
           - ./gradlew testDebugUnitTest --no-daemon
           # R45：lint 门禁（abortOnError + baseline）此前只在本地跑
           - ./gradlew lintDebug --no-daemon
+          # 门禁四（R48）：release 构建过 R8 混淆路径（遗留 §4）
+          - ./gradlew assembleRelease --no-daemon --stacktrace
         caches:
           - key: gradle-cache-{{ checksum "gradle/libs.versions.toml" }}
             paths:

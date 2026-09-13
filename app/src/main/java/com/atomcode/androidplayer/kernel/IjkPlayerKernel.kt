@@ -55,6 +55,10 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     // R40 直播重连：当前重连尝试数（prepared 成功归零；换源/释放清零）
     private var reconnectAttempt = 0
 
+    // R47 显式直播标志（源级）：prepared 后确认无时长才置 true；重连路径保留，
+    // 新源 prepare 重置——修 r45 遗留 §2"点播 prepared 前出错被误判直播静默重连"
+    private var liveConfirmed = false
+
     private var state: KernelState = KernelState.IDLE
         set(value) {
             field = value
@@ -111,10 +115,8 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         listener?.onMediaItemChanged(index)
     }
 
-    private fun doPrepare(source: KernelMediaSource) {
-        // 换源前先释放旧实例（ijk 实例不可复用，官方推荐 reset/release 换新）
-        releasePlayer()
-        currentSource = source // R40：重连快照（单项路径 playlist 为空时回退用）
+    private fun doPrepare(source: KernelMediaSource, keepLiveFlag: Boolean = false) {
+        if (!keepLiveFlag) liveConfirmed = false // R47：新源重置；重连路径保留直播确认
         state = KernelState.PREPARING
         bufferedPercent = 0
 
@@ -141,9 +143,10 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         }
         p.setOnErrorListener { _, what, extra ->
             val category = mapErrorCategory(what)
-            // R40 直播自愈：网络类错误 + 直播流 → 退避重连；其余上抛 UI 层
+            // R40 直播自愈 + R47 显式门卫：仅"确认直播"的流在网络错误时退避重连；
+            // 点播与时长未知态一律上抛 UI（修复点播起播失败被静默重试）
             val reconnectDelay = if (category == KernelError.Category.NETWORK) {
-                ReconnectPolicy.nextDelay(reconnectAttempt, currentDurationForPolicy())
+                ReconnectPolicy.nextDelay(reconnectAttempt, liveConfirmed)
             } else {
                 null
             }
@@ -175,6 +178,8 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         p.setOnPreparedListener {
             state = KernelState.READY
             reconnectAttempt = 0 // R40：起播成功，重连计数归零
+            // R47 显式直播判定：prepared 后读时长——>0 确认点播、<=0 确认直播
+            liveConfirmed = runCatching { p.duration <= 0L }.getOrDefault(false)
             val start = source.startPositionMs
             if (start > 0L) p.seekTo(start)
             if (pendingPlayWhenReady) {
@@ -210,21 +215,15 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         player = null
     }
 
-    // —— R40 直播重连 ——
-
-    /** 当前源时长（重连判定用）：取队列当前项，异常兜底 0（视为直播） */
-    private fun currentDurationForPolicy(): Long = try {
-        player?.duration ?: 0L
-    } catch (_: IllegalStateException) {
-        0L
-    }
+    // —— R40 直播重连（R47：判定改显式直播标志，见 ReconnectPolicy） ——
 
     private val reconnectRunnable = Runnable {
         // 重连 = 换新实例重 prepare 当前项（ijk 实例不可复用，同 doPrepare 惯例）
-        // 优先队列当前项（连播中），回退 currentSource（单项播放路径）
+        // 优先队列当前项（连播中），回退 currentSource（单项播放路径）；
+        // keepLiveFlag=true：R47 直播确认跨重连保留
         val src = playlist.getOrNull(playlistIndex) ?: currentSource
         if (src != null && state != KernelState.IDLE && state != KernelState.ENDED) {
-            doPrepare(src)
+            doPrepare(src, keepLiveFlag = true)
         }
     }
 

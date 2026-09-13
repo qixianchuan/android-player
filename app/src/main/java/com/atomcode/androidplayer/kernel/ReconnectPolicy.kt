@@ -6,10 +6,12 @@ package com.atomcode.androidplayer.kernel
  * 场景：ijk 内核播放直播流（duration<=0）时网络抖动会直接回调 onError，
  * 无 Media3 的 LiveConfiguration 自愈能力，需自行重连。
  *
- * 规则：
- * - 仅直播流（durationMs<=0）重连；点播失败直接上抛给 UI 层（用户可手动重试）
- * - 指数退避：1s → 2s → 4s，封顶 8s；超过最大尝试次数放弃
- * - 成功起播（prepared）后尝试数归零
+ * R47 语义升级（修 r45 遗留 §2）：判定依据从"瞬时 duration<=0"改为"显式直播标志"
+ * ——只有 prepared 后确认无时长的流才叫直播：
+ * - **未 prepared（时长未知）出错：不重连**——点播起播失败会被旧逻辑误判为直播
+ *   而静默无限重试，用户只见转圈不见错误；
+ * - 确认点播（prepared 后有时长）：不重连，失败上抛给 UI；
+ * - 确认直播：指数退避 1s→2s→4s（封顶 8s），超 MAX_ATTEMPTS 放弃。
  */
 object ReconnectPolicy {
 
@@ -17,9 +19,9 @@ object ReconnectPolicy {
     const val BASE_DELAY_MS = 1_000L
     const val MAX_DELAY_MS = 8_000L
 
-    /** 重连决策：null = 放弃（非直播 / 超次数）；否则返回延迟毫秒 */
-    fun nextDelay(attempt: Int, durationMs: Long): Long? {
-        if (durationMs > 0L) return null // 点播不重连
+    /** 重连决策：null = 放弃（非确认直播 / 超次数）；否则返回延迟毫秒 */
+    fun nextDelay(attempt: Int, liveConfirmed: Boolean): Long? {
+        if (!liveConfirmed) return null // 点播 / 时长未知：不上抛前先重连会吞错误
         if (attempt >= MAX_ATTEMPTS) return null
         val delay = BASE_DELAY_MS shl attempt.coerceAtMost(3) // 1s,2s,4s(,8s)
         return delay.coerceAtMost(MAX_DELAY_MS)
