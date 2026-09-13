@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.atomcode.androidplayer.data.LibraryRepository
@@ -23,13 +24,13 @@ import com.atomcode.androidplayer.kernel.KernelPlayer
 import com.atomcode.androidplayer.kernel.KernelState
 import com.atomcode.androidplayer.kernel.PlaylistSelectable
 import com.atomcode.androidplayer.kernel.PlayerViewAttachable
-import com.atomcode.androidplayer.kernel.SpeedSelectable
-import com.atomcode.androidplayer.kernel.TrackSelectable
 import com.atomcode.androidplayer.playback.PlaybackPositionStore
+import com.atomcode.androidplayer.render.EffectRenderView
 import com.atomcode.androidplayer.session.PlaybackSession
 import com.atomcode.androidplayer.ui.CastSessionController
 import com.atomcode.androidplayer.ui.FloatWindowController
 import com.atomcode.androidplayer.ui.PipController
+import com.atomcode.androidplayer.ui.PlayerDialogs
 
 /**
  * V0.4：播放运行在 PlaybackService（后台播放/通知栏控制），Activity 经
@@ -78,6 +79,108 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     // R38 画中画（参数计算收口 PipController）；onPictureInPictureModeChanged 留在 Activity
     private val pipController by lazy { PipController(this) }
+
+    // R45 拆解四：10 个对话框/面板收口 ui/PlayerDialogs；本类只提供 Host 回调与起播入口
+    private val dialogs by lazy {
+        PlayerDialogs(this, session, favoritesStore, object : PlayerDialogs.Host {
+            override val effectView: EffectRenderView get() = binding.effectView
+            override val playerView: PlayerView get() = binding.playerView
+            override var effectEnabled: Boolean
+                get() = this@MainActivity.effectEnabled
+                set(value) { this@MainActivity.effectEnabled = value }
+            override val castMode: Boolean get() = this@MainActivity.castMode
+            override val floatMode: Boolean get() = floatController.floatMode
+            override fun playUrl(url: String, mimeType: String?) =
+                this@MainActivity.playUrl(url, mimeType)
+            override fun enableEffect() = this@MainActivity.enableEffect()
+            override fun disableEffect() = this@MainActivity.disableEffect()
+            override fun showSubtitleStyleDialog() = this@MainActivity.showSubtitleStyleDialog()
+        })
+    }
+
+    /**
+     * 应用持久化的字幕样式（R21）：Media3 延迟无官方 API（查证见 07 专题十四），样式可调。
+     *
+     * 留在 Activity 的原因：`PlayerView.subtitleView` 与 `CaptionStyleCompat` 在 media3 1.11
+     * 仍是 @UnstableApi，搬进 `ui/PlayerDialogs` 会让 lint baseline 的存量条目失配、
+     * 产生新的 UnsafeOptInUsageError（按 R41 约定不新增 baseline 条目）。
+     */
+    private fun applySubtitleStyle() {
+        val prefs = getSharedPreferences("subtitle_style", MODE_PRIVATE)
+        val size = prefs.getFloat("size", 18f)
+        val colorIdx = prefs.getInt("color", 0)
+        val bgOn = prefs.getBoolean("bg", true)
+        val colors = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFF00.toInt(), 0xFF66FFFF.toInt())
+        val bg = if (bgOn) 0x66000000.toInt() else 0x00000000
+        binding.playerView.subtitleView?.apply {
+            setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, size)
+            setStyle(
+                androidx.media3.ui.CaptionStyleCompat(
+                    /* foregroundColor = */ colors[colorIdx.coerceIn(0, colors.lastIndex)],
+                    /* backgroundColor = */ bg,
+                    /* windowColor = */ 0,
+                    /* edgeType = */ androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE,
+                    /* edgeColor = */ 0,
+                    /* typeface = */ null,
+                )
+            )
+        }
+    }
+
+    /** 字幕样式面板（R21）：大小滑杆 + 颜色三选 + 背景开关，实时应用并持久化 */
+    internal fun showSubtitleStyleDialog() {
+        val prefs = getSharedPreferences("subtitle_style", MODE_PRIVATE)
+        val colors = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFF00.toInt(), 0xFF66FFFF.toInt())
+        val colorNames = arrayOf("白色", "黄色", "青色")
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+        val sizeLabel = android.widget.TextView(this).apply { textSize = 12f }
+        fun refreshLabel(size: Float) {
+            sizeLabel.text = getString(R.string.subtitle_size) + " ${size.toInt()}sp"
+        }
+        val sizeSeek = android.widget.SeekBar(this).apply {
+            max = 32 - 12
+            progress = prefs.getFloat("size", 18f).toInt() - 12
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val size = (progress + 12).toFloat()
+                    prefs.edit().putFloat("size", size).apply()
+                    refreshLabel(size)
+                    applySubtitleStyle()
+                }
+
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
+
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
+            })
+        }
+        container.addView(sizeLabel)
+        container.addView(sizeSeek)
+        val bgSwitch = android.widget.Switch(this).apply {
+            text = getString(R.string.subtitle_bg)
+            isChecked = prefs.getBoolean("bg", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("bg", checked).apply()
+                applySubtitleStyle()
+            }
+        }
+        container.addView(bgSwitch)
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.subtitle_style)
+            .setView(container)
+            .setSingleChoiceItems(colorNames, prefs.getInt("color", 0)) { dialog, which ->
+                prefs.edit().putInt("color", which).apply()
+                applySubtitleStyle()
+                dialog.dismiss()
+            }
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+        refreshLabel(prefs.getFloat("size", 18f))
+    }
 
     // R18 AB 循环：状态由 session 持有（R35），UI 面板读写经 session
     private var loopPointA: Long?
@@ -283,54 +386,16 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
 
     // 倍速播放（V0.5，06 草案 SpeedSelectable 可选扩展接口）
-    override fun onShowSpeedPicker() {
-        val speedKernel = session.kernel as? SpeedSelectable
-        if (speedKernel == null) {
-            android.widget.Toast.makeText(this, R.string.speed_unsupported, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        val presets = speedKernel.speedPresets
-        val labels = presets.map { "${it}x" }.toTypedArray()
-        val current = speedKernel.currentSpeed()
-        val checked = presets.indexOfFirst { it == current }.let { if (it < 0) -1 else it }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.ctrl_speed)
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                session.kernel?.setSpeed(presets[which]) // setSpeed 在 KernelPlayer 核心接口（SpeedSelectable 只补查询）
-                dialog.dismiss()
-            }
-            .show()
-    }
-
+    override fun onShowSpeedPicker() = dialogs.showSpeedPicker()
     // 清晰度/音轨/字幕轨切换（06 草案 TrackSelectable 可选扩展接口）
-    override fun onShowTracks() {
-        val selectable = session.kernel as? TrackSelectable
-        val tracks = selectable?.availableTracks()
-        if (tracks.isNullOrEmpty()) {
-            android.widget.Toast.makeText(this, R.string.track_empty, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        // 自动 + 各轨道（一组内的多档清晰度/多音轨已逐条展开，见 TrackSelectionMapper）
-        val labels = mutableListOf(getString(R.string.track_auto))
-        labels.addAll(tracks.map { it.label })
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.ctrl_tracks)
-            .setItems(labels.toTypedArray()) { _, which ->
-                // which==0 → 恢复自动；否则按 TrackInfo 的 (组下标, 组内轨下标) 精确选中
-                selectable.selectTrack(if (which == 0) null else tracks[which - 1])
-            }
-            .show()
-    }
-
+    override fun onShowTracks() = dialogs.showTracks()
     // ---------- 滤镜（V0.5：镜像 + 亮度，GL 渲染管线 render/EffectRenderView） ----------
+    // 滤镜面板 UI 收口 ui/PlayerDialogs；渲染路径切换仍属 Activity（要动 binding 与内核挂载）
 
-    override fun onShowEffectPanel() {
-        if (!effectEnabled) enableEffect()
-        showEffectDialog()
-    }
+    override fun onShowEffectPanel() = dialogs.showEffectPanel()
 
     /** 开启滤镜：画面改走 EffectRenderView（播放中实时切换渲染路径） */
-    private fun enableEffect() {
+    internal fun enableEffect() {
         effectEnabled = true
         val k = session.kernel ?: return
         binding.playerView.visibility = View.GONE
@@ -340,7 +405,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
 
     /** 关闭滤镜：回到 PlayerView 常规渲染（内核重新挂 PlayerView 的 Surface） */
-    private fun disableEffect() {
+    internal fun disableEffect() {
         effectEnabled = false
         binding.effectView.deactivate()
         binding.effectView.onPause()
@@ -348,79 +413,6 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         binding.playerView.visibility = View.VISIBLE
         val k = session.kernel ?: return
         (k as? PlayerViewAttachable)?.attachPlayerView(binding.playerView)
-    }
-
-    private fun showEffectDialog() {
-        val panel = layoutInflater.inflate(R.layout.view_effect_panel, null)
-        val seek = panel.findViewById<android.widget.SeekBar>(R.id.effectBrightnessSeek)
-        val contrastSeek = panel.findViewById<android.widget.SeekBar>(R.id.effectContrastSeek)
-        val saturationSeek = panel.findViewById<android.widget.SeekBar>(R.id.effectSaturationSeek)
-        val temperatureSeek = panel.findViewById<android.widget.SeekBar>(R.id.effectTemperatureSeek)
-        val btnMirror = panel.findViewById<android.widget.Button>(R.id.btnMirror)
-        val btnReset = panel.findViewById<android.widget.Button>(R.id.btnResetTransform)
-        val btnDisable = panel.findViewById<android.widget.Button>(R.id.btnDisableEffect)
-
-        // 初值回显（0~100/200 刻度 ↔ 各自取值域换算）
-        seek.progress = (binding.effectView.currentBrightness() * 100).toInt()
-        contrastSeek.progress = ((binding.effectView.currentContrast() - 0.5f) / 1.0f * 100).toInt()
-        saturationSeek.progress = (binding.effectView.currentSaturation() / 2f * 200).toInt()
-        temperatureSeek.progress = ((binding.effectView.currentTemperature() + 0.5f) / 1.0f * 100).toInt()
-        btnMirror.setText(
-            if (binding.effectView.isMirror()) R.string.effect_mirror_on else R.string.effect_mirror_off
-        )
-
-        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) binding.effectView.setBrightness(progress / 100f)
-            }
-
-            override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
-
-            override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
-        })
-        contrastSeek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) binding.effectView.setContrast(0.5f + progress / 100f)
-            }
-
-            override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
-
-            override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
-        })
-        saturationSeek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) binding.effectView.setSaturation(progress / 100f)
-            }
-
-            override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
-
-            override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
-        })
-        temperatureSeek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) binding.effectView.setTemperature(progress / 100f - 0.5f)
-            }
-
-            override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
-
-            override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
-        })
-        btnMirror.setOnClickListener {
-            val next = !binding.effectView.isMirror()
-            binding.effectView.setMirror(next)
-            btnMirror.setText(if (next) R.string.effect_mirror_on else R.string.effect_mirror_off)
-        }
-        btnReset.setOnClickListener { binding.effectView.resetTransform() }
-
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.ctrl_effect)
-            .setView(panel)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
-        btnDisable.setOnClickListener {
-            disableEffect()
-            dialog.dismiss()
-        }
     }
 
     // ---------- 小窗悬浮播放（V0.5，渲染转移方案） ----------
@@ -469,334 +461,20 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     // ---------- 播放工具面板（R18：AB 循环 / 逐帧 / 截图） ----------
 
-    override fun onShowToolsDialog() {
-        val fmt = { ms: Long ->
-            val s = ms / 1000
-            "%02d:%02d".format(s / 60, s % 60)
-        }
-        // 动态 actions 列表（EQ 仅 Media3 内核探测后追加）
-        data class ToolAction(val label: String, val run: () -> Unit)
-        val actions = mutableListOf(
-            ToolAction(getString(R.string.tools_set_a) + "（${fmt(kernelRef?.currentPositionMs ?: 0L)}）") { loopPointA = kernelRef?.currentPositionMs },
-            ToolAction(getString(R.string.tools_set_b) + "（${fmt(kernelRef?.currentPositionMs ?: 0L)}）") { loopPointB = kernelRef?.currentPositionMs },
-            ToolAction(if (loopEnabled) getString(R.string.tools_loop_off) else getString(R.string.tools_loop_on)) { toggleLoop() },
-            ToolAction(getString(R.string.tools_loop_clear)) {
-                loopPointA = null
-                loopPointB = null
-                loopEnabled = false
-                android.widget.Toast.makeText(this, R.string.tools_loop_off_toast, android.widget.Toast.LENGTH_SHORT).show()
-            },
-            ToolAction(getString(R.string.tools_frame_back)) { stepFrame(-1) },
-            ToolAction(getString(R.string.tools_frame_fwd)) { stepFrame(1) },
-            ToolAction(getString(R.string.tools_screenshot)) { saveScreenshot() },
-        )
-        if (kernelRef is com.atomcode.androidplayer.kernel.Media3ControllerKernel) {
-            actions.add(ToolAction(getString(R.string.tools_equalizer)) { showEqualizerDialog() })
-        }
-        // R32c：设备静音开关（MuteSelectable 能力探测；ijk 内核不展示）
-        (kernelRef as? com.atomcode.androidplayer.kernel.MuteSelectable)?.let { mute ->
-            actions.add(
-                ToolAction(if (mute.isMuted()) getString(R.string.mute_off) else getString(R.string.mute_on)) {
-                    mute.setMuted(!mute.isMuted())
-                }
-            )
-        }
-        // R20/R21：收藏与字幕样式并入工具面板
-        session.currentMediaId?.let { id ->
-            val title = id.substringAfterLast('/').ifBlank { id }
-            val favLabel = if (favoritesStore.contains(id)) {
-                getString(R.string.favorites_remove)
-            } else {
-                getString(R.string.favorites_add)
-            }
-            actions.add(
-                ToolAction(favLabel) {
-                    if (favoritesStore.contains(id)) {
-                        favoritesStore.remove(id)
-                        android.widget.Toast.makeText(this, R.string.favorites_removed, android.widget.Toast.LENGTH_SHORT).show()
-                    } else {
-                        favoritesStore.add(id, title)
-                        android.widget.Toast.makeText(this, R.string.favorites_add, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }
-            )
-        }
-        actions.add(ToolAction(getString(R.string.subtitle_style)) { showSubtitleStyleDialog() })
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.ctrl_tools)
-            .setItems(actions.map { it.label }.toTypedArray()) { dialog, which ->
-                actions[which].run()
-                dialog.dismiss()
-            }
-            .show()
-    }
-
-    private fun toggleLoop() {
-        val a = loopPointA
-        val b = loopPointB
-        if (loopEnabled) {
-            loopEnabled = false
-            android.widget.Toast.makeText(this, R.string.tools_loop_off_toast, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (a == null || b == null || a >= b) {
-            android.widget.Toast.makeText(this, R.string.tools_loop_need_ab, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        loopEnabled = true
-        android.widget.Toast.makeText(this, R.string.tools_loop_on_toast, android.widget.Toast.LENGTH_SHORT).show()
-    }
-
+    override fun onShowToolsDialog() = dialogs.showToolsDialog()
     /** 逐帧步进：按 25fps 近似（40ms），步进前自动暂停 */
-    private fun stepFrame(direction: Int) {
-        val k = session.kernel ?: return
-        k.pause()
-        val step = 40L * direction
-        val target = (k.currentPositionMs + step).coerceIn(0L, (k.durationMs - 1).coerceAtLeast(0L))
-        k.seekTo(target)
-        if (direction > 0) {
-            android.widget.Toast.makeText(this, R.string.tools_frame_hint, android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-
     /**
      * 截图：PixelCopy（API 26+）从窗口复制播放区域——SurfaceView/GLSurfaceView
      * （滤镜模式）通吃，字幕 overlay 一并截到；保存走 MediaStore（Android 10+ 免权限）。
      */
-    private fun saveScreenshot() {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q || castMode || floatController.floatMode) {
-            android.widget.Toast.makeText(this, R.string.tools_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        val targetView = if (effectEnabled) binding.effectView else binding.playerView
-        if (targetView.width <= 0 || targetView.height <= 0) {
-            android.widget.Toast.makeText(this, R.string.tools_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        val loc = IntArray(2)
-        targetView.getLocationOnScreen(loc)
-        val bounds = android.graphics.Rect(loc[0], loc[1], loc[0] + targetView.width, loc[1] + targetView.height)
-        val dest = android.graphics.Bitmap.createBitmap(targetView.width, targetView.height, android.graphics.Bitmap.Config.ARGB_8888)
-        val listener = object : PixelCopy.OnPixelCopyFinishedListener {
-            override fun onPixelCopyFinished(copyResult: Int) {
-                if (copyResult == PixelCopy.SUCCESS) {
-                    saveBitmapToGallery(dest)
-                } else {
-                    android.widget.Toast.makeText(this@MainActivity, R.string.tools_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-        PixelCopy.request(window, bounds, dest, listener, mainHandler)
-    }
-
-    private fun saveBitmapToGallery(bitmap: android.graphics.Bitmap) {
-        val name = "androidplayer_${System.currentTimeMillis()}.jpg"
-        val values = android.content.ContentValues().apply {
-            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AndroidPlayer")
-            }
-        }
-        try {
-            val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            if (uri == null) throw IllegalStateException("insert failed")
-            contentResolver.openOutputStream(uri)?.use { out ->
-                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
-            }
-            android.widget.Toast.makeText(this, R.string.tools_screenshot_saved, android.widget.Toast.LENGTH_SHORT).show()
-        } catch (_: Exception) {
-            android.widget.Toast.makeText(this, R.string.tools_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-
     // ---------- 内容生态（V0.8：R20 收藏 / R21 字幕样式 / R22 搜索） ----------
 
     /** 收藏管理：收藏/取消当前 + 已收藏列表点选二级操作 */
-    private fun showFavoritesDialog() {
-        val favs = favoritesStore.all()
-        data class Act(val label: String, val run: () -> Unit)
-        val acts = mutableListOf<Act>()
-        session.currentMediaId?.let { id ->
-            val title = id.substringAfterLast('/').ifBlank { id }
-            if (favoritesStore.contains(id)) {
-                acts.add(Act(getString(R.string.favorites_remove)) {
-                    favoritesStore.remove(id)
-                    android.widget.Toast.makeText(this, R.string.favorites_removed, android.widget.Toast.LENGTH_SHORT).show()
-                })
-            } else {
-                acts.add(Act(getString(R.string.favorites_add)) { favoritesStore.add(id, title) })
-            }
-        }
-        favs.forEach { f ->
-            acts.add(Act("▶ ${f.title}") {
-                androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle(f.title)
-                    .setItems(
-                        arrayOf(
-                            getString(R.string.favorites_play),
-                            getString(R.string.favorites_remove),
-                        )
-                    ) { d, which ->
-                        when (which) {
-                            0 -> playUrl(f.mediaId)
-                            1 -> {
-                                favoritesStore.remove(f.mediaId)
-                                android.widget.Toast.makeText(this, R.string.favorites_removed, android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        d.dismiss()
-                    }
-                    .show()
-            })
-        }
-        if (acts.isEmpty()) {
-            android.widget.Toast.makeText(this, R.string.favorites_none, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.ctrl_favorites)
-            .setItems(acts.map { it.label }.toTypedArray()) { dialog, which ->
-                acts[which].run()
-                dialog.dismiss()
-            }
-            .show()
-    }
-
     /** 应用持久化的字幕样式（R21）：Media3 延迟无官方 API（查证见 07 专题十四），样式可调 */
-    private fun applySubtitleStyle() {
-        val prefs = getSharedPreferences("subtitle_style", MODE_PRIVATE)
-        val size = prefs.getFloat("size", 18f)
-        val colorIdx = prefs.getInt("color", 0)
-        val bgOn = prefs.getBoolean("bg", true)
-        val colors = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFF00.toInt(), 0xFF66FFFF.toInt())
-        val bg = if (bgOn) 0x66000000.toInt() else 0x00000000
-        binding.playerView.subtitleView?.apply {
-            setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, size)
-            setStyle(
-                androidx.media3.ui.CaptionStyleCompat(
-                    /* foregroundColor = */ colors[colorIdx.coerceIn(0, colors.lastIndex)],
-                    /* backgroundColor = */ bg,
-                    /* windowColor = */ 0,
-                    /* edgeType = */ androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE,
-                    /* edgeColor = */ 0,
-                    /* typeface = */ null,
-                )
-            )
-        }
-    }
-
     /** 字幕样式面板（R21）：大小滑杆 + 颜色三选 + 背景开关，实时应用并持久化 */
-    private fun showSubtitleStyleDialog() {
-        val prefs = getSharedPreferences("subtitle_style", MODE_PRIVATE)
-        val colors = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFF00.toInt(), 0xFF66FFFF.toInt())
-        val colorNames = arrayOf("白色", "黄色", "青色")
-        val container = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 8)
-        }
-        val sizeLabel = android.widget.TextView(this).apply { textSize = 12f }
-        fun refreshLabel(size: Float) { sizeLabel.text = getString(R.string.subtitle_size) + " ${size.toInt()}sp" }
-        val sizeSeek = android.widget.SeekBar(this).apply {
-            max = 32 - 12
-            progress = prefs.getFloat("size", 18f).toInt() - 12
-            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
-                    if (!fromUser) return
-                    val size = (progress + 12).toFloat()
-                    prefs.edit().putFloat("size", size).apply()
-                    refreshLabel(size)
-                    applySubtitleStyle()
-                }
-
-                override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
-
-                override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
-            })
-        }
-        container.addView(sizeLabel)
-        container.addView(sizeSeek)
-        val bgSwitch = android.widget.Switch(this).apply {
-            text = getString(R.string.subtitle_bg)
-            isChecked = prefs.getBoolean("bg", true)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean("bg", checked).apply()
-                applySubtitleStyle()
-            }
-        }
-        container.addView(bgSwitch)
-
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.subtitle_style)
-            .setView(container)
-            .setSingleChoiceItems(colorNames, prefs.getInt("color", 0)) { dialog, which ->
-                prefs.edit().putInt("color", which).apply()
-                applySubtitleStyle()
-                dialog.dismiss()
-            }
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
-        refreshLabel(prefs.getFloat("size", 18f))
-    }
-
     /** 收藏/字幕样式入口并入工具面板（R20/R21） */
 
     /** 均衡器（R19）：Equalizer 挂应用级 audioSessionId，逐频段 SeekBar */
-    private fun showEqualizerDialog() {
-        val eq = com.atomcode.androidplayer.audio.AudioFx.engine(this)
-        if (eq == null) {
-            android.widget.Toast.makeText(this, R.string.eq_unsupported, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        val range = eq.bandLevelRange // [min, max] milliBel，通常 -1500~1500
-        val numBands = eq.numberOfBands.toInt()
-
-        val container = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 8)
-        }
-
-        val enableSwitch = android.widget.Switch(this).apply {
-            text = getString(R.string.eq_enable)
-            isChecked = eq.enabled
-            setOnCheckedChangeListener { _, checked -> eq.enabled = checked }
-        }
-        container.addView(enableSwitch)
-
-        for (band in 0 until numBands) {
-            val freqMilliHz = eq.getCenterFreq(band.toShort())
-            val freqLabel = if (freqMilliHz >= 1_000_000) "${freqMilliHz / 1_000_000}kHz" else "${freqMilliHz / 1000}Hz"
-            val levelLabel = android.widget.TextView(this).apply {
-                textSize = 12f
-                text = "$freqLabel  ${eq.getBandLevel(band.toShort()).toInt() / 100}dB"
-            }
-            val seek = android.widget.SeekBar(this).apply {
-                max = range[1].toInt() - range[0].toInt()
-                progress = eq.getBandLevel(band.toShort()).toInt() - range[0].toInt()
-                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(sb: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
-                        if (!fromUser) return
-                        val level = (progress + range[0]).toShort()
-                        eq.setBandLevel(band.toShort(), level)
-                        levelLabel.text = "$freqLabel  ${level.toInt() / 100}dB"
-                    }
-
-                    override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
-
-                    override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
-                })
-            }
-            container.addView(levelLabel)
-            container.addView(seek)
-        }
-
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.tools_equalizer)
-            .setView(container)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
-    }
-
     // ---------- 画中画 PiP（V0.4，R38：参数计算收口 PipController；回调 onPictureInPictureModeChanged 是本方法，留在 Activity） ----------
 
     override fun onPictureInPictureModeChanged(
@@ -831,26 +509,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     // ---------- 播放队列（R11，服务 V0.6 连播） ----------
 
-    override fun onShowPlaylist() {
-        val ps = session.kernel as? PlaylistSelectable
-        if (ps == null || ps.itemCount <= 1) {
-            android.widget.Toast.makeText(this, R.string.playlist_empty, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        val cur = ps.currentIndex
-        val labels = session.currentPlaylist.mapIndexed { i, s ->
-            val title = s.uri.substringAfterLast('/').ifBlank { s.uri }
-            if (i == cur) "▶ $title" else "   $title"
-        }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.ctrl_playlist)
-            .setItems(labels.toTypedArray()) { dialog, which ->
-                if (which != cur) ps.selectIndex(which) // SEEK 语义，onMediaItemChanged 统一落盘旧项
-                dialog.dismiss()
-            }
-            .show()
-    }
-
+    override fun onShowPlaylist() = dialogs.showPlaylist()
     override fun onPreviousMediaItem() {
         (session.kernel as? PlaylistSelectable)?.previous()
     }
@@ -1085,7 +744,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // 下载管理（R13）：全量任务列表 + 状态相关操作
         binding.btnDownloads.setOnClickListener { showDownloadsDialog() }
         // R20 收藏管理
-        binding.btnFavorites.setOnClickListener { showFavoritesDialog() }
+        binding.btnFavorites.setOnClickListener { dialogs.showFavoritesDialog() }
         // R21：应用持久化的字幕样式
         applySubtitleStyle()
         // R22 本地库搜索

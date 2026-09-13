@@ -31,7 +31,13 @@
 - **控制栏单行挤 16 个控件**（`view_player_controller.xml`）：15 个 `wrap_content` 按钮 + 一个
   `layout_weight=1` 的 SeekBar 同处一行，360dp 竖屏必然溢出 → 进度条被压成 0 宽、行尾按钮被裁到屏外。
   改为两行：播控/进度一行，次要功能一行且可横向滚动（id 不变，Kotlin 零改动）
-- **ijk 空队列崩溃**（`IjkPlayerKernel`）：`setPlaylist(emptyList())` 时 `coerceIn(0, -1)` 抛
+- **MainActivity 拆解四**（`ui/PlayerDialogs`）：10 个对话框/面板（工具面板、滤镜面板、
+  均衡器、收藏、队列、轨道、倍速等）自 Activity 抽出，沿用 FloatWindow/Cast/Pip 控制器的
+  Host 回调套路，Activity **1357 → 1053 行**（纯搬移、行为不变）。离线下载与字幕样式
+  两处**故意留在 Activity**——它们依赖 media3 1.11 的 @UnstableApi 入口
+  （`OfflineStore`/`DownloadService`、`PlayerView.subtitleView`），搬进新文件会让 lint
+  baseline 存量条目失配并产生新增 Error；已在代码注释与走查报告记录
+- - **ijk 空队列崩溃**（`IjkPlayerKernel`）：`setPlaylist(emptyList())` 时 `coerceIn(0, -1)` 抛
   IllegalArgumentException，加空队列短路
 
 ### 工程

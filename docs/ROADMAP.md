@@ -157,6 +157,9 @@
   改两行（播控/进度一行 + 次要功能横向滚动）
 - [x] 边界修复（R45e）：`PlayerControllerView` 缓冲条 `bufferedPercentage * max` 整型溢出
   （> 约 5.96 小时媒体）；`IjkPlayerKernel.setPlaylist(emptyList())` 抛 IllegalArgumentException
+- [x] MainActivity 拆解（四）（R45g）：13 个对话框/面板中 10 个收口 `ui/PlayerDialogs`
+  （Host 回调套路，1357 → 1053 行）；离线下载与字幕样式因踩 @UnstableApi 边界留在 Activity
+  （已记录原因）；搬移后重落 lint baseline（MainActivity 83 → 75 条）
 - [x] 工程收口（R45f）：`.devcontainer` 平台包 34 → 36（compileSdk 36 后容器内构建必失败）；
   CI 门禁补 `lintDebug`（`abortOnError` 此前只在本地生效）；README/设计草案文档同步
 
