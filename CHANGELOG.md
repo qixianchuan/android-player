@@ -2,6 +2,25 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 文档轮（R46，2026-09-13）
+
+> 补齐 R31~R45 大改造后的结构文档（无代码变更）。
+
+### 新增
+- **[docs/learning/09-架构总览与模块地图.md](docs/learning/09-架构总览与模块地图.md)**：分层模块地图、
+  内核抽象现状与三内核能力矩阵、构建/依赖基线、测试地图（8 文件 57 用例）、MainActivity 拆解轨迹
+  （1413 → 934 行）、文档地图、已知遗留与候选池
+- **[docs/notes/README.md](docs/notes/README.md)**：notes 索引（"你要做什么 → 先看这篇"）
+
+### 同步
+- `docs/learning/README.md`：索引挂 09；迭代记录补 v1.18~v1.26（V1.0 收尾 → R45）；修编号重复
+- `docs/learning/04`：进度追踪表补 R31~R46（含 R36 真机冒烟推迟状态）；R31 起轮次详情改为指针（避免双份维护）
+- `docs/learning/07`：迭代记录补 R26~R45 沉淀去向（功能类进 notes）
+- `docs/learning/99`：已解决的"字幕文档 404"移入已解决区；补记 R45 走查闭环
+- `docs/ROADMAP.md`：删除与 V1.1~V1.7 详细章节重复的旧清单（改为导航段）；头部补当前状态；
+  工程约定补构建基线与质量门禁
+- `README.md`：工程结构按分层重写；测试数统一为实测 **57 用例**（原写 50）；目录结构补 09 与 notes 索引
+
 ## v1.2.1（R45 全量代码走查，2026-09-13）
 
 > 背景：v1.2 打 tag 后对全仓做了一轮 code review（重点：宣称的功能是否真的可达），

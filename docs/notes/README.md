@@ -1,0 +1,28 @@
+# docs/notes 索引（工程决策与坑）
+
+> learning/ 是"学什么、怎么规划"，本目录是"**做过什么决定、踩过什么坑**"——按主题查阅，一篇一个主题。
+> 每篇文末/开头标注轮次与日期，可回溯到 ROADMAP 对应轮次与 git commit。
+
+## 按用途选篇
+
+| 你要做什么 | 先看这篇 | 内容 |
+|---|---|---|
+| 升级 Media3 / 排查 "incompatible version of Kotlin" | [media3-1.11-upgrade.md](media3-1.11-upgrade.md) | R31/R32：跨 7 minor 升级（零代码适配）+ 三项官方红利变现（官方抽帧/DefaultPreloadManager/mute）+ **javap 离线查证路径** |
+| 改架构 / 拆 MainActivity / 纠结要不要引 DI | [v1.3-architecture-notes.md](v1.3-architecture-notes.md) | R33~R35：可测性重构（抽纯函数）→ 拆媒体库层/会话层；DI 决策=手动注入 |
+| 理解 ui/ 控制器为何这样切分 | [r38-activity-split-3.md](r38-activity-split-3.md) | R38：小窗/Cast/PiP 三控制器 + `PlayerViewAttachable` 统一双内核签名（含"Host 接口只给谁用"的取舍） |
+| 考虑 Compose 迁移 | [r43-compose-decision.md](r43-compose-decision.md) | R43：决策=暂缓 + 官方对等性现状 + **三条复评触发条件** |
+| 发版前 / 想知道有哪些"藏着的问题" | [r45-code-review.md](r45-code-review.md) | R45：全仓走查 4 类"功能在、路径不通"（轨道/通知权限/连接竞态/边界）+ 确认非问题清单 + 未修复项 |
+| 构建/编译报奇怪错误 | [v0.5-pitfalls.md](v0.5-pitfalls.md) | 版本目录 alias 规则、jcenter 已死、Tracks.Group 是包装类、Media3 API 迁移、GL 管线与小窗坑 |
+| 本地库数据量涨了 / 想引 Paging3 | [v0.8-search-notes.md](v0.8-search-notes.md) | R22：MediaStore LIKE + 内存过滤的取舍与**推翻条件** |
+| 打包发布 / 签名 / 混淆 | [release.md](release.md) | keystore 与凭据管理（不入库）、release 构建、发布检查清单 |
+| 本机构建跑不动 / 命令模板 | [media3-1.11-upgrade.md §二](media3-1.11-upgrade.md) + ROADMAP V1.1 | R29/R30 的环境事实：wrapper 缺失修复、Gradle 命令模板（隔离缓存 + 重试参数）、safe-delete 钩子绕法 |
+
+## 当前架构长什么样
+
+→ [docs/learning/09-架构总览与模块地图.md](../learning/09-架构总览与模块地图.md)（分层模块地图 / 内核能力边界 / 测试地图 / 拆解轨迹）
+
+## 维护约定
+
+- 新笔记命名：`r<轮次>-<主题>.md`（工程决策）/ `v<版本>-<主题>.md`（版本阶段收尾）/ `<主题>-notes.md`（主题性取舍）。
+- 每篇必须有：轮次与日期、结论先行、证据等级（A 实测 / B 推导 / C 待验证）。
+- 新增笔记后在本索引加一行（"你要做什么 → 先看这篇"）。

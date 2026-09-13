@@ -23,6 +23,7 @@
 | 06 | [内核抽象层设计草案](06-内核抽象层设计草案.md) | R8 核心产出：KernelPlayer 接口、状态机、可选扩展接口、双内核能力对照（服务 V0.3） | ✅ 初稿 |
 | 07 | [功能专题笔记](07-功能专题笔记.md) | R9 产出：后台播放/断点续播/PiP 原理与坑（服务 V0.4），字幕待补 | ✅ 初稿 |
 | 08 | [接手盘点与多轮迭代规划](08-接手盘点与多轮迭代规划.md) | V1.0 后接手：资产盘点/代码评估/生态查证（Media3 1.11、targetSdk 36）+ V1.1~V2.0 八轮规划（2026-09-12） | ✅ 初稿 |
+| 09 | [架构总览与模块地图](09-架构总览与模块地图.md) | **当前代码长什么样**：分层模块地图、内核抽象与能力边界、构建基线、测试地图（8 文件/57 用例）、MainActivity 拆解轨迹（1413→934）、文档地图、遗留清单（2026-09-13） | ✅ 初稿 |
 | 99 | [问题清单](99-问题清单.md) | 学习中产生的疑问，待集中解决 | ✅ 初稿 |
 
 ## 三、工作模式：边学习 · 边规划 · 边迭代（循环）
@@ -54,7 +55,7 @@
 - **第 3 周**：03 指南，精读 dkplayer 源码（结构最清晰）。目标：能画出它的三层架构图并讲清 Controller 抽象。
 - **第 4 周**：精读 GSYVideoPlayer 的《项目解析说明》，对照 iPlayer 看多内核切换。目标：能回答"如果我要支持两个内核，接口该怎么抽象"——这正好是 V0.3 的设计题。
 
-## 四、迭代记录
+## 五、迭代记录
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
@@ -85,3 +86,12 @@
 | 2026-09-12 | v1.15 | R19 验收 + **V0.7 三轮完结**：07 专题十二（audioSessionId 桥梁/EQ 边界/音画偏移查证）；实现 AudioFx 单例 + EQ 面板（Media3 内核探测） |
 | 2026-09-12 | v1.16 | **V0.8 三轮完结**：R20 收藏（07 专题十三，JSON 选型）/ R21 字幕样式（07 专题十四，CaptionStyleCompat 顺序坑 + 延迟负向查证）/ R22 搜索（notes 分页取舍）；攒批提交 |
 | 2026-09-12 | v1.17 | **V0.9 三轮完结**：R23 预加载（07 专题十五，官方 API 查证落地）/ R24 崩溃落盘+日志链 / R25 单测 4 用例全绿（07 专题十六）——**单测首杀 V0.3 起自愈分支永不可达真 bug**；CI 加 test 任务 |
+| 2026-09-12 | v1.18 | **V1.0 发布就绪**：R26 深色主题（DayNight）+ 无障碍走查 / R27 sw600dp 两栏布局 / R28 签名发布工程（keystore 不入库，docs/notes/release.md）；打 **tag v1.0**，R1~R28 全部验收 |
+| 2026-09-12 | v1.19 | **接手轮 + R29**：新增《08-接手盘点与多轮迭代规划》（资产盘点/代码评估/Media3 1.11 与 targetSdk 36 生态查证/V1.1~V2.0 八轮规划）；构建链修复（wrapper 三件套入库 + 腾讯镜像 + 基线构建绿，此前仓库无 gradlew）|
+| 2026-09-12 | v1.20 | **R30 平台合规**：compileSdk/targetSdk 34→36 + AGP 8.5.2→8.9.1 + Gradle 8.7→8.11.1；edge-to-edge insets 避让（API 36 禁用 opt-out）；DownloadService.onTimeout（Android 15 dataSync 6h 上限） |
+| 2026-09-12 | v1.21 | **V1.2 依赖现代化（R31+R32）**：Media3 1.4.1→1.11.0（跨 7 minor，零代码适配；连带坑=Kotlin 插件须对齐 2.2.10）；三项官方红利变现——官方抽帧闭环网络流缩略图 / DefaultPreloadManager 替换 PreloadConfiguration / Player.mute() 静音。沉淀 docs/notes/media3-1.11-upgrade.md（含 javap 离线查证路径） |
+| 2026-09-12 | v1.22 | **V1.3 架构健康（R33~R35）**：测试网 4→20（可测性重构：抽出 StreamTypes/HistoryMetaCodec/PreloadPolicy，抓 guessMime 不剥 fragment 真 bug）；MainActivity 拆解一/二（data/LibraryRepository + session/PlaybackSession）；**DI 决策=继续手动注入，不引 Hilt**。沉淀 docs/notes/v1.3-architecture-notes.md |
+| 2026-09-12 | v1.23 | R37 R8 混淆开启（ijk JNI keep 规则 + mapping 归档）+ **R38 拆解三**：ui/ 三控制器（FloatWindow/CastSession/Pip）+ `PlayerViewAttachable` 统一双内核渲染签名（1513→1345 行）。沉淀 docs/notes/r38-activity-split-3.md |
+| 2026-09-12 | v1.24 | **V1.6 工程质量冲刺（R39~R44）+ tag v1.2**：Robolectric 4.16 引入（用例 20→32）/ ijk 直播重连 ReconnectPolicy / Lint 基线门禁 / Gitee Go CI（.workflow/）/ Compose 调研决策=暂缓（r43 笔记）/ versionName 1.2.0 |
+| 2026-09-13 | v1.25 | **R45 全仓代码走查**：修 4 类"功能在、路径不通"（清晰度锁死第 0 档 / 通知权限从未申请 / MediaController 连接竞态泄漏 / 缓冲条整型溢出等边界）+ 拆解四/五（ui/PlayerDialogs、ui/LibraryAdapters，1357→932 行）；测试 37→50。沉淀 docs/notes/r45-code-review.md |
+| 2026-09-13 | v1.26 | **R46 文档轮（本轮）**：新增《09-架构总览与模块地图》（分层模块地图/内核能力边界/测试地图 8 文件 57 用例/拆解轨迹/文档地图）；新增 docs/notes/README.md 索引；补本文件索引与迭代记录、04 进度表 R31~R45、07 迭代记录；清理 ROADMAP 重复章节 |

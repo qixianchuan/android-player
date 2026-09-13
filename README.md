@@ -5,7 +5,8 @@
 - **技术栈**：Kotlin + Android View 体系
 - **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，编译期开关）+ Cast（投屏第三内核）
 - **当前阶段**：**v1.2（R1~R45 迭代全部完成）**——V1.6 工程质量冲刺收尾后经一轮代码走查（R45）修掉
-  清晰度切换/通知权限等 4 类真问题，测试 37 → 50 用例、lint 基线门禁全绿
+  清晰度切换/通知权限等 4 类真问题，测试 37 → 50 用例、lint 基线门禁全绿；随后拆解四/五收口
+  （对话框与列表 Adapter 出 Activity），当前测试 **8 文件 57 用例**
 ## 功能现状
 
 - **播放**：本地视频 + 网络 URL（MP4/HLS/DASH，自定义地址输入 + MIME 自动识别）
@@ -23,27 +24,37 @@
 
 ## 工程结构
 
-- `app/`：Kotlin + Media3 1.11.0 + ijkplayer 0.8.8，内核抽象层（`kernel/`）三内核可切换，滤镜渲染（`render/`）
-- `gradle/libs.versions.toml`：依赖版本目录
+- `app/`：Kotlin + Media3 1.11.0 + ijkplayer 0.8.8；分层——内核抽象层（`kernel/`，三内核可切换 + 5 个可选扩展接口）、
+  会话层（`session/`）、数据层（`data/`、`playback/`、`offline/`）、UI 层（`MainActivity` + `ui/` + `PlayerControllerView`）、
+  渲染与工具（`render/`、`preview/`、`audio/`、`util/`）——包职责与能力边界详见 [docs/learning/09](docs/learning/09-架构总览与模块地图.md)
+- `gradle/libs.versions.toml`：依赖版本目录（Gradle 8.11.1 / AGP 8.9.1 / Kotlin 2.2.10 / SDK 36）
 - `.devcontainer/` 与 `.github/workflows/build.yml`、`.workflow/`（Gitee Go）：云端开发与 CI 配置
-- 详见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)
+- 详见 [docs/ROADMAP.md](docs/ROADMAP.md)、[docs/learning/09](docs/learning/09-架构总览与模块地图.md) 与 [CHANGELOG.md](CHANGELOG.md)
 
 ## 目录结构
 
 ```
 docs/
-├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.6 / R1~R45 迭代记录与规划）
-├── notes/              # 每期收尾的踩坑笔记（滤镜/小窗/Media3 升级/发布/架构拆解…）
-└── learning/           # 学习文档体系（学习阶段主线，已完结）
+├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.7 / R1~R45 迭代记录与规划）
+├── notes/              # 工程决策与坑（附索引 README.md：按用途查篇）
+│   ├── README.md                 # notes 索引（你要做什么 → 先看这篇）
+│   ├── media3-1.11-upgrade.md    # R31/R32 Media3 升级与三项官方红利变现
+│   ├── v1.3-architecture-notes.md # R33~R35 测试网扩建 + 拆解一二 + DI 决策
+│   ├── r38-activity-split-3.md   # R38 ui/ 三控制器 + PlayerViewAttachable
+│   ├── r43-compose-decision.md   # Compose 迁移决策=暂缓 + 复评条件
+│   ├── r45-code-review.md        # R45 全仓走查（4 类修复 + 未修复项）
+│   ├── v0.5-pitfalls.md / v0.8-search-notes.md / release.md
+└── learning/           # 学习与规划主线
     ├── README.md               # 学习总览：方法论 + 循环工作模式 + 索引
     ├── 01-音视频基础概念.md      # 流水线/封装编码/硬软解/流媒体协议/渲染/缓存
     ├── 02-Media3核心API精讲.md   # Player/MediaItem/PlayerView、状态机、生命周期
     ├── 03-开源播放器源码阅读指南.md # 三层架构 + dkplayer/GSY/iPlayer/ijkplayer 读法
-    ├── 04-10轮学习迭代计划.md    # R1~R10 目标/产出/验收 + 进度追踪
+    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R46）目标/产出/验收 + 进度追踪表
     ├── 05-在线测试与实验方案.md   # 免本地环境的实验：测试流/Appetize/云编译
     ├── 06-内核抽象层设计草案.md   # KernelPlayer 核心接口 + 可选扩展接口设计
-    ├── 07-功能专题笔记.md        # 后台播放/断点续播/PiP/字幕原理与坑清单
+    ├── 07-功能专题笔记.md        # 专题一~十六：各功能原理 + API + 坑清单
     ├── 08-接手盘点与多轮迭代规划.md # V1.1~V2.0 逐轮目标与验收
+    ├── 09-架构总览与模块地图.md   # 当前分层/模块职责/内核能力矩阵/测试地图
     └── 99-问题清单.md           # 疑问闭环记录
 ```
 

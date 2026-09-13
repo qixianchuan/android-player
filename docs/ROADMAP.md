@@ -3,8 +3,10 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
+> 当前状态：**v1.2**（R1~R45 全部验收，tag v1.2；R36 真机冒烟推迟中）
 >
-> 📚 配套学习文档：[docs/learning/](learning/README.md)（学习总览、10 轮学习迭代计划、基础概念与 API 精讲）
+> 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
+> [docs/notes/](notes/README.md)（工程决策与坑索引）
 
 ## 一、学习资料清单（先学后写）
 
@@ -165,20 +167,20 @@
 - [x] 工程收口（R45f）：`.devcontainer` 平台包 34 → 36（compileSdk 36 后容器内构建必失败）；
   CI 门禁补 `lintDebug`（`abortOnError` 此前只在本地生效）；README/设计草案文档同步
 
-### V1.1~V2.0 · 接手后续航（R29 起，规划 2026-09-12）
-> 依据与逐轮目标/产出/验收详见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md)。
-> 排序逻辑：先修地基（构建链/平台合规）→ 再升级依赖（Media3 1.11 官方解）→ 再拆架构（先织测试网）→ 最后真机与发布质量。
-
-- [ ] V1.1 工程地基：R29 构建链修复（gradlew 三件套 + CI） / R30 targetSdk 36 + AGP 升级 + 行为变更走查
-- [ ] V1.2 依赖现代化：R31 Media3 1.4.1→1.11.0 / R32 红利变现（官方抽帧→网络流缩略图、DefaultPreloadManager、PlayerTransferState）
-- [x] V1.3 架构健康：R33 测试网扩容 / R34 MainActivity 拆解一（媒体库层）/ R35 拆解二（播放会话层 + DI 决策）
-- [ ] V1.4 体验与发布：R36 真机全功能冒烟（推迟，排在 R38~R39 后）/ R37 混淆开启回归
-- [ ] V1.5 架构健康续：R38 拆解三（小窗/Cast/PiP 控制器）/ R39 Robolectric 查证 + PositionStore 清除规则用例
-- [ ] V1.6 工程质量冲刺：R39 测试网补强 / R40 ijk 直播重连 / R41 Lint 基线 / R42 Gitee Go CI / R43 Compose 查证 / R44 版本收尾+tag
-- [x] V1.7 代码走查修复：R45 全仓 review（轨道切换/通知权限/连接竞态/边界 + CI 补 lint）
-- [ ] V2.0 候选池（规划反哺）：Room 数据层 / 弹幕 / DRM（ijk 直播重连 R40 销账、Compose 调研 R43 销账=暂缓，复评条件见 r43 笔记）
+### 接手后续航 · 规划依据（R29 起）
+> 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
+> **当前状态与模块地图**见 [docs/learning/09-架构总览与模块地图.md](learning/09-架构总览与模块地图.md)。
+> 各版本段的勾选状态以本章节上方条目为准（本段只作导航，不再重复维护清单），
+> 逐轮账本见 [docs/learning/04](learning/04-10轮学习迭代计划.md) 进度追踪表，工程决策与坑见 [docs/notes/](notes/README.md)。
 
 ## 三、工程约定
 - 语言：Kotlin；minSdk 24 / targetSdk 最新稳定；单 module 起步，V0.3 后按需拆分
 - 内核依赖统一在版本目录（libs.versions.toml）管理
 - 所有网络测试源可用公开测试流（如 Google 的测试 HLS 地址）+ 本地文件双覆盖
+- **构建基线**：Gradle 8.11.1 / AGP 8.9.1 / Kotlin 2.2.10 / SDK 36（版本矩阵升级前先查证官方要求）；
+  wrapper 三件套已入库，勿依赖全局 gradle
+- **质量门禁**：`assembleDebug` + `testDebugUnitTest` + `lintDebug` 三绿方可提交；
+  release 路径（R8 + ijk keep）需另跑 `assembleRelease`
+- **本机构建**（safe-delete 钩子环境）命令模板与坑：见 [docs/learning/09](learning/09-架构总览与模块地图.md) §四
+- **文档维护**：轮次记录进 04 进度表；工程决策与坑进 docs/notes/（同步其索引 README）；
+  架构与模块变化进 09；README/CHANGELOG 随版本节点同步
