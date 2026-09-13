@@ -18,6 +18,7 @@
 | P1 | 同类型多组时 `setDisabledTrackTypes` 会禁掉整个类型（选完可能没轨道） | 已修（随轨道切换一并去掉） |
 | P1 | MediaController 异步连接竞态：release 后仍赋值 controller，快速切源每次泄漏一个活控制器 | 已修 |
 | P1 | `.devcontainer` 装 `platforms;android-34`，而 `compileSdk=36` → 云端环境必定构建失败 | 已修 |
+| P1 | CI 从未安装 Android platform：`setup-android` 默认 packages 只有 `tools platform-tools`，不装 `platforms/build-tools` | 已修 |
 | P2 | 进度条缓冲条 `bufferedPercentage * max` 整型溢出（> 约 5.96 小时的媒体） | 已修 |
 | P2 | 控制栏 15 个按钮 + 带权重进度条挤在一行：竖屏溢出后进度条被压到 0 宽、行尾按钮被裁掉 | 已修（两行 + 横向滚动） |
 | P2 | `IjkPlayerKernel.setPlaylist(emptyList())` → `coerceIn(0, -1)` 抛异常 | 已修 |
@@ -110,7 +111,12 @@ Android 13（API 33）起通知是运行时权限，结果：**后台播放的�
 - `.devcontainer/setup-android-sdk.sh` 安装 `platforms;android-34`，而 R30 后 `compileSdk = 36`，
   容器内 `assembleDebug` 必然失败 → 改为 36 / build-tools 36.0.0。
 - `.github/workflows/build.yml` 与 `.workflow/*.yml` 只跑 build + test，`abortOnError` 的 lint 门禁
-  在 CI 完全缺失 → 三处都补 `lintDebug`。
+  在 CI 完全缺失 → 三处都补 `lintDebug`（GitHub 侧再补 `assembleRelease` 给 R8 路径一个门禁）。
+- **CI 里根本没装 Android platform**：查 `android-actions/setup-android` 的 README 确认，其默认
+  `packages` 就是 `tools platform-tools`——它**不装** `platforms;android-*` 与 `build-tools`。
+  也就是说 CI 要么直接失败，要么全程依赖 AGP 自动下载 compileSdk 36 所需组件（慢、受网络波动影响）。
+  改用官方 `packages` 入参显式声明 `platforms;android-36 build-tools;36.0.0`，
+  与 `.devcontainer` 用同一套版本号。
 
 ### 8. 文档漂移（P3）
 
