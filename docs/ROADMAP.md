@@ -139,6 +139,27 @@
 - [x] Compose 迁移查证（R43）：决策=暂缓（media3-ui-compose 1.11 官方自认未与 media3-ui 对等；迁移需重写控制器/重接滤镜/改造悬浮窗，收益不足；状态持有器与 PlayerPool 可后续单独引入；详见 docs/notes/r43-compose-decision.md；候选池销账二）
 - [x] 版本收尾（R44）：versionCode 2 / versionName 1.2.0 + CHANGELOG v1.2 段 + tag v1.2（V1.6 全轮完成）
 
+### V1.7 代码走查修复（R45，2026-09-13）
+> v1.2 打 tag 后的一轮全仓 code review：重点不是"代码写得丑不丑"，而是**宣称的功能是否真的可达**——
+> 走查发现 4 类"功能在、路径不通"的问题（清晰度切换锁死第 0 档、通知权限从未申请、控制器连接泄漏、
+> 长视频缓冲条溢出），全部修复并补测试网（37 → 50 用例）。
+- [x] 轨道切换修复（R45a）：`availableTracks` 一组只出一条 + `selectTrack` 固定选 0 号轨 → 自适应流
+  多档清晰度实际只能锁最低档并关掉 ABR；改按 (组下标, 组内轨下标) 两维枚举与选择，抽
+  `TrackSelectionMapper` 纯逻辑 + 13 用例；同类型多组时的 `setDisabledTrackTypes` 一并去掉
+  （Media3 里禁用的类型不会被 override 救回）
+- [x] 通知权限修复（R45b）：`POST_NOTIFICATIONS` 只声明、从未运行时申请 → Android 13+ 媒体通知
+  （后台播放/通知栏控制/线控）与下载通知全部静默不显示
+- [x] 连接竞态修复（R45c）：`Media3ControllerKernel` 的 `buildAsync` future 未持有 → release 后
+  回调仍把 controller 赋值回来，快速切源每次泄漏一个活控制器
+- [x] 本地视频权限（R45d）：申请写死 `READ_MEDIA_VIDEO`（API 33 才有）→ 低版本静默 denied，
+  本地库永远空；改按版本选权限名 + 识别 Android 14 部分授权
+- [x] 控制栏布局（R45d）：15 按钮 + 权重进度条单行 → 竖屏溢出后进度条 0 宽、行尾按钮不可点；
+  改两行（播控/进度一行 + 次要功能横向滚动）
+- [x] 边界修复（R45e）：`PlayerControllerView` 缓冲条 `bufferedPercentage * max` 整型溢出
+  （> 约 5.96 小时媒体）；`IjkPlayerKernel.setPlaylist(emptyList())` 抛 IllegalArgumentException
+- [x] 工程收口（R45f）：`.devcontainer` 平台包 34 → 36（compileSdk 36 后容器内构建必失败）；
+  CI 门禁补 `lintDebug`（`abortOnError` 此前只在本地生效）；README/设计草案文档同步
+
 ### V1.1~V2.0 · 接手后续航（R29 起，规划 2026-09-12）
 > 依据与逐轮目标/产出/验收详见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md)。
 > 排序逻辑：先修地基（构建链/平台合规）→ 再升级依赖（Media3 1.11 官方解）→ 再拆架构（先织测试网）→ 最后真机与发布质量。
@@ -149,6 +170,7 @@
 - [ ] V1.4 体验与发布：R36 真机全功能冒烟（推迟，排在 R38~R39 后）/ R37 混淆开启回归
 - [ ] V1.5 架构健康续：R38 拆解三（小窗/Cast/PiP 控制器）/ R39 Robolectric 查证 + PositionStore 清除规则用例
 - [ ] V1.6 工程质量冲刺：R39 测试网补强 / R40 ijk 直播重连 / R41 Lint 基线 / R42 Gitee Go CI / R43 Compose 查证 / R44 版本收尾+tag
+- [x] V1.7 代码走查修复：R45 全仓 review（轨道切换/通知权限/连接竞态/边界 + CI 补 lint）
 - [ ] V2.0 候选池（规划反哺）：Room 数据层 / 弹幕 / DRM（ijk 直播重连 R40 销账、Compose 调研 R43 销账=暂缓，复评条件见 r43 笔记）
 
 ## 三、工程约定

@@ -4,7 +4,8 @@
 
 - **技术栈**：Kotlin + Android View 体系
 - **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，编译期开关）+ Cast（投屏第三内核）
-- **当前阶段**：**V1.0 发布就绪**——R1~R28 二十八轮迭代全部完成（学习 10 轮 + 开发 18 轮），测试/CI/签名/大屏适配齐备
+- **当前阶段**：**v1.2（R1~R45 迭代全部完成）**——V1.6 工程质量冲刺收尾后经一轮代码走查（R45）修掉
+  清晰度切换/通知权限等 4 类真问题，测试 37 → 50 用例、lint 基线门禁全绿
 ## 功能现状
 
 - **播放**：本地视频 + 网络 URL（MP4/HLS/DASH，自定义地址输入 + MIME 自动识别）
@@ -22,18 +23,17 @@
 
 ## 工程结构
 
-- `app/`：Kotlin + Media3 1.4.1 + ijkplayer 0.8.8，内核抽象层（`kernel/`）双内核可切换，滤镜渲染（`render/`）
+- `app/`：Kotlin + Media3 1.11.0 + ijkplayer 0.8.8，内核抽象层（`kernel/`）三内核可切换，滤镜渲染（`render/`）
 - `gradle/libs.versions.toml`：依赖版本目录
-- `.devcontainer/` 与 `.github/workflows/build.yml`：云端开发配置（已建，未启用）
+- `.devcontainer/` 与 `.github/workflows/build.yml`、`.workflow/`（Gitee Go）：云端开发与 CI 配置
 - 详见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)
 
 ## 目录结构
 
 ```
 docs/
-├── ROADMAP.md          # 开发路线图（V0.1 ~ V0.5 迭代规划）
-├── notes/              # 每期收尾的踩坑笔记
-│   └── v0.5-pitfalls.md       # 滤镜/小窗/基线修复的坑清单
+├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.6 / R1~R45 迭代记录与规划）
+├── notes/              # 每期收尾的踩坑笔记（滤镜/小窗/Media3 升级/发布/架构拆解…）
 └── learning/           # 学习文档体系（学习阶段主线，已完结）
     ├── README.md               # 学习总览：方法论 + 循环工作模式 + 索引
     ├── 01-音视频基础概念.md      # 流水线/封装编码/硬软解/流媒体协议/渲染/缓存
@@ -43,6 +43,7 @@ docs/
     ├── 05-在线测试与实验方案.md   # 免本地环境的实验：测试流/Appetize/云编译
     ├── 06-内核抽象层设计草案.md   # KernelPlayer 核心接口 + 可选扩展接口设计
     ├── 07-功能专题笔记.md        # 后台播放/断点续播/PiP/字幕原理与坑清单
+    ├── 08-接手盘点与多轮迭代规划.md # V1.1~V2.0 逐轮目标与验收
     └── 99-问题清单.md           # 疑问闭环记录
 ```
 

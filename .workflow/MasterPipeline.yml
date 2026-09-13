@@ -13,7 +13,7 @@ stages:
     steps:
       - step: build@gradle
         name: build_and_test
-        displayName: assembleDebug + testDebugUnitTest
+        displayName: assembleDebug + testDebugUnitTest + lintDebug
         jdkVersion: '17'
         gradleVersion: '8.9'
         commands:
@@ -21,6 +21,8 @@ stages:
           - ./gradlew assembleDebug --no-daemon --stacktrace
           # 门禁二：单元测试全绿（JUnit 纯逻辑 + Robolectric）
           - ./gradlew testDebugUnitTest --no-daemon
+          # 门禁三：lint（abortOnError + lint-baseline，R45 补入）
+          - ./gradlew lintDebug --no-daemon
         artifacts:
           - name: DEBUG_APK
             path:

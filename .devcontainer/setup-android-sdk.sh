@@ -13,7 +13,8 @@ mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
 
 echo "[setup] accepting licenses & installing SDK packages..."
 yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+# 平台版本必须与 app/build.gradle.kts 的 compileSdk 对齐（R30 起为 36），否则容器内构建直接失败
 "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" \
-  "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+  "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null
 
 echo "[setup] done. ANDROID_HOME=$SDK_DIR"

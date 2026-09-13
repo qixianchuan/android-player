@@ -2,11 +2,51 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## v1.2.1（R45 全量代码走查，2026-09-13）
+
+> 背景：v1.2 打 tag 后对全仓做了一轮 code review（重点：宣称的功能是否真的可达），
+> 修掉 4 类"功能在、路径不通"的问题，并把轨道映射抽成纯逻辑补测试网（37 → 50 用例）。
+
+### 修复
+- **清晰度/音轨切换实际锁在第 0 档**（`TrackSelectable` / `Media3ControllerKernel`）：
+  `availableTracks` 此前一组只产出一条（label 取 `getTrackFormat(0)`），`selectTrack` 又固定
+  选组内 0 号轨——而自适应流（HLS/DASH 多档清晰度）的全部档位都落在同一个 TrackGroup 里，
+  于是"清晰度切换"只能锁到第 0 档（通常码率最低）并顺带关掉 ABR，音轨同理。现按
+  (组下标, 组内轨下标) 两维枚举与选择；组内展示名一致时（同语言多编码档音轨）折叠为一条，
+  避免 UI 刷屏
+- **同类型多组时 `setDisabledTrackTypes` 会禁掉整个类型**：旧实现把"同类型其它组"的类型整体
+  禁用，而 Media3 中禁用的类型不会被 override 救回，选完可能反而没有该类型轨道；改为用
+  `clearOverridesOfType(type)` 表达同类型组间互斥
+- **Android 13+ 通知全部不显示**（`MainActivity`）：`POST_NOTIFICATIONS` 只声明、从未运行时申请，
+  导致媒体通知（后台播放/通知栏控制/线控）与离线下载进度通知静默失效；现按 API 分级申请
+- **MediaController 异步连接竞态泄漏**（`Media3ControllerKernel`）：`buildAsync` 的 future 未持有，
+  release 后回调仍会把 controller 赋值回来，快速切源时每次泄漏一个活控制器；现复用同一次连接、
+  ready 回调统一派发，release 时经 `MediaController.releaseFuture` 收尾
+- **进度条缓冲条整型溢出**（`PlayerControllerView`）：`bufferedPercentage * seekBar.max` 用 Int 相乘，
+  超过约 5.96 小时的媒体会溢出为负（缓冲条错乱）；改 Long 运算
+- **本地视频库在 Android 12 及以下永远拉不到**（`MainActivity`）：申请权限写死
+  `READ_MEDIA_VIDEO`（API 33 才引入），低版本上是未知权限 → `requestPermissions` 不弹框直接 denied，
+  点"本地"永远空列表。改为按版本选权限名，并识别 Android 14 的"仅选中部分媒体"
+  （`READ_MEDIA_VISUAL_USER_SELECTED`）
+- **控制栏单行挤 16 个控件**（`view_player_controller.xml`）：15 个 `wrap_content` 按钮 + 一个
+  `layout_weight=1` 的 SeekBar 同处一行，360dp 竖屏必然溢出 → 进度条被压成 0 宽、行尾按钮被裁到屏外。
+  改为两行：播控/进度一行，次要功能一行且可横向滚动（id 不变，Kotlin 零改动）
+- **ijk 空队列崩溃**（`IjkPlayerKernel`）：`setPlaylist(emptyList())` 时 `coerceIn(0, -1)` 抛
+  IllegalArgumentException，加空队列短路
+
+### 工程
+- 新增 `kernel/TrackSelectionMapper`（纯逻辑：Tracks → TrackInfo 列表 / 选择参数构造 /
+  自动恢复），配套 `TrackSelectionMapperTest` 13 用例（37 → 50）；其中"同组 Format 语言必须
+  一致"是 Media3 `TrackGroup.verifyCorrectness` 的真实约束，由测试夹具暴露
+- `.devcontainer/setup-android-sdk.sh`：平台包 34 → 36（compileSdk 36 后容器内构建必失败）
+- CI 门禁补 `lintDebug`（此前 lint 只在本地跑，`abortOnError` 门禁在 CI 缺失）
+
 ## v1.2（当前，R29~R44 十六轮迭代全部完成）
 
 - **V1.1 工程地基**（R29~R30）：Media3 1.4.1 → 1.11.0 升级（`assembleDebug`/`test` 全绿 +
   Bonus 落地：网络流缩略图 R32a、DefaultPreloadManager 邻项预载 R32b、Player.mute R32c）；
-  崩溃脱敏（上报前裁剪路径/URI）；Git 低频提交约定
+  崩溃落盘（`PlayerApp` 写 `cacheDir/crash/`，本地自取、**无上报通道故未做脱敏**——R45 走查
+  修正此处早先"崩溃脱敏"的表述）；Git 低频提交约定
 - **V1.2 体验与发布**（R31~R37）：V0.9 遗留收口 + R37 混淆开启（R8 + shrinkResources +
   ijk JNI keep 规则 + mapping.txt 归档约定，release 18.8MB）
 - **V1.3 架构健康**（R33~R35）：测试网 4 → 20（纯逻辑抽出 StreamTypes/HistoryMetaCodec/

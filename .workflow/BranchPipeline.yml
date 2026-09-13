@@ -15,12 +15,14 @@ stages:
     steps:
       - step: build@gradle
         name: build_and_test
-        displayName: assembleDebug + testDebugUnitTest
+        displayName: assembleDebug + testDebugUnitTest + lintDebug
         jdkVersion: '17'
         gradleVersion: '8.9'
         commands:
           - ./gradlew assembleDebug --no-daemon --stacktrace
           - ./gradlew testDebugUnitTest --no-daemon
+          # R45：lint 门禁（abortOnError + baseline）此前只在本地跑
+          - ./gradlew lintDebug --no-daemon
         caches:
           - key: gradle-cache-{{ checksum "gradle/libs.versions.toml" }}
             paths:
