@@ -2,6 +2,18 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## V1.8（遗留收口，R47~R48，2026-09-13）
+
+### 修复
+- **ijk 直播判定显式化**（遗留 §2）：重连判定从"瞬时 duration<=0"改为源级
+  `liveConfirmed` 显式标志（prepared 后确认）——此前点播流在 prepared 前失败会被误判为
+  直播而静默退避重连，用户只见转圈不见错误；`ReconnectPolicy.nextDelay` 签名迁移，
+  测试用例同步（5 例全绿）
+### CI
+- 双流水线（Master/Branch）加 `assembleRelease` 门禁（遗留 §4）：R8/混淆路径此前无 CI 回归网
+### 文档
+- 新增 notes/v1.8-live-gate.md；ROADMAP/04/learning README 同步
+
 ## 文档轮（R46，2026-09-13）
 
 > 补齐 R31~R45 大改造后的结构文档（无代码变更）。
@@ -93,17 +105,30 @@
   构建+单测双门禁）；Compose 查证（决策=暂缓，media3-ui-compose 未对等，
   复评条件见 docs/notes/r43-compose-decision.md）
 
-## v1.0（R11~R28 十八轮迭代全部完成）
+## V1.0（R26~R28，发布准备；R11~R28 十八轮迭代全部完成，tag v1.0）
 
-- **V0.7 交互深化**（R17~R19）：长按 2x（抬起恢复/滑动让位）、双击区域化（±10s/暂停）、
-  AB 循环、逐帧步进、截图存相册（PixelCopy）、均衡器（audioSessionId，Media3 内核）
-- **V0.8 内容生态**（R20~R22）：收藏体系（JSON 存储）、字幕样式面板（大小/颜色/背景）、
-  本地库搜索（MediaStore LIKE）
-- **V0.9 工程质量**（R23~R25）：队列邻项预加载（官方 PreloadConfiguration）、崩溃落盘
-  （PlayerApp）、播放事件日志链（AnalyticsListener）、EventBridge 单测 4 用例全绿 + CI test
+- 深色主题确认（DayNight）+ 无障碍补齐、sw600dp 大屏两栏布局、
+  release 签名构建（keystore 不入库）、发布流程文档（docs/notes/release.md）
+
+## V0.9 · 工程质量（R23~R25，2026-09-12）
+
+- 队列邻项预加载（官方 PreloadConfiguration）
+- 崩溃落盘（PlayerApp 全局 handler → cacheDir/crash/）
+- 播放事件日志链（AnalyticsListener → Logcat + 本地文件）
+- EventBridge 单测 4 用例全绿 + CI test 任务
   ——**单测首杀真 bug**：直播自愈分支因 IOException 继承关系永不可达（V0.3 起），已修复
-- **V1.0 发布准备**（R26~R28）：深色主题确认（DayNight）+ 无障碍补齐、
-  sw600dp 大屏两栏布局、release 签名构建（keystore 不入库）、发布流程文档
+
+## V0.8 · 内容生态（R20~R22，2026-09-12）
+
+- 收藏体系（JSON 存储，FavoritesStore）
+- 字幕样式面板（大小/颜色/背景，CaptionStyleCompat）
+- 本地库搜索（MediaStore LIKE）
+
+## V0.7 · 交互与体验深化（R17~R19，2026-09-12）
+
+- 长按 2x（抬起恢复/滑动让位）、双击区域化（±10s/暂停）
+- AB 循环、逐帧步进、截图存相册（PixelCopy）
+- 均衡器（audioSessionId，Media3 内核）
 
 ## v0.6（列表与体系化六轮全部完成）
 

@@ -167,6 +167,11 @@
 - [x] 工程收口（R45f）：`.devcontainer` 平台包 34 → 36（compileSdk 36 后容器内构建必失败）；
   CI 门禁补 `lintDebug`（`abortOnError` 此前只在本地生效）；README/设计草案文档同步
 
+### V1.8 遗留收口（R47~R48，2026-09-13 本地接手线）
+- [x] ijk 直播判定显式化（R47）：ReconnectPolicy 改 liveConfirmed 三分态（未 prepared / 点播 / 确认直播），
+  修 r45 遗留 §2 点播起播失败被静默重连；ReconnectPolicyTest 迁移至新语义（notes/v1.8-live-gate.md）
+- [x] CI 加 assembleRelease 门禁（R48）：双流水线补 R8 混淆路径回归网（遗留 §4 销项）
+
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
 > **当前状态与模块地图**见 [docs/learning/09-架构总览与模块地图.md](learning/09-架构总览与模块地图.md)。
@@ -184,7 +189,3 @@
 - **本机构建**（safe-delete 钩子环境）命令模板与坑：见 [docs/learning/09](learning/09-架构总览与模块地图.md) §四
 - **文档维护**：轮次记录进 04 进度表；工程决策与坑进 docs/notes/（同步其索引 README）；
   架构与模块变化进 09；README/CHANGELOG 随版本节点同步
-
-### V1.8 遗留收口（R47~R48，2026-09-13 本地接手线）
-- [x] ijk 直播判定显式化（R47）：ReconnectPolicy 改 liveConfirmed 三分态，修 r45 遗留 §2 点播起播失败静默重连（notes/v1.8-live-gate.md）
-- [x] CI 加 assembleRelease 门禁（R48）：R8 混淆路径回归网（遗留 §4 销项）

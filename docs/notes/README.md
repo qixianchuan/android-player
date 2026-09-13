@@ -13,6 +13,7 @@
 | 考虑 Compose 迁移 | [r43-compose-decision.md](r43-compose-decision.md) | R43：决策=暂缓 + 官方对等性现状 + **三条复评触发条件** |
 | 发版前 / 想知道有哪些"藏着的问题" | [r45-code-review.md](r45-code-review.md) | R45：全仓走查 4 类"功能在、路径不通"（轨道/通知权限/连接竞态/边界）+ 确认非问题清单 + 未修复项 |
 | 构建/编译报奇怪错误 | [v0.5-pitfalls.md](v0.5-pitfalls.md) | 版本目录 alias 规则、jcenter 已死、Tracks.Group 是包装类、Media3 API 迁移、GL 管线与小窗坑 |
+| 查直播重连为什么不再静默重试 / ijk 出错策略 | [v1.8-live-gate.md](v1.8-live-gate.md) | R47/R48：直播判定显式化（liveConfirmed 三分态，遗留 §2 销项）+ CI assembleRelease 门禁（遗留 §4 销项） |
 | 本地库数据量涨了 / 想引 Paging3 | [v0.8-search-notes.md](v0.8-search-notes.md) | R22：MediaStore LIKE + 内存过滤的取舍与**推翻条件** |
 | 打包发布 / 签名 / 混淆 | [release.md](release.md) | keystore 与凭据管理（不入库）、release 构建、发布检查清单 |
 | 本机构建跑不动 / 命令模板 | [media3-1.11-upgrade.md §二](media3-1.11-upgrade.md) + ROADMAP V1.1 | R29/R30 的环境事实：wrapper 缺失修复、Gradle 命令模板（隔离缓存 + 重试参数）、safe-delete 钩子绕法 |
