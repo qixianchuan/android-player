@@ -383,7 +383,9 @@ class PlayerControllerView @JvmOverloads constructor(
             seekBar.isEnabled = true
             seekBar.max = duration.toInt()
             seekBar.progress = positionMs.toInt()
-            seekBar.secondaryProgress = bufferedPercentage * seekBar.max / 100
+            // R45：seekBar.max 是毫秒值，超过约 5.96 小时的媒体 ×100 会溢出 Int（负缓冲条），
+            // 故用 Long 运算后再收敛
+            seekBar.secondaryProgress = (bufferedPercentage.toLong() * seekBar.max / 100L).toInt()
             updateTimeText(positionMs, duration)
         } else if (isLiveStream()) {
             // R16 直播语义：无总时长（C.TIME_UNSET → 0），seek 无意义，显示直播徽标

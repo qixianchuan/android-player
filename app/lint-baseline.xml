@@ -818,28 +818,6 @@
     <issue
         id="UnsafeOptInUsageError"
         message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                .setDisabledTrackTypes(emptySet())"
-        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/kernel/Media3ControllerKernel.kt"
-            line="241"
-            column="18"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            .setDisabledTrackTypes(disabledTypes.distinct().toSet())"
-        errorLine2="             ~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/kernel/Media3ControllerKernel.kt"
-            line="266"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
         errorLine1="            cause is BehindLiveWindowException -> {"
         errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location

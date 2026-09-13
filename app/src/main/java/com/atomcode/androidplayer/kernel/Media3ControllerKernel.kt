@@ -13,7 +13,6 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.atomcode.androidplayer.playback.PlaybackService
 import com.atomcode.androidplayer.kernel.TrackSelectable.TrackInfo
-import com.atomcode.androidplayer.kernel.TrackSelectable.TrackType
 import com.google.common.util.concurrent.MoreExecutors
 
 /**
@@ -49,6 +48,15 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     private var pendingPrepare: PendingPrepare? = null
     private var pendingPlaylist: PendingPlaylist? = null
     private var playlistSize = 0
+
+    /** 已释放标志：release 后到达的连接/回调一律不再接手（R45 连接竞态修复） */
+    private var released = false
+
+    /** 进行中的连接（持有以便 release 时收尾） */
+    private var connecting: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
+
+    /** 连接未就绪期间累积的 ready 回调（连接成功后按注册顺序派发） */
+    private val pendingReady = mutableListOf<() -> Unit>()
 
     private data class PendingPrepare(val source: KernelMediaSource, val playWhenReady: Boolean)
     private data class PendingPlaylist(val items: List<KernelMediaSource>, val startIndex: Int)
@@ -114,17 +122,33 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
         }
     }
 
-    /** 异步连接 Service；connected 后回调 onReady（主线程）。重复调用幂等。 */
+    /**
+     * 异步连接 Service；connected 后回调 onReady（主线程）。重复调用幂等。
+     *
+     * R45 修复连接竞态：`buildAsync` 的 future 必须被持有——
+     * - 同一内核并发 connect（pendingPlaylist + pendingPrepare 两条路径）时复用同一次连接，
+     *   ready 回调按注册顺序统一派发（旧实现每次 connect 都新建一个 MediaController，
+     *   除最后一个外全部泄漏，且会互相覆盖 controller 字段）；
+     * - release() 后到达的连接回调不再接手，并由 [MediaController.releaseFuture] 收尾，
+     *   避免快速切源时留下无人释放的活控制器（旧实现每次快速切源泄漏一个）。
+     */
     fun connect(onReady: () -> Unit) {
         if (controller != null) {
             onReady()
             return
         }
+        if (released) return
+        pendingReady += onReady
+        if (connecting != null) return // 连接已在进行中，回调会随该次连接一起派发
         val token = SessionToken(appContext, android.content.ComponentName(appContext, PlaybackService::class.java))
         val future = MediaController.Builder(appContext, token).buildAsync()
+        connecting = future
         future.addListener({
+            connecting = null
+            if (released) return@addListener // release() 已 releaseFuture 收尾，这里不再接手
             val c = runCatching { future.get() }.getOrNull()
             if (c == null) {
+                pendingReady.clear()
                 listener?.onError(KernelError(KernelError.Category.UNKNOWN, null, "MediaController connect failed"))
                 return@addListener
             }
@@ -133,7 +157,9 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
             playerView?.player = c
             // 滤镜模式：连接完成后再挂暂存的 SurfaceTexture Surface（覆盖 PlayerView 渲染）
             pendingSurface?.let { c.setVideoSurface(it) }
-            onReady()
+            val ready = pendingReady.toList()
+            pendingReady.clear()
+            ready.forEach { it() }
         }, MoreExecutors.directExecutor())
     }
 
@@ -197,6 +223,7 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     }
 
     // —— TrackSelectable（06 草案 §四）：Media3 的 TrackSelection 能力映射 ——
+    // 映射与选择参数构造是纯逻辑，收口 TrackSelectionMapper（R45，纳入测试网）
 
     override fun availableTracks(): List<TrackInfo> {
         val c = controller ?: return emptyList()
@@ -204,67 +231,25 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
         if (!tracks.isTypeSupported(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
             return emptyList()
         }
-        val result = mutableListOf<TrackInfo>()
-        tracks.groups.forEachIndexed { groupIndex, group ->
-            val type = when (group.type) {
-                C.TRACK_TYPE_VIDEO -> TrackType.VIDEO
-                C.TRACK_TYPE_AUDIO -> TrackType.AUDIO
-                C.TRACK_TYPE_TEXT -> TrackType.TEXT
-                else -> return@forEachIndexed
-            }
-            // 一组 = 一个渲染器的可选轨道集合，label 取第一条轨的格式名
-            val format = group.getTrackFormat(0)
-            val label = when (type) {
-                TrackType.VIDEO -> format.label?.takeIf { it.isNotBlank() }
-                    ?: "${format.width}x${format.height}"
-                TrackType.AUDIO -> format.language?.takeIf { it.isNotBlank() }
-                    ?: format.label?.takeIf { it.isNotBlank() }
-                    ?: "audio"
-                TrackType.TEXT -> format.label?.takeIf { it.isNotBlank() }
-                    ?: format.language?.takeIf { it.isNotBlank() }
-                    ?: "subtitle"
-            }
-            result.add(TrackInfo(type, groupIndex, label, group.isSelected))
-        }
-        return result
+        return TrackSelectionMapper.availableTracks(tracks)
     }
 
-    override fun selectTrack(index: Int?) {
+    override fun selectTrack(track: TrackInfo?) {
         val c = controller ?: return
-        if (index == null) {
+        if (track == null) {
             // 恢复自动选择：清掉所有 Override + 解禁禁用的类型（否则上次手动选轨仍生效）
-            c.trackSelectionParameters = c.trackSelectionParameters
-                .buildUpon()
-                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                .setDisabledTrackTypes(emptySet())
-                .build()
+            c.trackSelectionParameters = TrackSelectionMapper.autoSelect(c.trackSelectionParameters)
             return
         }
-        // TrackInfo.index 是 groups 下标（可能大于 availableTracks 列表下标），
-        // 所以这里必须用 groups 校验，不能用列表下标
-        if (index !in c.currentTracks.groups.indices) return
-        c.setTrackSelectionParameters(selectingGroup(c, index))
-    }
-
-    /** 构建"仅选中 index 组"的选择参数（同类型组间互斥，跨类型互不影响） */
-    private fun selectingGroup(c: MediaController, index: Int): androidx.media3.common.TrackSelectionParameters {
-        val targetGroup = c.currentTracks.groups.getOrNull(index) ?: return c.trackSelectionParameters
-        // Tracks.Group 是 TrackGroup 的包装类（非子类），需 mediaTrackGroup 取底层对象；
-        // 单轨 Override：选中组内 0 号轨
-        val override = androidx.media3.common.TrackSelectionOverride(targetGroup.mediaTrackGroup, 0)
-        val disabledTypes = mutableListOf<Int>()
-        c.currentTracks.groups.forEachIndexed { i, group ->
-            if (i != index && group.type == targetGroup.type) {
-                disabledTypes += group.type
-            }
-        }
-        return c.trackSelectionParameters.buildUpon()
-            .clearOverridesOfType(targetGroup.type)
-            .addOverride(override)
-            .setDisabledTrackTypes(disabledTypes.distinct().toSet())
-            .build()
+        // TrackInfo.index 是 groups 下标（组内轨另由 trackIndex 定位），越界时映射器原样返回
+        c.setTrackSelectionParameters(
+            TrackSelectionMapper.select(
+                tracks = c.currentTracks,
+                current = c.trackSelectionParameters,
+                groupIndex = track.index,
+                trackIndex = track.trackIndex,
+            )
+        )
     }
 
     // —— SpeedSelectable：查询（setSpeed 在 KernelPlayer 核心接口，勿在此重复定义） ——
@@ -336,6 +321,13 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
 
     override fun release() {
         stopPolling()
+        released = true
+        pendingReady.clear()
+        // 连接尚未完成：交 releaseFuture 收尾（完成后立即释放，不留活控制器）
+        connecting?.let { runCatching { MediaController.releaseFuture(it) } }
+        connecting = null
+        pendingPrepare = null
+        pendingPlaylist = null
         controller?.let { c ->
             c.removeListener(controllerListener)
             // 只断开连接，播放交给 Service 管理（后台续播由 Service 决定）

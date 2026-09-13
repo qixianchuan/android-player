@@ -71,6 +71,8 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
 
     override fun setPlaylist(items: List<KernelMediaSource>, startIndex: Int) {
         mainHandler.post {
+            // R45：空队列直接返回——旧实现 startIndex.coerceIn(0, -1) 会抛 IllegalArgumentException
+            if (items.isEmpty()) return@post
             playlist.clear()
             playlist.addAll(items)
             playlistIndex = startIndex.coerceIn(0, items.size - 1)

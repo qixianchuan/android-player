@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * R40：直播重连退避策略纯逻辑单测。
- * 契约：点播不重连；直播按 1s→2s→4s 指数退避封顶 8s；超 3 次放弃。
+ * 契约：点播不重连；直播按 1s→2s→4s→8s 指数退避封顶 8s；超 MAX_ATTEMPTS(4) 次放弃。
  */
 class ReconnectPolicyTest {
 

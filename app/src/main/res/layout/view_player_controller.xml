@@ -17,13 +17,14 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
-    <!-- R14 进度缩略图预览浮窗：拖动进度条时显示抽帧画面 + 时间，位置跟随 thumb -->
+    <!-- R14 进度缩略图预览浮窗：拖动进度条时显示抽帧画面 + 时间，位置跟随 thumb
+         （R45：控制栏改两行后变高，marginBottom 由 64dp 提到 104dp 避免压住控制栏） -->
     <LinearLayout
         android:id="@+id/previewOverlay"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
-        android:layout_marginBottom="64dp"
+        android:layout_marginBottom="104dp"
         android:background="#CC000000"
         android:orientation="vertical"
         android:padding="4dp"
@@ -57,165 +58,192 @@
         android:minWidth="0dp"
         android:text="@string/ctrl_unlocked" />
 
-    <!-- 底部控制栏 -->
+    <!-- 底部控制栏
+         R45：原实现把 15 个按钮与一个 layout_weight=1 的进度条全放在同一行——
+         竖屏窄屏（约 360dp）下必然溢出：LinearLayout 先按 wrap_content 量完所有按钮，
+         剩余宽度才分给带权重的 SeekBar，溢出时 SeekBar 被压到 0 宽、行尾按钮被裁掉点不到。
+         现拆两行：第一行只放播控与进度（最高频），第二行放次要功能并允许横向滚动。 -->
     <LinearLayout
         android:id="@+id/bottomBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:background="#66000000"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingStart="8dp"
-        android:paddingEnd="8dp">
+        android:paddingEnd="8dp"
+        android:paddingBottom="4dp">
 
-        <Button
-            android:id="@+id/btnPlayPause"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
+        <!-- 第一行：播控 + 上下集 + 进度 + 时间 + 全屏 -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:text="@string/ctrl_pause" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <!-- R11 列表播放：上一集/下一集（PlaylistSelectable 能力探测） -->
-        <Button
-            android:id="@+id/btnPrev"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="4dp"
-            android:text="@string/ctrl_prev" />
+            <Button
+                android:id="@+id/btnPlayPause"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:text="@string/ctrl_pause" />
 
-        <SeekBar
-            android:id="@+id/seekBar"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1" />
+            <!-- R11 列表播放：上一集/下一集（PlaylistSelectable 能力探测） -->
+            <Button
+                android:id="@+id/btnPrev"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:layout_marginStart="4dp"
+                android:text="@string/ctrl_prev" />
 
-        <Button
-            android:id="@+id/btnNext"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:text="@string/ctrl_next" />
+            <SeekBar
+                android:id="@+id/seekBar"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
 
-        <TextView
-            android:id="@+id/timeText"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            tools:text="00:00/00:00" />
+            <Button
+                android:id="@+id/btnNext"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:text="@string/ctrl_next" />
 
-        <Button
-            android:id="@+id/btnFullscreen"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_fullscreen" />
+            <TextView
+                android:id="@+id/timeText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                tools:text="00:00/00:00" />
 
-        <Button
-            android:id="@+id/btnSubtitle"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_subtitle" />
+            <Button
+                android:id="@+id/btnFullscreen"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:layout_marginStart="8dp"
+                android:text="@string/ctrl_fullscreen" />
+        </LinearLayout>
 
-        <Button
-            android:id="@+id/btnTracks"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
+        <!-- 第二行：次要功能（横向可滚动；横屏/平板一行放得下时自然不滚动） -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_tracks" />
+            android:fillViewport="false"
+            android:scrollbars="none">
 
-        <Button
-            android:id="@+id/btnRatio"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_ratio" />
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btnSpeed"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_speed" />
+                <Button
+                    android:id="@+id/btnSubtitle"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:text="@string/ctrl_subtitle" />
 
-        <Button
-            android:id="@+id/btnTouchLock"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_touch_lock" />
+                <Button
+                    android:id="@+id/btnTracks"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/ctrl_tracks" />
 
-        <Button
-            android:id="@+id/btnEffect"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_effect" />
+                <Button
+                    android:id="@+id/btnRatio"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/ctrl_ratio" />
 
-        <Button
-            android:id="@+id/btnFloat"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_float" />
+                <Button
+                    android:id="@+id/btnSpeed"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/ctrl_speed" />
 
-        <Button
-            android:id="@+id/btnPlaylist"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_playlist" />
+                <Button
+                    android:id="@+id/btnTouchLock"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/ctrl_touch_lock" />
 
-        <Button
-            android:id="@+id/btnDownload"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_download" />
+                <Button
+                    android:id="@+id/btnEffect"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/ctrl_effect" />
 
-        <Button
-            android:id="@+id/btnCast"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_cast" />
+                <Button
+                    android:id="@+id/btnFloat"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/ctrl_float" />
 
-        <Button
-            android:id="@+id/btnTools"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginStart="8dp"
-            android:text="@string/ctrl_tools" />
+                <Button
+                    android:id="@+id/btnPlaylist"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/ctrl_playlist" />
+
+                <Button
+                    android:id="@+id/btnDownload"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/ctrl_download" />
+
+                <Button
+                    android:id="@+id/btnCast"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/ctrl_cast" />
+
+                <Button
+                    android:id="@+id/btnTools"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="8dp"
+                    android:text="@string/ctrl_tools" />
+            </LinearLayout>
+        </HorizontalScrollView>
     </LinearLayout>
 </merge>

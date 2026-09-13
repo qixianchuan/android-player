@@ -13,13 +13,16 @@ interface TrackSelectable {
     data class TrackInfo(
         val type: TrackType,
         val index: Int,        // groups 下标（Media3 currentTracks.groups 的索引）
+        /** 组内轨道下标。自适应组（HLS/DASH 多档清晰度、多音轨）里"一条可选内容"是轨道而非组，
+         *  必须两维定位才能选到具体档位（R45 修复：此前只按组枚举且固定选 0 号轨） */
+        val trackIndex: Int,
         val label: String,     // 展示名，如 "1080p" / "English"
         val isSelected: Boolean,
     )
 
-    /** 当前媒体可用的轨道（未加载完成返回空列表） */
+    /** 当前媒体可用的轨道（未加载完成返回空列表）；一组内的多档内容逐条展开 */
     fun availableTracks(): List<TrackInfo>
 
-    /** 选中某条轨道（index 来自 availableTracks）；传入 null 恢复自动选择 */
-    fun selectTrack(index: Int?)
+    /** 选中某条轨道（入参直接来自 availableTracks）；传入 null 恢复自动选择 */
+    fun selectTrack(track: TrackInfo?)
 }

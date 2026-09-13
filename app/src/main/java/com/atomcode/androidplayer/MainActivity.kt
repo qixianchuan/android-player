@@ -194,6 +194,21 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
         setupLocalVideos()
         loadHistory() // 必须在 setupLocalVideos 之后：HistoryAdapter 在那时已挂载
+        ensureNotificationPermission()
+    }
+
+    /**
+     * R45：Android 13（API 33）起通知是运行时权限——媒体通知（后台播放/通知栏控制/线控）
+     * 与离线下载进度通知都依赖它。此前只在 Manifest 声明、从不申请，导致 13+ 上这些通知
+     * 全部静默不显示（功能在，但用户看不到也点不到）。
+     */
+    private fun ensureNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val granted = checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATION)
+        }
     }
 
     // 方向锁（V0.2 收尾，SharedPreferences 持久化）
@@ -295,14 +310,14 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             android.widget.Toast.makeText(this, R.string.track_empty, android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        // 自动 + 各轨道
+        // 自动 + 各轨道（一组内的多档清晰度/多音轨已逐条展开，见 TrackSelectionMapper）
         val labels = mutableListOf(getString(R.string.track_auto))
         labels.addAll(tracks.map { it.label })
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.ctrl_tracks)
             .setItems(labels.toTypedArray()) { _, which ->
-                // which==0 → 恢复自动；否则按 TrackInfo.index（真实 groups 下标）选中
-                selectable.selectTrack(if (which == 0) null else tracks[which - 1].index)
+                // which==0 → 恢复自动；否则按 TrackInfo 的 (组下标, 组内轨下标) 精确选中
+                selectable.selectTrack(if (which == 0) null else tracks[which - 1])
             }
             .show()
     }
@@ -1115,14 +1130,34 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         LibraryRepository.SortMode.DURATION -> R.string.local_sort_duration
     }
 
-    private fun hasReadPermission(): Boolean =
-        checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED ||
-            checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+    /**
+     * 本地视频读取权限（R45 修复）：此前固定申请 `READ_MEDIA_VIDEO`，而它是 API 33 才引入的——
+     * 在 API 24~32 上是未知权限，`requestPermissions` 会**静默拒绝**（不弹框），
+     * 于是低版本设备上本地视频库永远拉不到内容。改为按版本选择权限名。
+     */
+    private fun readVideoPermission(): String =
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            android.Manifest.permission.READ_MEDIA_VIDEO
+        } else {
+            android.Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+    private fun hasReadPermission(): Boolean {
+        if (checkSelfPermission(readVideoPermission()) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        // Android 14（API 34）起用户可"仅选中部分媒体"：授予的是
+        // READ_MEDIA_VISUAL_USER_SELECTED，MediaStore 只返回已选中的条目——
+        // 这同样算有权限，不应反复弹权限框
+        return android.os.Build.VERSION.SDK_INT >= 34 &&
+            checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
 
     private fun requestReadPermission() {
-        requestPermissions(arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO), REQ_PERMISSION)
+        requestPermissions(arrayOf(readVideoPermission()), REQ_PERMISSION)
     }
 
     override fun onRequestPermissionsResult(
@@ -1136,6 +1171,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         ) {
             loadLocalVideos()
         }
+        // REQ_NOTIFICATION：拒绝只是没有通知（播放/下载本身不受影响），无需额外处理
     }
 
     private fun loadLocalVideos() {
@@ -1353,5 +1389,6 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         private const val MIME_DASH = "application/dash+xml"
 
         private const val REQ_PERMISSION = 1001
+        private const val REQ_NOTIFICATION = 1002
     }
 }
