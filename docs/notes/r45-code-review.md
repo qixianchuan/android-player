@@ -21,6 +21,7 @@
 | P1 | CI 从未安装 Android platform：`setup-android` 默认 packages 只有 `tools platform-tools`，不装 `platforms/build-tools` | 已修 |
 | P2 | 进度条缓冲条 `bufferedPercentage * max` 整型溢出（> 约 5.96 小时的媒体） | 已修 |
 | P2 | 控制栏 15 个按钮 + 带权重进度条挤在一行：竖屏溢出后进度条被压到 0 宽、行尾按钮被裁掉 | 已修（两行 + 横向滚动） |
+| P3 | 平板两栏布局：右侧 `contentScroll` 与 `cacheBar` 都贴 parent 底部，列表最后一行被缓存栏盖住 | 已修（约束到 cacheBar 上方） |
 | P2 | `IjkPlayerKernel.setPlaylist(emptyList())` → `coerceIn(0, -1)` 抛异常 | 已修 |
 | P2 | CI 只跑 build+test，不跑 `lintDebug`（`abortOnError` 门禁实际只在本地生效） | 已修 |
 | P3 | 文档漂移：README 技术栈/阶段、ReconnectPolicyTest KDoc、06 草案接口签名、CHANGELOG"崩溃脱敏" | 已修 |
