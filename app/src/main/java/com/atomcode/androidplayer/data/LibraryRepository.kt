@@ -24,13 +24,19 @@ object LibraryRepository {
     /** 排序模式（labelRes 留给 UI 层；数据层只关心比较键） */
     enum class SortMode { NAME, SIZE, DURATION }
 
-    /** 分组结果：文件夹名（字典序）→ 组内按排序模式排好的视频 */
+    /**
+     * 分组结果：文件夹名（字典序，**大小写无关**）→ 组内按排序模式排好的视频。
+     *
+     * R45：文件夹排序此前用 `compareBy { it }`，即 String 自然序——大小写敏感，
+     * 与组内文件名排序（`lowercase()`）不一致。ROM/应用给出的 bucket 名大小写混用时
+     * （"Camera" 与 "tiktok" 之类），用户会看到两段各自 alphabetical 的列表。
+     */
     fun groupAndSort(
         videos: List<LocalVideo>,
         mode: SortMode,
     ): List<Pair<String, List<LocalVideo>>> =
         videos.groupBy { it.folder }
-            .toSortedMap(compareBy { it })
+            .toSortedMap(compareBy { it.lowercase() })
             .map { (folder, list) ->
                 val sorted = when (mode) {
                     SortMode.NAME -> list.sortedBy { it.name.lowercase() }

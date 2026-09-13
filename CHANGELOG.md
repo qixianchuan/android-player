@@ -37,7 +37,11 @@
   两处**故意留在 Activity**——它们依赖 media3 1.11 的 @UnstableApi 入口
   （`OfflineStore`/`DownloadService`、`PlayerView.subtitleView`），搬进新文件会让 lint
   baseline 存量条目失配并产生新增 Error；已在代码注释与走查报告记录
-- - **ijk 空队列崩溃**（`IjkPlayerKernel`）：`setPlaylist(emptyList())` 时 `coerceIn(0, -1)` 抛
+- **文件夹排序大小写敏感**（`LibraryRepository.groupAndSort`）：`toSortedMap(compareBy { it })`
+  用的是 String 自然序（大小写敏感），与组内文件名的 `lowercase()` 排序不一致——ROM 给出的
+  bucket 名大小写混用时用户会看到两段各自 alphabetical 的列表。改为大小写无关，
+  并补 `LibraryRepositoryTest` 7 用例（50 → 57；这是该纯逻辑自 R34 抽层后首次进测试网）
+- **ijk 空队列崩溃**（`IjkPlayerKernel`）：`setPlaylist(emptyList())` 时 `coerceIn(0, -1)` 抛
   IllegalArgumentException，加空队列短路
 
 ### 工程

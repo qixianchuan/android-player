@@ -23,6 +23,7 @@
 | P2 | 控制栏 15 个按钮 + 带权重进度条挤在一行：竖屏溢出后进度条被压到 0 宽、行尾按钮被裁掉 | 已修（两行 + 横向滚动） |
 | P3 | 平板两栏布局：右侧 `contentScroll` 与 `cacheBar` 都贴 parent 底部，列表最后一行被缓存栏盖住 | 已修（约束到 cacheBar 上方） |
 | P2 | `MainActivity` 1370 行巨石：13 个对话框/面板内联在 Activity 里 | 已修（抽 `ui/PlayerDialogs`，1357 → 1053 行） |
+| P3 | 本地库文件夹排序大小写敏感（`compareBy { it }` 是 String 自然序），与组内文件名排序不一致 | 已修 + 补 7 用例 |
 | P2 | `IjkPlayerKernel.setPlaylist(emptyList())` → `coerceIn(0, -1)` 抛异常 | 已修 |
 | P2 | CI 只跑 build+test，不跑 `lintDebug`（`abortOnError` 门禁实际只在本地生效） | 已修 |
 | P3 | 文档漂移：README 技术栈/阶段、ReconnectPolicyTest KDoc、06 草案接口签名、CHANGELOG"崩溃脱敏" | 已修 |
