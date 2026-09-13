@@ -41,3 +41,12 @@ UI 层只能类型分叉。按 06 草案 §四"差异能力走可选扩展"（Mu
   工具面板/滤镜对话框/收藏/历史/下载管理等对话框装配逻辑，属"UI 编排"而非可独立测试的关注点，
   继续拆收益递减——留待 V2.0 候选池评估（Compose 迁移可一并重排）。
 - R39（Robolectric 查证 + PositionStore >95% 清除规则用例）为 V1.5 下一轮。
+
+## 后记（2026-09-13）
+
+- 本文撰写时的"现 1345 行"已非现状：R45 走查完成拆解四（`ui/PlayerDialogs`，13 个
+  对话框/面板收口）与拆解五（`ui/LibraryAdapters`），MainActivity 降至 **约 932 行**，
+  拆解过程中的 lint baseline 搬移与 @UnstableApi 边界取舍见
+  [r45-code-review.md](r45-code-review.md) §9。
+- 本轮引入的 `exitFloat` 漏回接主 PlayerView 黑屏回归，已在评审后修复（commit 5501352）；
+  对应真机验收项见 [release.md](release.md) "R45 走查后的真机验收项"。
