@@ -16,7 +16,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # R45：该 action 默认只装 tools + platform-tools，**不装** platforms/build-tools
+      # （README 明确默认 packages 就是这两个）。此前 CI 要么直接失败、要么全靠 AGP
+      # 自动下载 compileSdk 36 所需组件——慢且受网络波动影响，改为显式声明。
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'tools platform-tools platforms;android-36 build-tools;36.0.0'
 
       - uses: gradle/actions/setup-gradle@v4
 
