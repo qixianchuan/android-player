@@ -18,8 +18,8 @@ import com.atomcode.androidplayer.kernel.TrackSelectable.TrackType
  * 只能锁到第 0 档（通常是码率最低那档），顺带把自适应码率切换关掉。
  *
  * 枚举策略（兼顾两类组的现实差异）：
- * - 组内展示名有区分度（多档清晰度、字幕变体）→ 逐条展开，override 精确落到该轨道；
- * - 组内展示名一致（同一语言的多编码档音轨）→ 只出一条，避免 UI 出现一串同名条目。
+ * - 组内展示名有区分度（多档清晰度、字幕变体、**带声道/码率的音轨**）→ 逐条展开，override 精确落到该轨道；
+ * - 组内展示名仍然完全一致（无法从 Format 区分，如标签与声道码率都缺失）→ 只出一条，避免 UI 一串同名条目。
  * 注：Media3 要求同一 TrackGroup 内各 Format 语言一致（`TrackGroup.verifyCorrectness`），
  * 因此"多语言音轨"天然是多组，仍是一条语言一条。
  *
@@ -41,9 +41,8 @@ object TrackSelectionMapper {
             val entries = (0 until count).map { index ->
                 index to labelOf(type, group.getTrackFormat(index))
             }
-            // 组内各轨展示名完全一致时只出一条：Media3 里"同一语言的多编码档音轨"同组、
-            // 展示名（语言）相同，逐条展开会让 UI 出现一串同名条目；而清晰度（1080p/720p）
-            // 或字幕变体这类有区分度的组照旧逐条展开。
+            // 组内展示名完全一致时只出一条（R50 起音轨展示名含声道/码率，故"多编码档"通常已可区分）；
+            // 兜底场景：Format 连语言、声道、码率都没有，展开只会得到一串同名条目。
             val collapsed = entries.map { it.second }.distinct().size <= 1
             if (collapsed) {
                 val (trackIndex, label) = entries.first()
@@ -115,15 +114,36 @@ object TrackSelectionMapper {
         else -> null
     }
 
-    /** 展示名：视频优先 Format.label 再退回分辨率；音频/字幕优先语言（对照原实现语义） */
+    /**
+     * 展示名：视频优先 Format.label 再退回分辨率；音频优先语言并附**声道布局与码率**
+     * （R50：同语言多编码档音轨此前展示名完全相同 → 被折叠成一条，用户选不到 5.1 / 高码率档）；
+     * 字幕优先 label 再退回语言。
+     */
     fun labelOf(type: TrackType, format: Format): String = when (type) {
         TrackType.VIDEO -> format.label?.takeIf { it.isNotBlank() }
             ?: "${format.width}x${format.height}"
-        TrackType.AUDIO -> format.language?.takeIf { it.isNotBlank() }
-            ?: format.label?.takeIf { it.isNotBlank() }
-            ?: "audio"
+        TrackType.AUDIO -> {
+            val base = format.language?.takeIf { it.isNotBlank() }
+                ?: format.label?.takeIf { it.isNotBlank() }
+                ?: "audio"
+            val extras = buildList {
+                channelLabel(format.channelCount)?.let { add(it) }
+                if (format.bitrate > 0) add("${format.bitrate / 1000}kbps")
+            }
+            if (extras.isEmpty()) base else "$base · ${extras.joinToString(" · ")}"
+        }
         TrackType.TEXT -> format.label?.takeIf { it.isNotBlank() }
             ?: format.language?.takeIf { it.isNotBlank() }
             ?: "subtitle"
+    }
+
+    /** 声道布局展示名（Format.channelCount 未设置时为 Format.NO_VALUE = -1 → null） */
+    private fun channelLabel(channels: Int): String? = when (channels) {
+        1 -> "单声道"
+        2 -> "立体声"
+        6 -> "5.1"
+        8 -> "7.1"
+        in 3..Int.MAX_VALUE -> "${channels}声道"
+        else -> null
     }
 }

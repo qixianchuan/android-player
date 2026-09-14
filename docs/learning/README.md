@@ -97,4 +97,5 @@
 | 2026-09-13 | v1.26 | **R46 文档轮**：新增《09-架构总览与模块地图》（分层模块地图/内核能力边界/测试地图 8 文件 57 用例/拆解轨迹/文档地图）；新增 docs/notes/README.md 索引；补本文件索引与迭代记录、04 进度表 R31~R45、07 迭代记录；清理 ROADMAP 重复章节 |
 | 2026-09-13 | v1.27 | **V1.8 遗留收口（R47+R48）**：R47 ijk 直播判定显式化（liveConfirmed，r45 §2 销项）；R48 CI 补 assembleRelease 门禁（r45 §4 销项）。沉淀 docs/notes/v1.8-live-gate.md |
 | 2026-09-14 | v1.28 | **R49 V1.8 增量走查**：发现并修复 R47 误删 `releasePlayer()`/`currentSource` 引入的 P0 泄漏与 P1 单项直播重连失效，另修 3 项（负 attempt 位移溢出/测试重复/CI gradle 版本漂移）；编译 + 57 用例全绿；沉淀 docs/notes/r49-code-review.md（含本机 `--daemon` 构建结论，09 §四命令模板已更新） |
+| 2026-09-14 | v1.29 | **R50 遗留清单收口（三项）**：崩溃日志脱敏（`util/CrashRedactor`）/ 音轨粒度细化（展示名带声道与码率）/ 直播判定时序边界（`ReconnectPolicy.isLiveStream` + onError 重算）；测试 57 → **68 用例全绿**；沉淀 docs/notes/r50-legacy-closure.md（含 `setAverageBitrate` javap 结论）；真机冒烟仍开放 |
 | 2026-09-13 | v1.27 | 本地接手线同步 R29~R46 后重启迭代：基线三连门禁（assembleDebug/test/lint）全绿；**V1.8 启动（R47~R48）**：R47 ijk 直播判定显式化（notes/v1.8-live-gate.md，遗留 §2 销项，ReconnectPolicyTest 迁移至 liveConfirmed 语义）+ R48 双流水线加 assembleRelease 门禁（遗留 §4 销项） |

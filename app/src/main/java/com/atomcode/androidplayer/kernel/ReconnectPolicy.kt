@@ -19,6 +19,18 @@ object ReconnectPolicy {
     const val BASE_DELAY_MS = 1_000L
     const val MAX_DELAY_MS = 8_000L
 
+    /**
+     * 直播判定（R50 修正时序边界）：
+     * - **prepared 之前**：时长未知，恒判非直播 → 点播起播失败不得被静默重连（R47 核心）；
+     * - **prepared 之后**：用实时 duration 判定（>0 点播 / <=0 直播）。
+     *
+     * 为什么在 onError 时要**重算**而不是只用 onPrepared 的快照：部分容器（moov 后置的 MP4）
+     * 在 prepared 时刻时长尚未就绪（读到 0），快照会把点播误判成直播；错误发生时若已能读到
+     * 有效时长，重算即自动纠正为"非直播"，错误照常上抛 UI。
+     */
+    fun isLiveStream(preparedOnce: Boolean, durationMs: Long): Boolean =
+        preparedOnce && durationMs <= 0L
+
     /** 重连决策：null = 放弃（非确认直播 / 超次数）；否则返回延迟毫秒 */
     fun nextDelay(attempt: Int, liveConfirmed: Boolean): Long? {
         if (!liveConfirmed) return null // 点播 / 时长未知：不上抛前先重连会吞错误

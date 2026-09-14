@@ -1,7 +1,9 @@
 package com.atomcode.androidplayer.kernel
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -44,5 +46,26 @@ class ReconnectPolicyTest {
     fun `gives up after max attempts`() {
         assertNull(ReconnectPolicy.nextDelay(ReconnectPolicy.MAX_ATTEMPTS, liveConfirmed = true))
         assertNull(ReconnectPolicy.nextDelay(ReconnectPolicy.MAX_ATTEMPTS + 5, liveConfirmed = true))
+    }
+
+    // —— R50：直播判定（isLiveStream），修"moov 后置容器 prepared 时读不到时长"的时序边界 ——
+
+    @Test
+    fun `unprepared source is never treated as live`() {
+        // prepared 之前时长未知：即使读到 0/-1 也不得判直播（R47 核心语义不可回退）
+        assertFalse(ReconnectPolicy.isLiveStream(preparedOnce = false, durationMs = 0L))
+        assertFalse(ReconnectPolicy.isLiveStream(preparedOnce = false, durationMs = -1L))
+    }
+
+    @Test
+    fun `prepared stream without duration counts as live`() {
+        assertTrue(ReconnectPolicy.isLiveStream(preparedOnce = true, durationMs = 0L))
+        assertTrue(ReconnectPolicy.isLiveStream(preparedOnce = true, durationMs = -1L))
+    }
+
+    @Test
+    fun `prepared source with duration is vod even if snapshot read zero earlier`() {
+        // moov 后置的 MP4：prepared 时刻时长未就绪（读到 0），错误发生时已就绪 → 重算纠正为非直播
+        assertFalse(ReconnectPolicy.isLiveStream(preparedOnce = true, durationMs = 600_000L))
     }
 }

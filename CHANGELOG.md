@@ -14,6 +14,29 @@
 ### 文档
 - 新增 notes/v1.8-live-gate.md；ROADMAP/04/learning README 同步
 
+## R50 遗留收口（2026-09-14）
+
+> 处理遗留清单中"无需真机即可解决"的三项（真机冒烟仍开放）。全部为纯逻辑改动，测试网 57 → 68 用例。
+
+### 新增
+- **崩溃日志脱敏**（`util/CrashRedactor` + `PlayerApp`）：落盘前掩掉设备级标识
+  （`/data/user/<n>/` → `<id>`、`/storage/emulated/<n>/`、宿主 `C:\Users\<name>\` → `<user>`），
+  包名/文件名/类名行号原样保留（可定位性优先）。为将来接入上报通道做好前置
+
+### 改进
+- **音轨粒度细化**（`TrackSelectionMapper.labelOf`）：音轨展示名附**声道布局与码率**
+  （`en · 立体声 · 128kbps`、`en · 5.1 · 384kbps`）——此前同语言多编码档展示名逐字相同被折叠成
+  一条，用户选不到 5.1/高码率档；现在可区分即逐条展开，展示名仍完全一致时保留折叠兜底
+
+### 修复
+- **直播判定时序边界**（`ReconnectPolicy.isLiveStream` + `IjkPlayerKernel`）：判定语义明确为
+  "prepared 之前恒非直播（R47 核心不回退）+ prepared 之后按实时时长判定"，并在 **onError 时重算**——
+  moov 后置的 MP4 在 prepared 时刻读不到时长（误判直播）的情况，错误发生时若时长已就绪即自动纠正为非直播
+
+### 验证
+- `assembleDebug` + `testDebugUnitTest` BUILD SUCCESSFUL；**9 文件 68 用例 / 0 失败 / 0 错误**
+- 报告：docs/notes/r50-legacy-closure.md（含 `Format.Builder` 无 `setBitrate`、须用 `setAverageBitrate` 的 javap 实测结论）
+
 ## R49 增量走查（V1.8 回归修复，2026-09-14）
 
 > 背景：v1.2 tag 后 V1.8 两轮（R47 直播门卫 / R48 CI release 门禁）的增量走查。

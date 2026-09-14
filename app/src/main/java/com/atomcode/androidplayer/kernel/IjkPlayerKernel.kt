@@ -59,6 +59,9 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     // 新源 prepare 重置——修 r45 遗留 §2"点播 prepared 前出错被误判直播静默重连"
     private var liveConfirmed = false
 
+    // R50：是否曾 prepared 成功——prepared 前时长恒未知，不允许据此判直播（R47 核心语义）
+    private var preparedOnce = false
+
     private var state: KernelState = KernelState.IDLE
         set(value) {
             field = value
@@ -121,7 +124,10 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         // 连播/重连每次都新建 IjkMediaPlayer 而旧实例永不 release（native 解码器与内存逐次泄漏）。
         releasePlayer()
         currentSource = source // R40：重连快照（单项路径 playlist 为空时回退用）
-        if (!keepLiveFlag) liveConfirmed = false // R47：新源重置；重连路径保留直播确认
+        if (!keepLiveFlag) {
+            liveConfirmed = false // R47：新源重置；重连路径保留直播确认
+            preparedOnce = false // R50：新源未 prepared，时长重新回到"未知"
+        }
         state = KernelState.PREPARING
         bufferedPercent = 0
 
@@ -148,8 +154,11 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         }
         p.setOnErrorListener { _, what, extra ->
             val category = mapErrorCategory(what)
-            // R40 直播自愈 + R47 显式门卫：仅"确认直播"的流在网络错误时退避重连；
-            // 点播与时长未知态一律上抛 UI（修复点播起播失败被静默重试）
+            // R40 直播自愈 + R47/R50 显式门卫：仅"确认直播"的流在网络错误时退避重连；
+            // 点播与时长未知态一律上抛 UI（修复点播起播失败被静默重试）。
+            // R50：此处用实时时长**重算**判定——moov 后置的 MP4 在 prepared 时可能读不到时长，
+            // 错误发生时若已就绪即自动纠正为"非直播"，不再静默重连。
+            liveConfirmed = ReconnectPolicy.isLiveStream(preparedOnce, currentDurationMsOrUnknown())
             val reconnectDelay = if (category == KernelError.Category.NETWORK) {
                 ReconnectPolicy.nextDelay(reconnectAttempt, liveConfirmed)
             } else {
@@ -183,8 +192,9 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         p.setOnPreparedListener {
             state = KernelState.READY
             reconnectAttempt = 0 // R40：起播成功，重连计数归零
-            // R47 显式直播判定：prepared 后读时长——>0 确认点播、<=0 确认直播
-            liveConfirmed = runCatching { p.duration <= 0L }.getOrDefault(false)
+            // R47/R50 显式直播判定：prepared 后读实时时长——>0 确认点播、<=0 确认直播
+            preparedOnce = true
+            liveConfirmed = ReconnectPolicy.isLiveStream(preparedOnce, currentDurationMsOrUnknown())
             val start = source.startPositionMs
             if (start > 0L) p.seekTo(start)
             if (pendingPlayWhenReady) {
@@ -221,6 +231,16 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     }
 
     // —— R40 直播重连（R47：判定改显式直播标志，见 ReconnectPolicy） ——
+
+    /**
+     * 当前实例时长（毫秒）：未就绪 / 实例已释放 / 异常时返回 -1（"时长未知"，按 <=0 处理）。
+     * R50 恢复此读取：R47 曾整体删掉"实时读时长"只留 prepared 快照，moov 后置的 MP4 便无法纠正判定。
+     */
+    private fun currentDurationMsOrUnknown(): Long = try {
+        player?.duration?.toLong() ?: -1L
+    } catch (_: IllegalStateException) {
+        -1L
+    }
 
     private val reconnectRunnable = Runnable {
         // 重连 = 换新实例重 prepare 当前项（ijk 实例不可复用，同 doPrepare 惯例）

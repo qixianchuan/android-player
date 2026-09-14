@@ -35,10 +35,16 @@ class TrackSelectionMapperTest {
             .setHeight(height)
             .build()
 
-    private fun audioFormat(language: String?): Format =
+    private fun audioFormat(language: String?, channelCount: Int = 0, bitrate: Int = 0): Format =
         Format.Builder()
             .setSampleMimeType(MimeTypes.AUDIO_AAC)
             .setLanguage(language)
+            .apply {
+                if (channelCount > 0) setChannelCount(channelCount)
+                // Media3 1.11 的 Builder 无 setBitrate（javap 实测），只有 average/peak；
+                // Format.bitrate 读取字段仍在，写入 averageBitrate 即等价
+                if (bitrate > 0) setAverageBitrate(bitrate)
+            }
             .build()
 
     private fun textFormat(language: String?): Format =
@@ -93,13 +99,44 @@ class TrackSelectionMapperTest {
 
     @Test
     fun `same label tracks inside a group collapse into one entry`() {
-        // 同语言多编码档（AAC 立体声 / AAC 5.1）：展示名相同，只出一条避免同名条目刷屏
+        // 兜底：展示名完全一致（语言、声道、码率都相同或都缺失）→ 只出一条，避免同名条目刷屏
         val tracks = tracksOf(group(audioFormat("en"), audioFormat("en")))
         val list = TrackSelectionMapper.availableTracks(tracks)
 
         assertEquals(1, list.size)
         assertEquals("en", list[0].label)
         assertEquals(0, list[0].trackIndex)
+    }
+
+    @Test
+    fun `audio renditions distinguished by channel or bitrate expand instead of collapsing`() {
+        // R50 细化：同语言多编码档音轨此前展示名逐字相同而被折叠成一条，用户选不到 5.1 / 高码率档；
+        // 展示名带上声道与码率后即可区分，两条都应展开且可分别选中
+        val tracks = tracksOf(
+            group(
+                audioFormat("en", channelCount = 2, bitrate = 128_000),
+                audioFormat("en", channelCount = 6, bitrate = 384_000),
+            )
+        )
+        val list = TrackSelectionMapper.availableTracks(tracks)
+
+        assertEquals(2, list.size)
+        assertEquals(listOf("en · 立体声 · 128kbps", "en · 5.1 · 384kbps"), list.map { it.label })
+        assertEquals(listOf(0, 1), list.map { it.trackIndex })
+    }
+
+    @Test
+    fun `audio label carries channel layout and bitrate when present`() {
+        assertEquals(
+            "zh · 5.1 · 256kbps",
+            TrackSelectionMapper.labelOf(TrackType.AUDIO, audioFormat("zh", channelCount = 6, bitrate = 256_000)),
+        )
+        assertEquals(
+            "en · 立体声",
+            TrackSelectionMapper.labelOf(TrackType.AUDIO, audioFormat("en", channelCount = 2)),
+        )
+        // 声道/码率缺失时退回纯语言（既有语义不变）
+        assertEquals("en", TrackSelectionMapper.labelOf(TrackType.AUDIO, audioFormat("en")))
     }
 
     @Test
