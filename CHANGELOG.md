@@ -14,6 +14,29 @@
 ### 文档
 - 新增 notes/v1.8-live-gate.md；ROADMAP/04/learning README 同步
 
+## R49 增量走查（V1.8 回归修复，2026-09-14）
+
+> 背景：v1.2 tag 后 V1.8 两轮（R47 直播门卫 / R48 CI release 门禁）的增量走查。
+> 走查发现 R47 的手工编辑误删了两行关键语句，引入 1 个 P0 与 1 个 P1 回归，已全部修复。
+
+### 修复
+- **`doPrepare` 丢失 `releasePlayer()`**（`IjkPlayerKernel`，P0）：换源/列表切集/连播自动切下一项/
+  重连共 6 个调用点每次都新建 `IjkMediaPlayer` 而旧实例永不释放 → native 解码器与内存逐次泄漏
+  （本地列表整组连播每集泄漏一个原生播放器）。已恢复调用与注释
+- **`currentSource` 丢失赋值**（P1）：该字段仍被 `reconnectRunnable` 读取（`playlist.getOrNull(index) ?: currentSource`），
+  赋值消失后恒为 null → **单项播放（直链 URL/单个本地文件）的直播重连永久失效**。已随上一条一并恢复
+- **`ReconnectPolicy.nextDelay` 负 attempt 位移溢出**（P3）：`shl` 负数按 64 取模 → 返回负延迟使退避失效；
+  改 `attempt.coerceIn(0, 3)`，并补负 attempt 用例
+- **`ReconnectPolicyTest` 断言重复**（P3）：三分态压成 boolean 后两条用例逐字相同；去重并在注释说明
+  "点播与未知态在 policy 层同表现，区分在内核层"
+- **CI gradle 版本漂移**（P2）：双流水线 `gradleVersion` 8.9 与项目基线（wrapper 8.11.1 / AGP 8.9.1 要求 ≥8.11.1）
+  冲突，新加的 release 门禁可能直接起不来；已改 8.11.1 并注明以 wrapper 为准
+
+### 验证
+- `assembleDebug` BUILD SUCCESSFUL（1m34s，APK 35.8MB）
+- `testDebugUnitTest` **8 文件 57 用例 / 0 失败 / 0 错误**
+- 报告：docs/notes/r49-code-review.md（含本机构建 `--no-daemon` 被沙箱杀、须用 `--daemon` 的环境结论）
+
 ## 文档轮（R46，2026-09-13）
 
 > 补齐 R31~R45 大改造后的结构文档（无代码变更）。

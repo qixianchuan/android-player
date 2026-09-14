@@ -15,15 +15,17 @@ class ReconnectPolicyTest {
 
     @Test
     fun `unset state never reconnects`() {
-        // R47 核心修复：prepared 前出错（时长未知）不静默重连，错误上抛 UI
+        // R47 核心修复：prepared 前出错（时长未知）不静默重连，错误上抛 UI。
+        // 注：policy 入参只有 liveConfirmed，故"确认点播"与"时长未知"在本层同表现（都 false），
+        // 二者的区分在内核层（IjkPlayerKernel.liveConfirmed 由 onPrepared 的 duration 判定）。
         assertNull(ReconnectPolicy.nextDelay(0, liveConfirmed = false))
         assertNull(ReconnectPolicy.nextDelay(2, liveConfirmed = false))
     }
 
     @Test
-    fun `vod never reconnects`() {
-        assertNull(ReconnectPolicy.nextDelay(0, liveConfirmed = false))
-        assertNull(ReconnectPolicy.nextDelay(2, liveConfirmed = false))
+    fun `negative attempt treated as first attempt`() {
+        // R49 review：attempt 为负时不得让 shl 溢出成负数延迟（退避会失效）
+        assertEquals(ReconnectPolicy.BASE_DELAY_MS, ReconnectPolicy.nextDelay(-1, liveConfirmed = true))
     }
 
     @Test

@@ -23,7 +23,9 @@ object ReconnectPolicy {
     fun nextDelay(attempt: Int, liveConfirmed: Boolean): Long? {
         if (!liveConfirmed) return null // 点播 / 时长未知：不上抛前先重连会吞错误
         if (attempt >= MAX_ATTEMPTS) return null
-        val delay = BASE_DELAY_MS shl attempt.coerceAtMost(3) // 1s,2s,4s(,8s)
+        // R49 review：attempt 钳到 0..3——负数移位在 Kotlin 里按 (n and 63) 取模，
+        // shl -1 会变成 shl 63 溢出为负延迟（postDelayed 负数 = 立即重连、退避失效）
+        val delay = BASE_DELAY_MS shl attempt.coerceIn(0, 3) // 1s,2s,4s(,8s)
         return delay.coerceAtMost(MAX_DELAY_MS)
     }
 }

@@ -167,10 +167,14 @@
 - [x] 工程收口（R45f）：`.devcontainer` 平台包 34 → 36（compileSdk 36 后容器内构建必失败）；
   CI 门禁补 `lintDebug`（`abortOnError` 此前只在本地生效）；README/设计草案文档同步
 
-### V1.8 遗留收口（R47~R48，2026-09-13 本地接手线）
+### V1.8 遗留收口（R47~R49，2026-09-13 本地接手线）
 - [x] ijk 直播判定显式化（R47）：ReconnectPolicy 改 liveConfirmed 三分态（未 prepared / 点播 / 确认直播），
   修 r45 遗留 §2 点播起播失败被静默重连；ReconnectPolicyTest 迁移至新语义（notes/v1.8-live-gate.md）
 - [x] CI 加 assembleRelease 门禁（R48）：双流水线补 R8 混淆路径回归网（遗留 §4 销项）
+- [x] **V1.8 增量走查与回归修复（R49）**：R47 手工编辑误删 `doPrepare` 的 `releasePlayer()` 与
+  `currentSource` 赋值 → 修掉 P0 原生播放器泄漏（换源/连播/重连 6 个调用点）与 P1 单项直播重连失效；
+  顺带修 ReconnectPolicy 负 attempt 位移溢出、测试重复用例、CI gradle 版本漂移（8.9→8.11.1）。
+  编译 + 57 用例全绿；沉淀 notes/r49-code-review.md（含本机 `--daemon` 构建结论）
 
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；

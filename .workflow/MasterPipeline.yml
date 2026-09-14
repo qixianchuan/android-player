@@ -15,7 +15,9 @@ stages:
         name: build_and_test
         displayName: assembleDebug + testDebugUnitTest + lintDebug + assembleRelease
         jdkVersion: '17'
-        gradleVersion: '8.9'
+        # R49：与项目基线对齐（wrapper 8.11.1；AGP 8.9.1 要求 Gradle >= 8.11.1，
+        # 此处给 8.9 会让 AGP 拒绝启动）。实际版本以 gradle/wrapper 为准。
+        gradleVersion: '8.11.1'
         commands:
           # 门禁一：debug 构建通过（含 Kotlin 编译与资源链接）
           - ./gradlew assembleDebug --no-daemon --stacktrace

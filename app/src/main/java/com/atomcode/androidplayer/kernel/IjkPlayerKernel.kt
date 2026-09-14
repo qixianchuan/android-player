@@ -116,6 +116,11 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     }
 
     private fun doPrepare(source: KernelMediaSource, keepLiveFlag: Boolean = false) {
+        // 换源前先释放旧实例（ijk 实例不可复用，官方推荐 reset/release 换新）。
+        // R49 review 修正：这两行在 R47 加 keepLiveFlag 参数时被误删——后果是换源/列表切集/
+        // 连播/重连每次都新建 IjkMediaPlayer 而旧实例永不 release（native 解码器与内存逐次泄漏）。
+        releasePlayer()
+        currentSource = source // R40：重连快照（单项路径 playlist 为空时回退用）
         if (!keepLiveFlag) liveConfirmed = false // R47：新源重置；重连路径保留直播确认
         state = KernelState.PREPARING
         bufferedPercent = 0
