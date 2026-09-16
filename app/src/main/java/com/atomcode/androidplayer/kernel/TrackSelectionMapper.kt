@@ -1,5 +1,6 @@
 package com.atomcode.androidplayer.kernel
 
+import android.annotation.SuppressLint
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.TrackSelectionOverride
@@ -118,7 +119,16 @@ object TrackSelectionMapper {
      * 展示名：视频优先 Format.label 再退回分辨率；音频优先语言并附**声道布局与码率**
      * （R50：同语言多编码档音轨此前展示名完全相同 → 被折叠成一条，用户选不到 5.1 / 高码率档）；
      * 字幕优先 label 再退回语言。
+     *
+     * 关于下面这行 `@SuppressLint`（R51 补）：`Format.bitrate` 在 media3 1.11 仍是
+     * `@UnstableApi`，而本项目的 lint 门禁是 `abortOnError = true` + baseline——
+     * **新增**用法会让 `lintDebug` 直接失败（R50 提交后 CI 门禁即为红，见走查报告 §1）。
+     * 这里选择在**调用点**显式豁免，而不是往 `lint-baseline.xml` 加条目：
+     * 基线的语义是"存量待清"，新增用法应当是一次就地可见、可被 review 的决定
+     * （符合 R41"新增按 Error 拦截"的约定）。media3 转稳后删掉这行注解即可。
+     * 另注：`Format.channelCount` 是稳定的，无需豁免。
      */
+    @SuppressLint("UnsafeOptInUsageError")
     fun labelOf(type: TrackType, format: Format): String = when (type) {
         TrackType.VIDEO -> format.label?.takeIf { it.isNotBlank() }
             ?: "${format.width}x${format.height}"

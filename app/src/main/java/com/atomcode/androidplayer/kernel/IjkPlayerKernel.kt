@@ -52,7 +52,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     @Volatile
     private var bufferedPercent = 0
 
-    // R40 直播重连：当前重连尝试数（prepared 成功归零；换源/释放清零）
+    // R40 直播重连：当前重连尝试数（prepared 成功归零；换源归零——R51 才真正补上，见 doPrepare）
     private var reconnectAttempt = 0
 
     // R47 显式直播标志（源级）：prepared 后确认无时长才置 true；重连路径保留，
@@ -127,6 +127,10 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         if (!keepLiveFlag) {
             liveConfirmed = false // R47：新源重置；重连路径保留直播确认
             preparedOnce = false // R50：新源未 prepared，时长重新回到"未知"
+            // R51 修正：字段注释一直写"换源/释放清零"，但代码只在 onPrepared 归零——
+            // 后果是"直播 A 退避到第 2 次后换到直播 B"，B 的首个网络错误直接按第 2 次退避（4s 而非 1s）。
+            // 这里补上换源复位；重连路径（keepLiveFlag=true）必须保留计数，否则退避永不推进。
+            reconnectAttempt = 0
         }
         state = KernelState.PREPARING
         bufferedPercent = 0
