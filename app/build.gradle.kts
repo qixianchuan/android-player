@@ -11,6 +11,19 @@ val releaseProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// R51 内核开关的**单一事实来源**：`-Pkernel=media3|ijk`（默认 media3）。
+// 它同时驱动两件事，从而不会脱节：
+//   ① buildConfigField → KernelFactory.USE_MEDIA3（代码侧选内核）
+//   ② packaging.jniLibs.excludes → 是否打包 ijk 的 .so（native 侧）
+// 背景：此前开关是 KernelFactory 里的 `const val`，而 native 库不归 R8 管——USE_MEDIA3=true 时
+// R8 已把 IjkPlayerKernel 整个类删掉，包里却仍背着 13.6MB 的 libijk*.so（占 release APK 76%）。
+// 详见 docs/notes/r51-code-review.md F8。
+val kernelName = (findProperty("kernel") as String?)?.lowercase() ?: "media3"
+require(kernelName == "media3" || kernelName == "ijk") {
+    "未知的 -Pkernel=$kernelName（可选：media3 / ijk）"
+}
+val useMedia3Kernel = kernelName == "media3"
+
 android {
     namespace = "com.atomcode.androidplayer"
     // R30 平台合规：Google Play 自 2026-08-31 起新提交须 targetSdk 36（存量 ≥35）
@@ -22,6 +35,19 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "1.2.0"
+        // R51：内核开关经 BuildConfig 注入（KernelFactory 读它）——与下面的 jniLibs 排除同源
+        buildConfigField("boolean", "USE_MEDIA3_KERNEL", useMedia3Kernel.toString())
+    }
+
+    packaging {
+        jniLibs {
+            // R51：Media3 内核下 ijk 的 native 库是纯死载荷（R8 已删掉 IjkPlayerKernel 整个类），
+            // 排除后 release APK 由 18.0MB 降到约 4.4MB。传 -Pkernel=ijk 构建 ijk 版本时自动恢复打包。
+            // 注意：只排除 .so；ijk 的 Java 层保留——IjkPlayerKernel.kt 仍要能编译（见 r51-code-review.md F8）。
+            if (useMedia3Kernel) {
+                excludes += "lib/**/libijk*.so"
+            }
+        }
     }
 
     signingConfigs {
