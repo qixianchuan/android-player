@@ -18,6 +18,7 @@ CI 一推就会在门禁三挂掉。
 | F2 | P3 | `reconnectAttempt` 注释称"换源清零"但代码从不复位 | 换源后首个网络错误退避档位偏高（4s 而非 1s） | 已修 |
 | F3 | P3 | 5 条 lint 基线条目失配（R45 拆解五的遗留） | lint 报 5 个"新增" warning（不拦构建，但污染报告） | 已修（重落基线） |
 | F4 | P3 | 文档数字漂移：README 写"8 文件 57 用例"（实际 9/68）、release.md 写"存量 65 处"（实际 63） | 接手者按错数字判断现状 | 已修 |
+| F5 | P3 | `CrashRedactor` 只掩 Windows 家目录，Unix 形态（`/home/`、`/Users/`）漏掩 | 与其自称的"宿主/构建机用户名"目标不符；CI 是 ubuntu、开发者可能用 macOS | 已修 + 补 4 用例 |
 
 ## 详细发现
 
@@ -91,6 +92,29 @@ R45 拆解五把两个 Adapter 移出 `MainActivity` 后，`NotifyDataSetChanged
 
 **修复**：两处改为实测值，并在 release.md 注明"数字随修复递减，不要写死"。
 
+### F5（P3）· `CrashRedactor` 的家目录覆盖只有 Windows 一半
+
+`CrashRedactor` 的 KDoc 与 R50 笔记都声称掩的是"**宿主/构建机用户名**"，
+但实现只写了 `C:\Users\<name>\` 一条：
+
+```kotlin
+private val HOST_HOME = Regex("""([A-Za-z]:\\Users\\)[^\\]+(\\?)""")
+```
+
+而本项目 `.github/workflows/build.yml` 跑在 **ubuntu**、`.devcontainer` 也是 Linux 镜像，
+开发者也完全可能用 macOS——`/home/<name>/`、`/Users/<name>/` 同样会把用户名带进日志。
+即"目标写了、路径没走通"（R45 走查最常命中那一类）。
+
+**修复**：补 `HOST_HOME_UNIX`（覆盖 `/home/` 与 `/Users/`），Windows 形态改为
+`RegexOption.IGNORE_CASE`（栈里可能出现小写盘符/目录名）。两点设计取舍写进了代码注释：
+
+- Unix 规则用 `(^|[\s(])` **锚定到路径起点**（行首/空白后/栈帧左括号后），
+  否则 `/storage/emulated/0/home/video.mp4` 这类"应用侧恰好有 home 目录段"的路径会被误伤、
+  掩掉文件名片段——脱敏不得妨碍排障；
+- 为这条取舍专门加了回归用例 `app side directory literally named home is not over-redacted`。
+
+测试 6 → 10 用例（Linux/macOS 家目录、大小写不敏感、防误伤守卫）。
+
 ## 已核查、确认不是问题的项（避免误报）
 
 - **R49 的 D1/D2 修复确实到位**：`doPrepare` 开头 `releasePlayer()` 与 `currentSource = source`
@@ -103,6 +127,7 @@ R45 拆解五把两个 Adapter 移出 `MainActivity` 后，`NotifyDataSetChanged
   造成的负延迟。
 - **`CrashRedactor` 的三条正则**：多用户号 / `emulated` 用户号 / 宿主用户名；
   `/data/data`（包名）与文件名有意保留——文档已明确这是"可定位性优先"的取舍，非疏漏。
+  （覆盖范围不足的问题见 F5，已补；取舍本身成立。）
 - **他们的测试断言成立**：`TrackSelectionMapperTest` 用 `setAverageBitrate` 写入、生产代码读
   `format.bitrate`——68 用例全绿说明这条等价关系在 1.11 上实测成立（他们注释里的 javap 结论对）。
 - **`Format.channelCount` 是稳定 API**：同一次 lint 运行只标记了 `bitrate`，`channelCount` 未被标记。
@@ -123,8 +148,9 @@ R45 拆解五把两个 Adapter 移出 `MainActivity` 后，`NotifyDataSetChanged
 |---|---|---|
 | `:app:lintDebug` | **FAILED**（2 errors） | **BUILD SUCCESSFUL**（0 error） |
 | `:app:assembleDebug` | SUCCESSFUL | SUCCESSFUL |
-| `:app:testDebugUnitTest` | SUCCESSFUL | SUCCESSFUL（9 文件 68 用例 / 0 失败） |
+| `:app:testDebugUnitTest` | SUCCESSFUL | SUCCESSFUL（9 文件 **72** 用例 / 0 失败） |
 | `:app:updateLintBaseline` | — | 条目 118 → 118，类型分布零差异 |
+| `:app:assembleRelease` | — | SUCCESSFUL（R8 + shrinkResources） |
 
 ## 迭代记录
 

@@ -17,15 +17,20 @@
 - **5 条 lint 基线条目失配（P3，R45 拆解五遗留）**：Adapter 移出 MainActivity 后其告警换了文件，
   lint 报 5 个"新增"warning（warning 不拦构建故当时未察觉）。修：重落基线，**核对为纯等价迁移**
   （条目 118 不变、类型分布零差异，仅 MainActivity 75→70 / LibraryAdapters +5）
-- **文档数字漂移（P3）**：README 的测试数（8 文件 57 用例 → 9 文件 68 用例）、
+- **文档数字漂移（P3）**：README 的测试数（8 文件 57 用例 → 9 文件 72 用例）、
   release.md 的基线条目数（65 → 63）改为实测值
+- **崩溃脱敏的家目录覆盖补全（P3）**：`CrashRedactor` 自称掩"宿主/构建机用户名"，实现却只有
+  Windows 形态 `C:\Users\<name>\`；CI 是 ubuntu、开发者可能用 macOS，`/home/<name>/` 与
+  `/Users/<name>/` 同样会带出用户名。补齐两种 Unix 形态 + Windows 改大小写不敏感；
+  Unix 规则锚定到路径起点，避免误伤 `/storage/emulated/0/home/...` 这类应用侧路径
+  （脱敏不得妨碍排障），并加防误伤回归用例。测试 6 → 10
 
 ### 流程
 - **本地验证命令必须含 `lintDebug`**：R49/R50 两轮的验证记录都只跑 `assembleDebug + testDebugUnitTest`，
   F1 因此连续两轮没被发现——已写入 `docs/notes/release.md` 作为固定约定
 
 ### 验证
-- 修复后四道门禁全绿：`assembleDebug` / `testDebugUnitTest`（9 文件 68 用例）/ `lintDebug`（0 error）/ `assembleRelease`
+- 修复后四道门禁全绿：`assembleDebug` / `testDebugUnitTest`（9 文件 72 用例）/ `lintDebug`（0 error）/ `assembleRelease`
 - 报告：docs/notes/r51-code-review.md
 
 ## V1.8（遗留收口，R47~R48，2026-09-13）

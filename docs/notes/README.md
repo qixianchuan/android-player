@@ -8,7 +8,7 @@
 | 你要做什么 | 先看这篇 | 内容 |
 |---|---|---|
 | **接手遗留项 / 看哪些坑已收口** | [r50-legacy-closure.md](r50-legacy-closure.md) | R50：崩溃脱敏 / 音轨粒度细化 / 直播判定时序边界三项收口；`setAverageBitrate` javap 结论 |
-| **审查新提交 / 接手别人的改动** | [r51-code-review.md](r51-code-review.md) | R51：审 R46~R50 增量——**lint 门禁在 HEAD 上是红的**（P0，根因是验证漏跑 lint）+ 重连计数不复位 / 基线失配 / 文档数字漂移 |
+| **审查新提交 / 接手别人的改动** | [r51-code-review.md](r51-code-review.md) | R51：审 R46~R50 增量——**lint 门禁在 HEAD 上是红的**（P0，根因是验证漏跑 lint）+ 重连计数不复位 / 基线失配 / 脱敏漏 Unix 家目录 / 文档数字漂移 |
 | | [r49-code-review.md](r49-code-review.md) | R49：审 V1.8 增量（发现的 P0 泄漏与 P1 重连失效 + 修法）+ **本机构建 `--daemon` 结论** |
 | 升级 Media3 / 排查 "incompatible version of Kotlin" | [media3-1.11-upgrade.md](media3-1.11-upgrade.md) | R31/R32：跨 7 minor 升级（零代码适配）+ 三项官方红利变现（官方抽帧/DefaultPreloadManager/mute）+ **javap 离线查证路径** |
 | 改架构 / 拆 MainActivity / 纠结要不要引 DI | [v1.3-architecture-notes.md](v1.3-architecture-notes.md) | R33~R35：可测性重构（抽纯函数）→ 拆媒体库层/会话层；DI 决策=手动注入 |
