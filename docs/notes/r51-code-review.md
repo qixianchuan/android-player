@@ -21,7 +21,7 @@ CI 一推就会在门禁三挂掉。
 | F5 | P3 | `CrashRedactor` 只掩 Windows 家目录，Unix 形态（`/home/`、`/Users/`）漏掩 | 与其自称的"宿主/构建机用户名"目标不符；CI 是 ubuntu、开发者可能用 macOS | 已修 + 补 4 用例 |
 | F6 | P2 | 下载**失败态无法重试**：管理对话框只给"删除"，播放器"下载"按钮只提示"已在下载列表" | 下载失败后用户只能删掉再加一遍；且**直觉修法（加"继续"走 resumeDownloads）是假按钮** | 已修（改用重新 addDownload）+ 消掉 2 条遗留基线 |
 | F7 | P3 | `EffectRenderView` 的 Surface 交接竞态（两个方向都捕获了易失对象） | 关滤镜/EGL 重建窗口内内核被挂回已释放或已停用的 Surface → 黑屏 | 已修 |
-| F8 | P2 | release APK 里 **76%（13.6MB）是永远用不到的 ijk native 库** | 包体 18.0MB → 理论可降到 ~4.4MB；R8 已证明 ijk 内核是死代码 | **已测量，建议**（改动会破坏"改一处常量换内核"的既定工作流，见下） |
+| F8 | P2 | release APK 里 **76%（13.6MB）是永远用不到的 ijk native 库** | 包体 18.0MB → **实测降到 4.2MB**（−76%）；R8 已证明 ijk 内核是死代码 | 已修（开关提为 Gradle 属性，代码侧与 native 打包同源；双向构建均实测） |
 | F9 | P3 | `PlayerDialogs.Host` 的 `var effectEnabled` 其 setter 从未被调用 | 暴露了一个不存在的写入口（R8 usage.txt 反查 + grep 双重确认） | 已修（收窄为 `val`） |
 
 ## 详细发现
@@ -187,7 +187,7 @@ Activity 接着把内核挂回 PlayerView），这个迟到的 post 会把内核
 严重度定为 P3：需要 EGL 上下文重建（后台被回收、GPU 驱动重置、多窗口尺寸变化等）与用户操作
 落在同一个 post 窗口内才会命中，概率低；但命中表现是黑屏，且属于"文件自己声明的不变量没被满足"。
 
-### F8（P2，已测量未改）· release 包里 76% 是永远用不到的 ijk native 库
+### F8（P2，已修）· release 包里 76% 是永远用不到的 ijk native 库
 
 审 R8 产物时顺手查了 `usage.txt`（此前只归档 `mapping.txt`，没人看这个），发现：
 
@@ -211,23 +211,41 @@ com.atomcode.androidplayer.kernel.IjkPlayerKernel$textureListener$1
 
 分 ABI 看：x86_64 6.5MB、arm64-v8a 4.4MB、armeabi-v7a 3.3MB。
 
-**为什么我没有直接改**：项目文档（06 草案 §五）把双内核设计成"**换内核只改工厂一处**"。
-若默认排除 ijk 的 `.so`，那么"把 `USE_MEDIA3` 改成 false 再编译"这条既定路径就会产出
-**能编译、一运行就 UnsatisfiedLinkError** 的包——等于用一个隐蔽的坑换 13.6MB。
-这类"构建策略与源码开关脱节"的风险，不该由一次走查单方面改掉。
+**为什么不能"在 Gradle 里排除 `.so` 就完事"**：项目文档（06 草案 §五）把双内核设计成
+"**换内核只改工厂一处**"。若单方面排除 ijk 的 `.so`，那么"把 `USE_MEDIA3` 改成 false 再编译"
+这条既定路径就会产出**能编译、一运行就 UnsatisfiedLinkError** 的包——等于用一个隐蔽的坑换 13.6MB。
 
-**建议（按推荐度）**：
-1. **单一事实来源**：把开关提成 Gradle 属性（如 `-Pkernel=ijk`），用它**同时**驱动
-   `buildConfigField`（`KernelFactory` 读 `BuildConfig`）与
-   `packaging { jniLibs { if (useMedia3) excludes += "lib/**/libijk*.so" } }`。
-   这样换内核只需传属性，native 打包自动跟随，不会再脱节；顺带可把
-   `-keep class tv.danmaku.ijk.media.player.**`（现保留约 360 个 ijk Java 类，见 mapping.txt）
-   也条件化，dex 侧同样瘦身。
-2. **最小改动**：保留现状，但在 release 构建里加一道 Gradle 校验——源码常量与属性不一致时直接
-   失败并提示"改了开关就必须同时改打包策略"，把坑变成显式报错。
+**修复（单一事实来源）**：把开关从源码常量提为 Gradle 属性 `-Pkernel=media3|ijk`（默认 media3），
+**用它同时驱动两侧**：
+
+```kotlin
+// app/build.gradle.kts
+val kernelName = (findProperty("kernel") as String?)?.lowercase() ?: "media3"
+require(kernelName == "media3" || kernelName == "ijk") { "未知的 -Pkernel=$kernelName（可选：media3 / ijk）" }
+val useMedia3Kernel = kernelName == "media3"
+
+defaultConfig { buildConfigField("boolean", "USE_MEDIA3_KERNEL", useMedia3Kernel.toString()) }
+packaging { jniLibs { if (useMedia3Kernel) excludes += "lib/**/libijk*.so" } }
+```
+`KernelFactory.USE_MEDIA3` 改为读 `BuildConfig.USE_MEDIA3_KERNEL`——源码里再没有"能改的开关"，
+内核选择与 native 打包策略由同一个属性决定，结构上不可能脱节。
+
+**验证（三项，全部实测）**：
+
+| 检查 | 结果 |
+|---|---|
+| 默认（media3）release APK | ijk `.so` 数 **0**；体积 **18.0MB → 4.2MB（−76%）** |
+| `-Pkernel=ijk` 构建 | BUILD SUCCESSFUL，debug APK 含全部 9 个 `libijk*.so`（3 ABI × 3 库） |
+| 生成的 BuildConfig | `-Pkernel=ijk` → `USE_MEDIA3_KERNEL = false`；默认 → `= true` |
+| 非法属性值 | 立即失败并提示"未知的 -Pkernel=foo（可选：media3 / ijk）" |
+
+**保留项（有意）**：只排除 `.so`，ijk 的 Java 层与 `-keep tv.danmaku.ijk.**` 保留——
+`IjkPlayerKernel.kt` 仍要能编译，`-Pkernel=ijk` 的包也必须完整可用。ijk 的 Java 类约 360 个，
+dex 增量远小于 13.6MB 的 native 库；若要连 Java 层一起条件化，需把 `IjkPlayerKernel.kt`
+也按变体排除出编译，复杂度不值得。
 
 **顺带一条方法论**：`usage.txt` 是**免费的死代码/未用成员信号源**，与 `mapping.txt` 一起归档、
-偶尔扫一眼很划算——F9 就是这么找出来的。建议写进 `release.md` 的 R8 小节。
+偶尔扫一眼很划算——F8、F9 都是这么找出来的。已写进 `release.md` 的 R8 小节。
 
 ### F9（P3）· `PlayerDialogs.Host` 暴露了一个不存在的写入口
 

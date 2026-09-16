@@ -41,12 +41,15 @@
 - **`PlayerDialogs.Host` 收窄为只读（P3）**：R8 `usage.txt` 反查 + grep 双重确认，`var effectEnabled`
   的 setter 从未被调用（对话框只读不写渲染模式开关），改 `val` 以免暴露一个不存在的写入口
 
-### 待决策（已测量，未改动）
-- **release 包 76% 是死载荷（P2）**：`usage.txt` 显示 R8 已把 `IjkPlayerKernel` 整个类删除
-  （`USE_MEDIA3` 为 const → else 分支是死代码），但 native 库不归 R8 管——APK 18.0MB 中
-  **13.6MB 是 ijk 的 `.so`**（3 个 ABI）。**没有直接排除**：那会破坏"换内核只改工厂一处"的既定
-  工作流（改常量后得到能编译但一跑就 UnsatisfiedLinkError 的包）。建议按 r51-code-review.md F8
-  的"单一事实来源"方案（Gradle 属性同时驱动 buildConfigField 与 jniLibs.excludes）处理
+### 包体（P2）
+- **release APK 18.0MB → 4.2MB（−76%）**：`usage.txt` 显示 R8 早已把 `IjkPlayerKernel` 整个类
+  当死代码删除（`USE_MEDIA3` 为 const → else 分支不可达），**但 native 库不归 R8 管**——
+  包里仍躺着 13.6MB 的 `libijk*.so`。修法：把内核开关从源码常量提为 Gradle 属性
+  `-Pkernel=media3|ijk`（默认 media3），由它**同时**驱动 `buildConfigField` 与
+  `packaging.jniLibs.excludes`，代码侧选择与 native 打包策略同源、结构上不会脱节。
+  实测：默认包 ijk `.so` 数为 0；`-Pkernel=ijk` 构建成功且 9 个 `.so` 全部回来；
+  非法属性值直接报错。**没有**简单粗暴地排除 `.so`——那会让"改一处常量换内核"的既定
+  工作流产出一运行就 UnsatisfiedLinkError 的包
 
 ### 流程
 - **本地验证命令必须含 `lintDebug`**：R49/R50 两轮的验证记录都只跑 `assembleDebug + testDebugUnitTest`，

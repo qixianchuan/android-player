@@ -3,7 +3,7 @@
 通用 Android 视频播放器（本地视频 + 网络 URL 全能播放）。
 
 - **技术栈**：Kotlin + Android View 体系
-- **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，编译期开关）+ Cast（投屏第三内核）
+- **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，`-Pkernel=ijk` 切换）+ Cast（投屏第三内核）
 - **当前阶段**：**v1.8（R1~R51 迭代全部完成）**——R45 全仓走查修掉清晰度切换/通知权限等真问题，
   随后拆解四/五把对话框与列表 Adapter 移出 Activity，R46~R50 补架构地图、显式直播门卫、
   崩溃脱敏与音轨粒度，R51 走查补齐 lint 门禁缺口；当前测试 **9 文件 72 用例**

@@ -13,9 +13,11 @@
 - **usage.txt 也值得扫一眼**（R51 补充）：同一目录下的 `usage.txt` 列出 R8 **删除**的类与成员，
   是免费的死代码/未用成员信号源——R51 靠它发现①ijk 内核整个类被删（但 13.6MB native 库仍在包里，
   见 r51-code-review.md F8）②`PlayerDialogs.Host` 有个从未被调用的 setter（F9）
-- **已知的包体问题（R51 测量，待决策）**：release APK 18.0MB 中 13.6MB（76%）是 ijk 的 native 库，
-  而 `KernelFactory.USE_MEDIA3 = true` 已让 ijk 内核成为 R8 死代码。**不要**简单排除 `.so`——
-  那会破坏"换内核只改工厂一处"的既定工作流；正确做法见 r51-code-review.md F8 的"单一事实来源"建议
+- **已知的包体问题（R51，已解决）**：此前 release APK 18.0MB 中 13.6MB（76%）是 ijk 的 native 库，
+  而 `KernelFactory.USE_MEDIA3 = true` 已让 ijk 内核成为 R8 死代码。R51 把内核开关提为
+  Gradle 属性 `-Pkernel=media3|ijk`（默认 media3），由它**同时**驱动 `buildConfigField`
+  与 `packaging.jniLibs.excludes`——**实测 release 18.0MB → 4.2MB（−76%）**，
+  且 `-Pkernel=ijk` 仍能完整打包（9 个 `.so` 全部回来）。详见 r51-code-review.md F8
 - 已知警告（无功能影响）：R8 解析 Kotlin metadata 报 warning——Kotlin 2.2.10 比 AGP 8.9.1 内置 R8 新，
   仅损失 Kotlin 元数据级优化；AGP 升级时自愈
 

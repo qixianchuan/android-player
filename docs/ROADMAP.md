@@ -184,6 +184,9 @@
   （与本节 §三"三绿方可提交"的约定相悖）。修：调用点 `@SuppressLint` 豁免（不扩 baseline）、
   `reconnectAttempt` 换源复位、重落基线（清 R45 拆解五的 5 条失配）、文档数字纠偏。
   四道门禁复跑全绿；沉淀 notes/r51-code-review.md
+- [x] **R51 包体收口**：内核开关由源码常量提为 Gradle 属性 `-Pkernel=media3|ijk`，
+  同时驱动 `buildConfigField` 与 `jniLibs.excludes`（代码侧与 native 打包同源）；
+  release APK **18.0MB → 4.2MB（−76%）**，`-Pkernel=ijk` 仍可完整打包（实测）
 
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
