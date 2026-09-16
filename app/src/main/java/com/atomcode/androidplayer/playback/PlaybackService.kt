@@ -1,5 +1,6 @@
 package com.atomcode.androidplayer.playback
 
+import android.app.PendingIntent
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -86,7 +87,21 @@ class PlaybackService : MediaSessionService() {
         )
         val manager = builder.build()
         preloadManager = manager
-        mediaSession = MediaSession.Builder(this, player).build()
+        // R51：必须挂 sessionActivity——否则**点媒体通知不回 App**。media3 的
+        // DefaultMediaNotificationProvider 只在 sessionActivity 非空时才 setContentIntent；
+        // 同一字段也是系统媒体控件 / 车机 / 手表"打开应用"入口的依据。
+        // SINGLE_TOP：App 已在前台时不叠一个新 MainActivity 实例（本 Activity 是默认 standard
+        // 启动模式），已存在则走 onNewIntent 复用。
+        val sessionActivity = PendingIntent.getActivity(
+            this,
+            /* requestCode = */ 0,
+            Intent(this, com.atomcode.androidplayer.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        mediaSession = MediaSession.Builder(this, player)
+            .setSessionActivity(sessionActivity)
+            .build()
     }
 
     /** 把播放队列增量同步进预加载管理器：新增项按其队列下标作为 rankingData 加入，消失项移除 */
