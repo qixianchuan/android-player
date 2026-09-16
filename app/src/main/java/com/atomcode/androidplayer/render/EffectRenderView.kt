@@ -128,11 +128,18 @@ class EffectRenderView @JvmOverloads constructor(
     /**
      * 内核接线：GL Surface 就绪（或早已就绪）时回调 attach，主线程执行。
      * 重复调用以最后一次为准；EGL 上下文重建后会再次回调（Surface 换新）。
+     *
+     * R51：**Surface 与 attachAction 都在 post 执行时才取**。两个方向都要防：
+     * - 捕获 Surface：若 post 与执行之间发生 EGL 上下文重建，捕获的就是**已被释放的旧 Surface**；
+     * - 捕获 attachAction：若期间调用了 [deactivate]（用户关滤镜），捕获的旧动作会把内核
+     *   重新挂回本视图，而主界面此时显示 PlayerView → 黑屏。
      */
     fun attachKernel(attach: (Surface) -> Unit) {
         attachAction = attach
-        effectRenderer.existingSurface()?.let { s ->
-            mainHandler.post { attachAction?.invoke(s) }
+        if (effectRenderer.existingSurface() != null) {
+            mainHandler.post {
+                effectRenderer.existingSurface()?.let { s -> attachAction?.invoke(s) }
+            }
         }
     }
 
@@ -265,9 +272,12 @@ class EffectRenderView @JvmOverloads constructor(
             uTemperatureLoc = GLES20.glGetUniformLocation(program, "uTemperature")
             sTextureLoc = GLES20.glGetUniformLocation(program, "sTexture")
 
-            // EGL 上下文重建场景：旧纹理 id 已失效，先释放旧 ST 再新建
-            st?.release()
-            surface?.release()
+            // EGL 上下文重建场景：旧纹理 id 已失效，先释放旧 ST 再新建。
+            // R51：注意顺序——**先建新的、把字段指向新对象，再释放旧的**。原实现先 release 再赋值，
+            // 中间存在一个窗口：主线程此时调 attachKernel/existingSurface() 会拿到**已释放的
+            // Surface** 交给内核 → 黑屏。字段是 @Volatile 且只被主线程读，重排后读到的永远是有效对象。
+            val oldSt = st
+            val oldSurface = surface
 
             val tex = IntArray(1)
             GLES20.glGenTextures(1, tex, 0)
@@ -284,10 +294,17 @@ class EffectRenderView @JvmOverloads constructor(
             st = newSt
             surface = Surface(newSt)
 
-            val action = attachAction
+            // 新对象已就位，现在释放旧的（旧 ST 的帧回调随之失效）
+            oldSurface?.release()
+            oldSt?.release()
+
+            // R51：**必须在 post 真正执行时再读 attachAction**，不能把 action 捕获进来——
+            // 否则 post 与执行之间若调用了 deactivate()（用户关闭滤镜），捕获的旧 action 会把
+            // 内核重新挂回本视图的 Surface，而主界面此时显示的是 PlayerView → 黑屏。
+            // attachKernel 本来就是"执行时再读"的写法，这里与之对齐。
             val s = surface
-            if (action != null && s != null) {
-                mainHandler.post { action(s) }
+            if (s != null) {
+                mainHandler.post { attachAction?.invoke(s) }
             }
         }
 
