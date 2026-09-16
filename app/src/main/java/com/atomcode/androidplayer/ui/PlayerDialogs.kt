@@ -43,8 +43,10 @@ class PlayerDialogs(
     interface Host {
         val effectView: EffectRenderView
         val playerView: PlayerView
-        /** 滤镜模式开关（渲染路径选择，归 Activity 所有） */
-        var effectEnabled: Boolean
+        /** 滤镜模式开关（渲染路径选择，归 Activity 所有）；本类只读不写——
+         *  R51 由 R8 usage.txt 反查确认：原先写成 var 后其 setter 从未被调用（被 R8 整个删掉），
+         *  收窄为 val 以免暴露一个不存在的写入口 */
+        val effectEnabled: Boolean
         val castMode: Boolean
         val floatMode: Boolean
         fun playUrl(url: String, mimeType: String? = null)

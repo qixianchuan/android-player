@@ -88,9 +88,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         PlayerDialogs(this, session, favoritesStore, object : PlayerDialogs.Host {
             override val effectView: EffectRenderView get() = binding.effectView
             override val playerView: PlayerView get() = binding.playerView
-            override var effectEnabled: Boolean
-                get() = this@MainActivity.effectEnabled
-                set(value) { this@MainActivity.effectEnabled = value }
+            override val effectEnabled: Boolean get() = this@MainActivity.effectEnabled
             override val castMode: Boolean get() = this@MainActivity.castMode
             override val floatMode: Boolean get() = floatController.floatMode
             override fun playUrl(url: String, mimeType: String?) =
