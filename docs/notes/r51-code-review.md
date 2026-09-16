@@ -23,6 +23,8 @@ CI 一推就会在门禁三挂掉。
 | F7 | P3 | `EffectRenderView` 的 Surface 交接竞态（两个方向都捕获了易失对象） | 关滤镜/EGL 重建窗口内内核被挂回已释放或已停用的 Surface → 黑屏 | 已修 |
 | F8 | P2 | release APK 里 **76%（13.6MB）是永远用不到的 ijk native 库** | 包体 18.0MB → **实测降到 4.2MB**（−76%）；R8 已证明 ijk 内核是死代码 | 已修（开关提为 Gradle 属性，代码侧与 native 打包同源；双向构建均实测） |
 | F9 | P3 | `PlayerDialogs.Host` 的 `var effectEnabled` 其 setter 从未被调用 | 暴露了一个不存在的写入口（R8 usage.txt 反查 + grep 双重确认） | 已修（收窄为 `val`） |
+| F10 | P2 | 清单无 `usesCleartextTraffic`/NSC → **明文 HTTP 流被平台拦掉** | README 宣称"网络 URL 全能播放"，但 NAS/局域网的 `http://` 点播一律失败（表现为笼统的 NETWORK 错误） | 已修（显式放开，附权衡说明与回退方式） |
+| F11 | P2 | `MediaSession` 未设 `sessionActivity` → **点媒体通知不回 App** | 通知栏控制里"点通知回前台"这条最基础的路径失效；系统媒体控件/车机的"打开应用"入口同理 | 已修（挂 PendingIntent + SINGLE_TOP） |
 
 ## 详细发现
 
@@ -262,6 +264,59 @@ grep 复核（独立证据）：`PlayerDialogs` 里 `host.effectEnabled` 只出�
 
 **修复**：`Host.effectEnabled` 收窄为 `val`，MainActivity 的匿名实现同步去掉 setter。
 
+### F10（P2）· 明文 HTTP 被平台拦掉：宣称的"网络 URL 全能播放"对 `http://` 不成立
+
+这轮换了个角度——不读代码，直接 `aapt2 dump xmltree` 读**合并后的 release 清单**查安全/功能开关，
+结果发现应用级开关里只有 `allowBackup`：
+
+```
+A: android:allowBackup=true
+（没有 usesCleartextTraffic，也没有 networkSecurityConfig）
+```
+
+而 `targetSdk = 36`：**Android 9（API 28）起 cleartext HTTP 默认被禁止**。链条于是断在中间：
+
+| 环节 | 现状 |
+|---|---|
+| README | 宣称"本地视频 + **网络 URL 全能播放**"、"自定义地址输入" |
+| UI | `etUrl` 接受任意字符串，只按扩展名猜 MIME，不拦协议 |
+| `SeekFrameFetcher` | 明确把 `http://` 当受支持协议（缩略图走官方抽帧路径） |
+| **系统网络层** | **明文被拒** → 播放失败，用户看到的是笼统的 NETWORK 错误，看不出与明文策略有关 |
+
+受害场景很具体：**NAS / 局域网点播**（`http://192.168.x.x:8080/movie.mp4`）、部分公开测试流。
+
+**修复**：`<application android:usesCleartextTraffic="true">`，并在清单里写明权衡。
+
+**权衡（有意为之，非疏漏，已写进清单注释）**：这是**应用级**放开，做不到只对局域网开口子——
+`networkSecurityConfig` 的 `domain-config` 只能列具体域名/IP，表达不了 `192.168.0.0/16` 这类网段。
+播放器类应用普遍如此（VLC / MX Player 同）。若判断"宁可不要局域网明文"，
+删掉该属性即可回到平台默认，但需同时接受局域网明文流不可播。
+
+### F11（P2）· 媒体通知点了不回 App
+
+同一次排查里看 `PlaybackService`：`MediaSession.Builder(this, player).build()` —— **没有
+`setSessionActivity(...)`**。而 media3 的 `DefaultMediaNotificationProvider` **只在
+`sessionActivity` 非空时才给通知 `setContentIntent`**，所以：
+
+- 通知栏里点整条通知**没有任何反应**（只有播放/暂停等按钮可用）；
+- 同一字段也是系统媒体控件、车机、手表上"打开应用"入口的依据，一并失效。
+
+这条与 R45 的"`POST_NOTIFICATIONS` 只声明不申请"是同一族问题：**通知链路从未在真机上验过**，
+所以"通知能显示"和"点通知能回来"这两件最基础的事都没人发现有问题。
+
+**修复**：
+
+```kotlin
+val sessionActivity = PendingIntent.getActivity(
+    this, 0,
+    Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+)
+mediaSession = MediaSession.Builder(this, player).setSessionActivity(sessionActivity).build()
+```
+`SINGLE_TOP` 是必需的：`MainActivity` 用默认 `standard` 启动模式，不加上会在 App 已显示时
+又叠一个新实例。加 `FLAG_IMMUTABLE`（API 31+ 对可变 PendingIntent 有强制要求，此处也不需要可变）。
+
 ## 已核查、确认不是问题的项（避免误报）
 - **R49 的 D1/D2 修复确实到位**：`doPrepare` 开头 `releasePlayer()` 与 `currentSource = source`
   都已恢复；6 个调用点语义正确——`prepare`/`setPlaylist`/切集/上下集/点选/连播全部走
@@ -277,6 +332,10 @@ grep 复核（独立证据）：`PlayerDialogs` 里 `host.effectEnabled` 只出�
 - **他们的测试断言成立**：`TrackSelectionMapperTest` 用 `setAverageBitrate` 写入、生产代码读
   `format.bitrate`——68 用例全绿说明这条等价关系在 1.11 上实测成立（他们注释里的 javap 结论对）。
 - **`Format.channelCount` 是稳定 API**：同一次 lint 运行只标记了 `bitrate`，`channelCount` 未被标记。
+- **`allowBackup="true"` 无害**（顺手查过）：`PlaybackCache`（`cacheDir/playback_cache`）与
+  `OfflineStore`（`cacheDir/download_cache`）都在 `cacheDir` 下，**不会被自动备份**；
+  真正进备份的只有 SharedPreferences（历史/收藏/设置）与 `cacheDir/crash` 之外的少量数据，
+  即"恢复历史与收藏"是想要的行为，不存在把下载的视频塞进云端备份的问题。
 
 ## 未修复项（建议，留后续）
 

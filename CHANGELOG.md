@@ -41,6 +41,16 @@
 - **`PlayerDialogs.Host` 收窄为只读（P3）**：R8 `usage.txt` 反查 + grep 双重确认，`var effectEnabled`
   的 setter 从未被调用（对话框只读不写渲染模式开关），改 `val` 以免暴露一个不存在的写入口
 
+### 修复
+- **明文 HTTP 流被平台拦掉（P2）**：清单里既无 `usesCleartextTraffic` 也无 `networkSecurityConfig`，
+  而 targetSdk 28+ 起 cleartext 默认禁止——README 宣称的"网络 URL 全能播放"对 `http://` 不成立，
+  NAS/局域网点播（`http://192.168.x.x:8080/...`）一律失败，且用户只看到笼统的 NETWORK 错误。
+  已显式放开并在清单注明权衡（应用级放开，做不到只对局域网网段开口子；回退方式已写明）
+- **点媒体通知不回 App（P2）**：`MediaSession` 未设 `sessionActivity`，而 media3 的默认通知
+  只在它非空时才给通知 `setContentIntent`——通知栏点整条通知毫无反应，系统媒体控件/车机的
+  "打开应用"入口同样失效（与 R45 的 `POST_NOTIFICATIONS` 未申请同属"通知链路没在真机验过"）。
+  已挂 PendingIntent（`SINGLE_TOP` 防叠实例 + `FLAG_IMMUTABLE`）
+
 ### 包体（P2）
 - **release APK 18.0MB → 4.2MB（−76%）**：`usage.txt` 显示 R8 早已把 `IjkPlayerKernel` 整个类
   当死代码删除（`USE_MEDIA3` 为 const → else 分支不可达），**但 native 库不归 R8 管**——
