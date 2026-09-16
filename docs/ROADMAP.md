@@ -178,6 +178,12 @@
 - [x] **遗留清单收口（R50）**：崩溃日志脱敏（`util/CrashRedactor`，遗留 §5）/ 音轨粒度细化
   （展示名带声道与码率，遗留 §6）/ 直播判定时序边界（`ReconnectPolicy.isLiveStream` + onError 重算，
   销 R49 未修复项 1）；真机冒烟（§1）仍开放。测试 57 → **68 用例全绿**；沉淀 notes/r50-legacy-closure.md
+- [x] **R46~R50 增量走查（R51，2026-09-16）**：发现 **lint 门禁在 HEAD 上是红的**（P0）——
+  R50b 读 `Format.bitrate`（media3 1.11 仍 @UnstableApi）触发 `abortOnError`，
+  而 R48 刚把它接进 CI，推上去必红；根因是 R49/R50 两轮的本地验证都漏跑 `lintDebug`
+  （与本节 §三"三绿方可提交"的约定相悖）。修：调用点 `@SuppressLint` 豁免（不扩 baseline）、
+  `reconnectAttempt` 换源复位、重落基线（清 R45 拆解五的 5 条失配）、文档数字纠偏。
+  四道门禁复跑全绿；沉淀 notes/r51-code-review.md
 
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
@@ -193,6 +199,10 @@
   wrapper 三件套已入库，勿依赖全局 gradle
 - **质量门禁**：`assembleDebug` + `testDebugUnitTest` + `lintDebug` 三绿方可提交；
   release 路径（R8 + ijk keep）需另跑 `assembleRelease`
+  —— R51 教训：门禁写在这里不等于会被执行，R49/R50 两轮就漏跑了 `lintDebug`（详见 notes/r51-code-review.md）
+- **lint 豁免策略**（R51 补充）：确有必要的单点 `@UnstableApi` 用法，用
+  `@SuppressLint("UnsafeOptInUsageError")` 在调用点豁免并写明理由，**不要扩 `lint-baseline.xml`**
+  —— 基线的语义是"存量待清"，新增用法应是一次就地可见、可被 review 的决定
 - **本机构建**（safe-delete 钩子环境）命令模板与坑：见 [docs/learning/09](learning/09-架构总览与模块地图.md) §四
 - **文档维护**：轮次记录进 04 进度表；工程决策与坑进 docs/notes/（同步其索引 README）；
   架构与模块变化进 09；README/CHANGELOG 随版本节点同步

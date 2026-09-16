@@ -1,0 +1,133 @@
+# R51 代码走查报告（R46~R50 增量审查，2026-09-16）
+
+> 范围：`b0f415c`（R45 走查收尾）之后的 6 个提交 —— R46 文档轮（`6853f81`）、
+> R47/R48 代码+CI（`0259e91`）、两次文档同步（`0e1bca1` / `c8b49dd`）、
+> R49 自走查修复（`7adc9b9`）、R50 遗留收口（`66f3ac4`）。
+> 口径沿用 R45/R49：**不问"代码丑不丑"，只问"宣称的功能是否真的可达、门禁是否真的在跑"**，
+> 逐行对比 diff + 回读上下文 + 实跑四道门禁复验。
+
+## 结论速览
+
+R47~R50 的方向全部正确（R45 遗留的建议确实在被逐条销账），R49 的自走查也很有质量
+（自己抓到 P0 泄漏 + P1 失效）。但**四道门禁里有一道是红的，而且连续两轮没人跑**——
+CI 一推就会在门禁三挂掉。
+
+| # | 严重度 | 问题 | 影响面 | 处置 |
+|---|---|---|---|---|
+| F1 | **P0** | `lintDebug` 在 HEAD 上失败（2 errors） | CI 门禁三必失败；R48 刚加的门禁形同虚设 | 已修 |
+| F2 | P3 | `reconnectAttempt` 注释称"换源清零"但代码从不复位 | 换源后首个网络错误退避档位偏高（4s 而非 1s） | 已修 |
+| F3 | P3 | 5 条 lint 基线条目失配（R45 拆解五的遗留） | lint 报 5 个"新增" warning（不拦构建，但污染报告） | 已修（重落基线） |
+| F4 | P3 | 文档数字漂移：README 写"8 文件 57 用例"（实际 9/68）、release.md 写"存量 65 处"（实际 63） | 接手者按错数字判断现状 | 已修 |
+
+## 详细发现
+
+### F1（P0）· lint 门禁在 HEAD 上是红的 —— 而且连续两轮验证都没跑它
+
+**证据**：
+
+1. 在 HEAD（`66f3ac4`）上实跑 `./gradlew :app:lintDebug`：
+   ```
+   Lint found 2 errors, 5 warnings (63 errors, 49 warnings filtered by baseline)
+   BUILD FAILED
+   ```
+2. 两条 error 都指向同一行、同一个 token：
+   ```
+   TrackSelectionMapper.kt:131: Error: This declaration is opt-in ... [UnsafeOptInUsageError]
+                   if (format.bitrate > 0) add("${format.bitrate / 1000}kbps")
+                              ~~~~~~~              ~~~~~~~
+   ```
+   R50b 为了给音轨展示名附码率，读了 `Format.bitrate`——而它在 media3 1.11 仍是 `@UnstableApi`。
+   （同一个 `labelOf` 里的 `Format.channelCount` 没被标记，是稳定 API；只有 `bitrate` 中招。）
+3. 项目 `app/build.gradle.kts` 里 `lint { abortOnError = true }` → 该 error 直接中断构建；
+   而 R48 刚把 `lintDebug` 加进两条 CI 流水线（门禁三）→ **推上去必红**。
+
+**根因不在这一行代码，而在验证习惯**：
+
+| 轮次 | 笔记里的验证命令 | 是否含 lint |
+|---|---|---|
+| R49（`r49-code-review.md`） | `gradle assembleDebug`、`gradle testDebugUnitTest` | ❌ |
+| R50（`r50-legacy-closure.md`） | `gradle assembleDebug testDebugUnitTest --daemon` | ❌ |
+
+R45 把 lint 做成门禁、R48 把它接进 CI，但本地验证模板一直没同步加上它——
+于是"门禁加了但没人跑"，与 R49-D5（CI gradleVersion 不匹配导致门禁起不来）是同一类问题的变体。
+
+**修复**：在**调用点**用 `@SuppressLint("UnsafeOptInUsageError")` 显式豁免，并写明理由
+（实测 lint 8.9.1 接受该抑制；`lintDebug` 随即转绿）。**没有**往 `lint-baseline.xml` 加条目：
+基线的语义是"存量待清"，而新增用法应当是一次就地可见、可被 review 的决定——
+这也正是 R41 定的"新增按 Error 拦截"想要的效果。若将来 media3 把 `bitrate` 转稳，删掉该注解即可。
+
+**顺带修的流程**：`docs/notes/release.md` 增加两条——
+① 单点新增用法用 `@SuppressLint` 而非扩基线；② **本地验证命令必须包含 `lintDebug`**（附本次教训）。
+
+### F2（P3）· `reconnectAttempt` 注释与代码不一致：换源从不复位
+
+字段注释写着"prepared 成功归零；**换源/释放清零**"，但全文件只有三处写操作：
+初始化 `0`、`onError` 里 `+= 1`、`onPrepared` 里 `= 0`——**换源与释放都不复位**。
+
+**影响**：直播 A 退避到第 2 次（`reconnectAttempt = 2`）后用户切到直播 B，
+B 的首个网络错误会按 `nextDelay(2, true)` 拿到 **4s** 而非 1s；极端情况下连切几次源后
+新源只剩一两次重试机会。危害小，但属"注释宣称的行为没实现"。
+
+**修复**：在 `doPrepare` 的 `if (!keepLiveFlag)` 分支里补 `reconnectAttempt = 0`
+（与 `liveConfirmed`/`preparedOnce` 同处复位），并把字段注释改成与实现一致。
+**重连路径（`keepLiveFlag = true`）必须保留计数**，否则退避永不推进、退化成 1s 无限重试。
+
+### F3（P3）· 5 条基线条目失配（R45 拆解五的遗留，我的锅）
+
+R45 拆解五把两个 Adapter 移出 `MainActivity` 后，`NotifyDataSetChanged`×2 与 `SetTextI18n`×3
+这 5 条基线条目留在了 MainActivity 名下 → lint 视为"已修复"（信息级），同时在
+`LibraryAdapters.kt` 里报出 5 个**新增 warning**。因为 warning 不拦构建（只有 error 才 abort），
+拆解五那轮 `lintDebug` 是绿的，我就没察觉。
+
+**修复**：`updateLintBaseline` 重落。**核对过是纯等价迁移**——条目总数 118 不变、
+问题类型分布逐项零差异，仅 `MainActivity 75 → 70`、`LibraryAdapters +5`。
+
+### F4（P3）· 文档数字漂移
+
+- `README.md`：仍写"当前测试 **8 文件 57 用例**"——R50 加了 `CrashRedactorTest` 后实际是 **9 文件 68 用例**
+  （CHANGELOG 与 09 架构地图都已更新到 68，只有 README 掉队）
+- `docs/notes/release.md`：写"存量 65 处 media3 `@UnstableApi` 锁进基线"——实际 63 条
+  （R45 修掉 2 条、后又因重落基线变化）
+
+**修复**：两处改为实测值，并在 release.md 注明"数字随修复递减，不要写死"。
+
+## 已核查、确认不是问题的项（避免误报）
+
+- **R49 的 D1/D2 修复确实到位**：`doPrepare` 开头 `releasePlayer()` 与 `currentSource = source`
+  都已恢复；6 个调用点语义正确——`prepare`/`setPlaylist`/切集/上下集/点选/连播全部走
+  `keepLiveFlag = false`（重置标志），只有 `reconnectRunnable` 传 `true`。
+- **R47/R50 的直播门卫语义自洽**：`isLiveStream = preparedOnce && durationMs <= 0`，
+  "prepared 之前恒非直播"不可回退；`onError` 时用实时时长**重算**，能读到时长即纠正为点播。
+  我按"点播起播失败 → 不上抛前先静默重连"这个 R47 要修的场景逐条走了一遍状态机，未发现反例。
+- **R49-D3 的负 attempt 修复正确**：`coerceIn(0, 3)` 确实挡住 Kotlin `shl` 按 `(n and 63)` 取模
+  造成的负延迟。
+- **`CrashRedactor` 的三条正则**：多用户号 / `emulated` 用户号 / 宿主用户名；
+  `/data/data`（包名）与文件名有意保留——文档已明确这是"可定位性优先"的取舍，非疏漏。
+- **他们的测试断言成立**：`TrackSelectionMapperTest` 用 `setAverageBitrate` 写入、生产代码读
+  `format.bitrate`——68 用例全绿说明这条等价关系在 1.11 上实测成立（他们注释里的 javap 结论对）。
+- **`Format.channelCount` 是稳定 API**：同一次 lint 运行只标记了 `bitrate`，`channelCount` 未被标记。
+
+## 未修复项（建议，留后续）
+
+1. **真机冒烟仍是唯一硬缺口**：本机无设备/无 AVD/无 emulator（R45 已核实），
+   `release.md` 的 R45 验收项 + R36 全功能冒烟都还空着。R47 之后**新增**一项重点：
+   **ijk 直播重连是否真的触发**——`liveConfirmed` 依赖 ijk 的 `duration` 语义
+   （部分直播流可能返回一个大正数而非 0），真机上要专门看这一条。
+2. **CI 门禁已四步**（debug + test + lint + release），单次耗时明显上升；
+   Gitee Go 上若触及超时，可考虑分支流水线只跑 debug+test、主干跑全量。
+3. `onCompletion` 连播路径与 `setPlaylist` 的 index 管理重复（R49 已记为结构问题，非缺陷）。
+
+## 验证记录
+
+| 命令 | 修复前 | 修复后 |
+|---|---|---|
+| `:app:lintDebug` | **FAILED**（2 errors） | **BUILD SUCCESSFUL**（0 error） |
+| `:app:assembleDebug` | SUCCESSFUL | SUCCESSFUL |
+| `:app:testDebugUnitTest` | SUCCESSFUL | SUCCESSFUL（9 文件 68 用例 / 0 失败） |
+| `:app:updateLintBaseline` | — | 条目 118 → 118，类型分布零差异 |
+
+## 迭代记录
+
+| 日期 | 变更 |
+|---|---|
+| 2026-09-16 | 初稿（R51）：审查 R46~R50 增量；发现并修复 1 个 P0（lint 门禁红 + 验证流程漏跑）与 3 个 P3（重连计数不复位 / 基线失配 / 文档数字漂移） |

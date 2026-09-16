@@ -14,10 +14,18 @@
   仅损失 Kotlin 元数据级优化；AGP 升级时自愈
 
 ## Lint 基线（R41）
-- `lintDebug` 已设 `abortOnError = true` + 基线 `app/lint-baseline.xml`：存量 65 处 media3 `@UnstableApi` 锁进基线，**新增** lint Error 仍会拦截构建
+- `lintDebug` 已设 `abortOnError = true` + 基线 `app/lint-baseline.xml`：存量 media3 `@UnstableApi`
+  等告警锁进基线（**R51 实测：63 条 UnsafeOptInUsageError / 共 118 条**，数字随修复递减，不要写死），
+  **新增** lint Error 仍会拦截构建
 - 基线随代码进版本库；修掉一处后基线里对应条目失效即可（lint 自动忽略已修复条目）
 - 已修复：PipController NewApi（API 31 分支）、下载服务通知 MissingPermission（checkSelfPermission）、Manifest touchscreen optional
 - 注意：`@file:OptIn(UnstableApi)` 对 AGP lint 无效（反而每文件多报 1 个 error），基线才是正解
+- **R51 补充：确有必要的单点新增用法，用 `@SuppressLint("UnsafeOptInUsageError")` 在调用点豁免**
+  （R51 实测 lint 8.9.1 接受该抑制），不要为此扩 baseline——基线的语义是"存量待清"，
+  新增用法应当是一次就地可见、可被 review 的决定。示例见 `TrackSelectionMapper.labelOf`。
+- **R51 教训：改完代码务必把 `lintDebug` 纳入本地验证命令**。R48 给 CI 加了 lint 门禁，
+  但 R49/R50 两轮的验证记录都只跑 `assembleDebug + testDebugUnitTest`，
+  结果 R50 引入的 2 个 lint Error 一直没人发现——CI 一推就红（详见 notes/r51-code-review.md）
 
 ## 发布检查清单
 - [x] debug + release 双构建通过

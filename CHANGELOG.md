@@ -2,6 +2,32 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## R51 走查（R46~R50 增量，2026-09-16）
+
+> 对 `b0f415c..66f3ac4` 六个提交的增量审查。方向全部正确，但**四道门禁里有一道是红的**。
+
+### 修复
+- **lint 门禁在 HEAD 上失败（P0）**：R50b 为音轨展示名读 `Format.bitrate`，而它在 media3 1.11
+  仍是 `@UnstableApi` → `lintDebug`（`abortOnError = true`）直接 FAILED，
+  R48 刚接进 CI 的门禁三**推上去必红**。修：调用点 `@SuppressLint("UnsafeOptInUsageError")` 显式豁免
+  （实测 lint 8.9.1 接受），**不扩 baseline**——基线语义是"存量待清"，新增用法应就地可见可 review
+- **`reconnectAttempt` 换源不复位（P3）**：注释称"换源/释放清零"，实际只在 `onPrepared` 归零 →
+  直播 A 退避到第 2 次后切到直播 B，B 首个网络错误按 4s 而非 1s 退避。修：`doPrepare` 新源分支补复位
+  （重连路径保持计数，否则退避永不推进）
+- **5 条 lint 基线条目失配（P3，R45 拆解五遗留）**：Adapter 移出 MainActivity 后其告警换了文件，
+  lint 报 5 个"新增"warning（warning 不拦构建故当时未察觉）。修：重落基线，**核对为纯等价迁移**
+  （条目 118 不变、类型分布零差异，仅 MainActivity 75→70 / LibraryAdapters +5）
+- **文档数字漂移（P3）**：README 的测试数（8 文件 57 用例 → 9 文件 68 用例）、
+  release.md 的基线条目数（65 → 63）改为实测值
+
+### 流程
+- **本地验证命令必须含 `lintDebug`**：R49/R50 两轮的验证记录都只跑 `assembleDebug + testDebugUnitTest`，
+  F1 因此连续两轮没被发现——已写入 `docs/notes/release.md` 作为固定约定
+
+### 验证
+- 修复后四道门禁全绿：`assembleDebug` / `testDebugUnitTest`（9 文件 68 用例）/ `lintDebug`（0 error）/ `assembleRelease`
+- 报告：docs/notes/r51-code-review.md
+
 ## V1.8（遗留收口，R47~R48，2026-09-13）
 
 ### 修复
