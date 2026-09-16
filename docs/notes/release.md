@@ -10,6 +10,12 @@
 - R37 混淆已开启（R8 + shrinkResources）：keep 规则见 `app/proguard-rules.pro`（ijk JNI 边界 + 行号保留）；
   自有代码无反射/JNI/Parcelable（内核选择是编译期常量），media3/play-services 自带 consumer rules
 - **mapping.txt 归档**：`app/build/outputs/mapping/release/mapping.txt`，每次发版必须随版本留存，否则混淆后崩溃堆栈无法回溯
+- **usage.txt 也值得扫一眼**（R51 补充）：同一目录下的 `usage.txt` 列出 R8 **删除**的类与成员，
+  是免费的死代码/未用成员信号源——R51 靠它发现①ijk 内核整个类被删（但 13.6MB native 库仍在包里，
+  见 r51-code-review.md F8）②`PlayerDialogs.Host` 有个从未被调用的 setter（F9）
+- **已知的包体问题（R51 测量，待决策）**：release APK 18.0MB 中 13.6MB（76%）是 ijk 的 native 库，
+  而 `KernelFactory.USE_MEDIA3 = true` 已让 ijk 内核成为 R8 死代码。**不要**简单排除 `.so`——
+  那会破坏"换内核只改工厂一处"的既定工作流；正确做法见 r51-code-review.md F8 的"单一事实来源"建议
 - 已知警告（无功能影响）：R8 解析 Kotlin metadata 报 warning——Kotlin 2.2.10 比 AGP 8.9.1 内置 R8 新，
   仅损失 Kotlin 元数据级优化；AGP 升级时自愈
 

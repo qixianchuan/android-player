@@ -21,6 +21,8 @@ CI 一推就会在门禁三挂掉。
 | F5 | P3 | `CrashRedactor` 只掩 Windows 家目录，Unix 形态（`/home/`、`/Users/`）漏掩 | 与其自称的"宿主/构建机用户名"目标不符；CI 是 ubuntu、开发者可能用 macOS | 已修 + 补 4 用例 |
 | F6 | P2 | 下载**失败态无法重试**：管理对话框只给"删除"，播放器"下载"按钮只提示"已在下载列表" | 下载失败后用户只能删掉再加一遍；且**直觉修法（加"继续"走 resumeDownloads）是假按钮** | 已修（改用重新 addDownload）+ 消掉 2 条遗留基线 |
 | F7 | P3 | `EffectRenderView` 的 Surface 交接竞态（两个方向都捕获了易失对象） | 关滤镜/EGL 重建窗口内内核被挂回已释放或已停用的 Surface → 黑屏 | 已修 |
+| F8 | P2 | release APK 里 **76%（13.6MB）是永远用不到的 ijk native 库** | 包体 18.0MB → 理论可降到 ~4.4MB；R8 已证明 ijk 内核是死代码 | **已测量，建议**（改动会破坏"改一处常量换内核"的既定工作流，见下） |
+| F9 | P3 | `PlayerDialogs.Host` 的 `var effectEnabled` 其 setter 从未被调用 | 暴露了一个不存在的写入口（R8 usage.txt 反查 + grep 双重确认） | 已修（收窄为 `val`） |
 
 ## 详细发现
 
@@ -184,6 +186,63 @@ Activity 接着把内核挂回 PlayerView），这个迟到的 post 会把内核
 
 严重度定为 P3：需要 EGL 上下文重建（后台被回收、GPU 驱动重置、多窗口尺寸变化等）与用户操作
 落在同一个 post 窗口内才会命中，概率低；但命中表现是黑屏，且属于"文件自己声明的不变量没被满足"。
+
+### F8（P2，已测量未改）· release 包里 76% 是永远用不到的 ijk native 库
+
+审 R8 产物时顺手查了 `usage.txt`（此前只归档 `mapping.txt`，没人看这个），发现：
+
+```
+com.atomcode.androidplayer.kernel.IjkPlayerKernel          ← 整个类被删除
+com.atomcode.androidplayer.kernel.IjkPlayerKernel$Companion
+com.atomcode.androidplayer.kernel.IjkPlayerKernel$holderCallback$1
+com.atomcode.androidplayer.kernel.IjkPlayerKernel$pollRunnable$1
+com.atomcode.androidplayer.kernel.IjkPlayerKernel$textureListener$1
+```
+
+原因清楚：`KernelFactory.USE_MEDIA3` 是 `const val true`，`if (USE_MEDIA3) ... else IjkPlayerKernel(...)`
+的 else 分支是编译期死代码，R8 把 ijk 内核**整个类连同嵌套类一起删掉**。
+**但 native 库不归 R8 管**——`jniLibs` 里的 `.so` 会原样进包。实测 release APK 内容：
+
+| 项目 | 大小 |
+|---|---|
+| APK 总计 | **18.0 MB** |
+| ijk native（`libijkffmpeg` + `libijksdl` + `libijkplayer`，3 个 ABI） | **13.6 MB（76%）** |
+| 其余 native（androidx graphics） | 0.04 MB |
+
+分 ABI 看：x86_64 6.5MB、arm64-v8a 4.4MB、armeabi-v7a 3.3MB。
+
+**为什么我没有直接改**：项目文档（06 草案 §五）把双内核设计成"**换内核只改工厂一处**"。
+若默认排除 ijk 的 `.so`，那么"把 `USE_MEDIA3` 改成 false 再编译"这条既定路径就会产出
+**能编译、一运行就 UnsatisfiedLinkError** 的包——等于用一个隐蔽的坑换 13.6MB。
+这类"构建策略与源码开关脱节"的风险，不该由一次走查单方面改掉。
+
+**建议（按推荐度）**：
+1. **单一事实来源**：把开关提成 Gradle 属性（如 `-Pkernel=ijk`），用它**同时**驱动
+   `buildConfigField`（`KernelFactory` 读 `BuildConfig`）与
+   `packaging { jniLibs { if (useMedia3) excludes += "lib/**/libijk*.so" } }`。
+   这样换内核只需传属性，native 打包自动跟随，不会再脱节；顺带可把
+   `-keep class tv.danmaku.ijk.media.player.**`（现保留约 360 个 ijk Java 类，见 mapping.txt）
+   也条件化，dex 侧同样瘦身。
+2. **最小改动**：保留现状，但在 release 构建里加一道 Gradle 校验——源码常量与属性不一致时直接
+   失败并提示"改了开关就必须同时改打包策略"，把坑变成显式报错。
+
+**顺带一条方法论**：`usage.txt` 是**免费的死代码/未用成员信号源**，与 `mapping.txt` 一起归档、
+偶尔扫一眼很划算——F9 就是这么找出来的。建议写进 `release.md` 的 R8 小节。
+
+### F9（P3）· `PlayerDialogs.Host` 暴露了一个不存在的写入口
+
+`usage.txt` 当时显示 `MainActivity$dialogs$2$1` 只有一个成员被删：
+
+```
+com.atomcode.androidplayer.MainActivity$dialogs$2$1:
+    public void setEffectEnabled(boolean)
+```
+
+grep 复核（独立证据）：`PlayerDialogs` 里 `host.effectEnabled` 只出现在**读取**位置
+（`showEffectPanel` 与 `saveScreenshot`），从不赋值。也就是说我在 R45"拆解四"里把它写成了
+`var`，实际只需 `val`——多出来的 setter 既无用又误导（让接手者以为对话框会改渲染模式开关）。
+
+**修复**：`Host.effectEnabled` 收窄为 `val`，MainActivity 的匿名实现同步去掉 setter。
 
 ## 已核查、确认不是问题的项（避免误报）
 - **R49 的 D1/D2 修复确实到位**：`doPrepare` 开头 `releasePlayer()` 与 `currentSource = source`

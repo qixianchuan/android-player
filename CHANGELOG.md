@@ -38,6 +38,15 @@
   一个已释放的 Surface）、`onSurfaceCreated` 捕获 action（期间关滤镜会把内核挂回本视图 →
   黑屏）。统一改为"**post 执行时才取**"；并把"先释放旧对象再赋值新对象"改为"先发布新对象再释放旧的"，
   消除"字段指向已释放 Surface"的窗口
+- **`PlayerDialogs.Host` 收窄为只读（P3）**：R8 `usage.txt` 反查 + grep 双重确认，`var effectEnabled`
+  的 setter 从未被调用（对话框只读不写渲染模式开关），改 `val` 以免暴露一个不存在的写入口
+
+### 待决策（已测量，未改动）
+- **release 包 76% 是死载荷（P2）**：`usage.txt` 显示 R8 已把 `IjkPlayerKernel` 整个类删除
+  （`USE_MEDIA3` 为 const → else 分支是死代码），但 native 库不归 R8 管——APK 18.0MB 中
+  **13.6MB 是 ijk 的 `.so`**（3 个 ABI）。**没有直接排除**：那会破坏"换内核只改工厂一处"的既定
+  工作流（改常量后得到能编译但一跑就 UnsatisfiedLinkError 的包）。建议按 r51-code-review.md F8
+  的"单一事实来源"方案（Gradle 属性同时驱动 buildConfigField 与 jniLibs.excludes）处理
 
 ### 流程
 - **本地验证命令必须含 `lintDebug`**：R49/R50 两轮的验证记录都只跑 `assembleDebug + testDebugUnitTest`，
