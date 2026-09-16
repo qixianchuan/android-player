@@ -33,6 +33,11 @@
 - **顺带清掉两条 `SwitchIntDef` 基线**：`PlayerDownloadService` 那个只处理"完成/失败"的 `when`
   补显式 `else -> Unit`（其余状态由基类前台通知负责），失败态 `when` 补 `STATE_REMOVING` 分支；
   lint 基线条目 118 → **92**
+- **`EffectRenderView` 的 Surface 交接竞态（P3）**：主线程与 GL 线程共同操作一个 `Surface`，
+  两个方向都在 post 时**捕获**了易失对象——`attachKernel` 捕获 Surface（EGL 重建后会交给内核
+  一个已释放的 Surface）、`onSurfaceCreated` 捕获 action（期间关滤镜会把内核挂回本视图 →
+  黑屏）。统一改为"**post 执行时才取**"；并把"先释放旧对象再赋值新对象"改为"先发布新对象再释放旧的"，
+  消除"字段指向已释放 Surface"的窗口
 
 ### 流程
 - **本地验证命令必须含 `lintDebug`**：R49/R50 两轮的验证记录都只跑 `assembleDebug + testDebugUnitTest`，

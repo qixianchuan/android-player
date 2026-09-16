@@ -20,6 +20,7 @@ CI 一推就会在门禁三挂掉。
 | F4 | P3 | 文档数字漂移：README 写"8 文件 57 用例"（实际 9/68）、release.md 写"存量 65 处"（实际 63） | 接手者按错数字判断现状 | 已修 |
 | F5 | P3 | `CrashRedactor` 只掩 Windows 家目录，Unix 形态（`/home/`、`/Users/`）漏掩 | 与其自称的"宿主/构建机用户名"目标不符；CI 是 ubuntu、开发者可能用 macOS | 已修 + 补 4 用例 |
 | F6 | P2 | 下载**失败态无法重试**：管理对话框只给"删除"，播放器"下载"按钮只提示"已在下载列表" | 下载失败后用户只能删掉再加一遍；且**直觉修法（加"继续"走 resumeDownloads）是假按钮** | 已修（改用重新 addDownload）+ 消掉 2 条遗留基线 |
+| F7 | P3 | `EffectRenderView` 的 Surface 交接竞态（两个方向都捕获了易失对象） | 关滤镜/EGL 重建窗口内内核被挂回已释放或已停用的 Surface → 黑屏 | 已修 |
 
 ## 详细发现
 
@@ -153,8 +154,38 @@ COMPLETED → 离线播放，**没有 FAILED 分支**（只兜底"删除"）。�
 `PlayerDownloadService` 那个只处理"完成/失败"的 `when` 补 `else -> Unit`（其余状态由基类
 前台通知负责，属"看着像漏了、其实是有意"），两条 `SwitchIntDef` 基线因此一并消掉。
 
-## 已核查、确认不是问题的项（避免误报）
+### F7（P3）· `EffectRenderView` 的 Surface 交接竞态（两个方向）
 
+`EffectRenderView` 是主线程（UI 调用）与 GL 线程（`onSurfaceCreated`/`onDrawFrame`）共同
+操作一个 `Surface` 的地方，而它的 KDoc 自己写着"重复调用以最后一次为准"——实现有两处不满足：
+
+**方向一：`attachKernel` 捕获了可能已失效的 Surface**
+
+```kotlin
+effectRenderer.existingSurface()?.let { s -> mainHandler.post { attachAction?.invoke(s) } }
+```
+`s` 在 post 时被捕获。若 post 与执行之间发生 EGL 上下文重建（`onSurfaceCreated` 里旧 ST/Surface
+会被释放），交给内核的就是**已释放的 Surface**。
+
+**方向二：`onSurfaceCreated` 捕获了可能已作废的 action**
+
+```kotlin
+val action = attachAction
+if (action != null && s != null) mainHandler.post { action(s) }
+```
+`action` 被捕获。若 post 与执行之间用户点了"关闭滤镜"（`deactivate()` 把 `attachAction` 置 null，
+Activity 接着把内核挂回 PlayerView），这个迟到的 post 会把内核**重新挂回本视图的 Surface**，
+而主界面此时显示的是 PlayerView → **黑屏**，且只有再次开关滤镜或重新起播才能恢复。
+
+**修复**：两处都改成**在 post 执行时才取** Surface 与 `attachAction`（`attachKernel` 原本就是
+"执行时再读 action"的写法，这次把 Surface 也纳入同一不变量；`onSurfaceCreated` 反过来对齐）。
+顺带把 `onSurfaceCreated` 里"先释放旧 ST/Surface、再赋值新对象"的顺序改为**先建新对象并发布、
+再释放旧的**——原顺序在两步之间会暴露一个"字段指向已释放 Surface"的窗口。
+
+严重度定为 P3：需要 EGL 上下文重建（后台被回收、GPU 驱动重置、多窗口尺寸变化等）与用户操作
+落在同一个 post 窗口内才会命中，概率低；但命中表现是黑屏，且属于"文件自己声明的不变量没被满足"。
+
+## 已核查、确认不是问题的项（避免误报）
 - **R49 的 D1/D2 修复确实到位**：`doPrepare` 开头 `releasePlayer()` 与 `currentSource = source`
   都已恢复；6 个调用点语义正确——`prepare`/`setPlaylist`/切集/上下集/点选/连播全部走
   `keepLiveFlag = false`（重置标志），只有 `reconnectRunnable` 传 `true`。
@@ -179,6 +210,13 @@ COMPLETED → 离线播放，**没有 FAILED 分支**（只兜底"删除"）。�
 2. **CI 门禁已四步**（debug + test + lint + release），单次耗时明显上升；
    Gitee Go 上若触及超时，可考虑分支流水线只跑 debug+test、主干跑全量。
 3. `onCompletion` 连播路径与 `setPlaylist` 的 index 管理重复（R49 已记为结构问题，非缺陷）。
+4. **亮度滑杆只能变暗**：着色器是 `rgb * uBrightness`（取值域 0~1，1 = 原始），所以"亮度"拉满
+   只是原始画面，用户无法调亮。KDoc 写明是有意（乘法语义），但 UI 文案叫"亮度"容易让人以为能调亮。
+   若要支持调亮需改成叠加/提亮曲线，属**视觉行为变更**，建议真机上看过再定。
+5. **`SurfaceTexture`/`Surface` 只在"下一次 `onSurfaceCreated`"里释放**，视图销毁时没有显式释放
+   （依赖 `Surface` 的 finalizer 兜底，不是硬泄漏，但 BufferQueue 释放时机会被推迟）。
+   要做的话需在 `onDetachedFromWindow` 里经 `queueEvent` 交给 GL 线程释放，而 `GLSurfaceView`
+   随后就会销毁 GL 线程，时序上要小心——**建议与真机冒烟一起评估，我没有单方面改**。
 
 ## 验证记录
 
