@@ -24,6 +24,15 @@
   `/Users/<name>/` 同样会带出用户名。补齐两种 Unix 形态 + Windows 改大小写不敏感；
   Unix 规则锚定到路径起点，避免误伤 `/storage/emulated/0/home/...` 这类应用侧路径
   （脱敏不得妨碍排障），并加防误伤回归用例。测试 6 → 10
+- **下载失败后无法重试（P2）**：下载管理对话框对失败任务只给"删除"，播放器"下载"按钮又统一
+  提示"已在下载列表"——两个入口都是死胡同。**注意直觉修法（加"继续"走 resumeDownloads）是假按钮**：
+  AndroidX 源码里终态任务不在 `DownloadManager` 的 `downloads` 列表内，`syncTasks()` 遇
+  `STATE_FAILED` 直接抛异常，`resumeDownloads()` 救不回；正确做法是重新 `addDownload(同一 request)`
+  （`mergeRequest()` 按新建处理并置回 QUEUED，缓存分片保留）。已按此实现两处入口，
+  并在代码注释里写明"为什么不能用 resume"
+- **顺带清掉两条 `SwitchIntDef` 基线**：`PlayerDownloadService` 那个只处理"完成/失败"的 `when`
+  补显式 `else -> Unit`（其余状态由基类前台通知负责），失败态 `when` 补 `STATE_REMOVING` 分支；
+  lint 基线条目 118 → **92**
 
 ### 流程
 - **本地验证命令必须含 `lintDebug`**：R49/R50 两轮的验证记录都只跑 `assembleDebug + testDebugUnitTest`，

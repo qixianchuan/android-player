@@ -19,6 +19,7 @@ CI 一推就会在门禁三挂掉。
 | F3 | P3 | 5 条 lint 基线条目失配（R45 拆解五的遗留） | lint 报 5 个"新增" warning（不拦构建，但污染报告） | 已修（重落基线） |
 | F4 | P3 | 文档数字漂移：README 写"8 文件 57 用例"（实际 9/68）、release.md 写"存量 65 处"（实际 63） | 接手者按错数字判断现状 | 已修 |
 | F5 | P3 | `CrashRedactor` 只掩 Windows 家目录，Unix 形态（`/home/`、`/Users/`）漏掩 | 与其自称的"宿主/构建机用户名"目标不符；CI 是 ubuntu、开发者可能用 macOS | 已修 + 补 4 用例 |
+| F6 | P2 | 下载**失败态无法重试**：管理对话框只给"删除"，播放器"下载"按钮只提示"已在下载列表" | 下载失败后用户只能删掉再加一遍；且**直觉修法（加"继续"走 resumeDownloads）是假按钮** | 已修（改用重新 addDownload）+ 消掉 2 条遗留基线 |
 
 ## 详细发现
 
@@ -115,6 +116,43 @@ private val HOST_HOME = Regex("""([A-Za-z]:\\Users\\)[^\\]+(\\?)""")
 
 测试 6 → 10 用例（Linux/macOS 家目录、大小写不敏感、防误伤守卫）。
 
+### F6（P2）· 下载失败后无法重试 —— 而且"直觉修法"是个假按钮
+
+线索来自一条**被基线吞掉的 lint 警告**（`SwitchIntDef`）：
+
+```
+MainActivity.kt:650: Warning: Switch statement on an int with known associated constant
+missing case Download.STATE_FAILED, Download.STATE_REMOVING
+```
+
+去看那段 `when (download.state)`：DOWNLOADING/QUEUED → 暂停、STOPPED/RESTARTING → 恢复、
+COMPLETED → 离线播放，**没有 FAILED 分支**（只兜底"删除"）。也就是说：
+
+- 下载管理对话框里，一条失败任务**只能删除**，想重试得先删掉再去播放器点一遍"下载"；
+- 而播放器的"下载"按钮对已存在的任务统一提示"该视频已在下载列表"——**第二个死胡同**。
+
+**关键查证（先测后改，避免做出假按钮）**：最直觉的修法是给失败态加一个"恢复下载"
+（`sendResumeDownloads`）。我去 AndroidX 源码核实，结论是**那样做点了不会有任何反应**：
+
+- `DownloadManager.syncTasks()` 只遍历内部 `downloads` 列表，而**终态（completed/failed）
+  根本不在该列表里**（`putDownloadWithState` 里有 `checkState(state != STATE_COMPLETED
+  && state != STATE_FAILED)`）；`syncTasks()` 的 switch 对 `STATE_FAILED` 落到
+  `default: throw new IllegalStateException()`。
+- 即 `resumeDownloads()`（只把 `downloadsPaused` 置 false 再 `syncTasks()`）**救不回失败任务**。
+- 正确做法是**重新 `addDownload(同一 request)`**：`mergeRequest()` 对终态任务按
+  "新建下载"处理并置回 `STATE_QUEUED`，随后 `syncQueuedDownload()` 启动它；
+  已下载的分片仍在 `SimpleCache` 里，不会从头再来。
+- 另外 `DownloadService` 在 1.11 **只有全局** `sendResumeDownloads`，没有按 id 的重试 API
+  （`javap` 实查方法表），所以也没有更细的替代路径。
+
+**修复**：失败态 → 新增"重试下载"动作，走 `sendAddDownload(..., download.request, false)`；
+`onDownloadCurrent()` 对失败任务改为复用原 request 重新入队（其余状态仍提示"已存在"）。
+代码注释里写清了"为什么不能用 resume"，免得后人改回去。
+
+**顺带**：显式处理 `STATE_REMOVING`（无额外动作，仅保留下方"删除"）+ 给
+`PlayerDownloadService` 那个只处理"完成/失败"的 `when` 补 `else -> Unit`（其余状态由基类
+前台通知负责，属"看着像漏了、其实是有意"），两条 `SwitchIntDef` 基线因此一并消掉。
+
 ## 已核查、确认不是问题的项（避免误报）
 
 - **R49 的 D1/D2 修复确实到位**：`doPrepare` 开头 `releasePlayer()` 与 `currentSource = source`
@@ -149,8 +187,11 @@ private val HOST_HOME = Regex("""([A-Za-z]:\\Users\\)[^\\]+(\\?)""")
 | `:app:lintDebug` | **FAILED**（2 errors） | **BUILD SUCCESSFUL**（0 error） |
 | `:app:assembleDebug` | SUCCESSFUL | SUCCESSFUL |
 | `:app:testDebugUnitTest` | SUCCESSFUL | SUCCESSFUL（9 文件 **72** 用例 / 0 失败） |
-| `:app:updateLintBaseline` | — | 条目 118 → 118，类型分布零差异 |
+| `:app:updateLintBaseline` | — | 条目 118 → **92**（F6 的两个函数改为调用点豁免、两条 SwitchIntDef 消掉） |
 | `:app:assembleRelease` | — | SUCCESSFUL（R8 + shrinkResources） |
+
+基线减少的 26 条已核对**全部落在 MainActivity（70 → 45）与 PlayerDownloadService**，
+类型分布变化仅 `UnsafeOptInUsageError 63 → 39`、`SwitchIntDef 2 → 0`，无新增条目。
 
 ## 迭代记录
 
