@@ -1,5 +1,6 @@
 package com.atomcode.androidplayer
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -592,24 +593,34 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     // ---------- 离线下载（R13，服务 V0.6） ----------
 
+    // 同 showDownloadActions：整段是 media3 离线下载 API（全 @UnstableApi），调用点整体豁免
+    @SuppressLint("UnsafeOptInUsageError")
     override fun onDownloadCurrent() {
         val id = session.currentMediaId
         if (id == null) {
             android.widget.Toast.makeText(this, R.string.download_none, android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        if (com.atomcode.androidplayer.offline.OfflineStore.download(this, id) != null) {
+        // R51：已存在的任务里，**失败态**要允许从这里重试（否则用户点"下载"只得到
+        // "已在下载列表"，却没有任何前进的路）；进行中/已完成的仍按原逻辑提示已存在。
+        val existing = com.atomcode.androidplayer.offline.OfflineStore.download(this, id)
+        val retryingFailed = existing != null &&
+            existing.state == androidx.media3.exoplayer.offline.Download.STATE_FAILED
+        if (existing != null && !retryingFailed) {
             android.widget.Toast.makeText(this, R.string.download_exists, android.widget.Toast.LENGTH_SHORT).show()
             return
         }
         val title = id.substringAfterLast('/').ifBlank { id }
-        val request = com.atomcode.androidplayer.offline.OfflineStore.buildRequest(id, title)
+        // 重试直接复用原 request（保留缓存分片）；新建则按当前标题构造
+        val request = existing?.request
+            ?: com.atomcode.androidplayer.offline.OfflineStore.buildRequest(id, title)
         androidx.media3.exoplayer.offline.DownloadService.sendAddDownload(
             this,
             com.atomcode.androidplayer.offline.PlayerDownloadService::class.java,
             request,
             /* foreground = */ false,
         )
+        // 重试同样是"重新入队"，沿用同一条提示（不会误导成"已在列表"）
         android.widget.Toast.makeText(this, R.string.download_added, android.widget.Toast.LENGTH_SHORT).show()
     }
 
@@ -644,6 +655,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             .show()
     }
 
+    // 本函数通篇在驱动 media3 的离线下载 API（DownloadService / Download.* 全为 @UnstableApi），
+    // 按 R51 约定在调用点整体豁免，不再往 lint-baseline 追加条目（见 notes/r51-code-review.md）
+    @SuppressLint("UnsafeOptInUsageError")
     private fun showDownloadActions(download: androidx.media3.exoplayer.offline.Download) {
         val id = download.request.id
         val actions = buildList {
@@ -658,6 +672,18 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
                 androidx.media3.exoplayer.offline.Download.STATE_COMPLETED ->
                     add(R.string.download_action_play to "play")
+
+                // R51：失败任务此前只能删除、无法重试（用户得删掉再加一遍）。
+                // 注意**不能**用 sendResumeDownloads：失败是终态，AndroidX 的
+                // DownloadManager.syncTasks() 根本不会遍历到它（终态不在 downloads 列表里，
+                // 遇到 STATE_FAILED 直接抛 IllegalStateException），点了不会有任何反应。
+                // 正确做法是重新 addDownload 同一 request —— mergeRequest() 对终态任务
+                // 按"新建下载"处理并置回 QUEUED；已下载的分片仍在 Cache 里，不会从头再来。
+                androidx.media3.exoplayer.offline.Download.STATE_FAILED ->
+                    add(R.string.download_action_retry to "retry")
+
+                // 正在删除：无额外操作，仅保留下面的"删除"（显式列出以覆盖 SwitchIntDef 警告）
+                androidx.media3.exoplayer.offline.Download.STATE_REMOVING -> Unit
             }
             add(R.string.download_action_delete to "delete")
         }
@@ -675,6 +701,14 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
                     )
 
                     "play" -> playUrl(id)
+
+                    // 重试 = 重新入队同一 request（见 actions 里的说明：失败态不能用 resume）
+                    "retry" -> androidx.media3.exoplayer.offline.DownloadService.sendAddDownload(
+                        this,
+                        com.atomcode.androidplayer.offline.PlayerDownloadService::class.java,
+                        download.request,
+                        /* foreground = */ false,
+                    )
 
                     "delete" -> androidx.media3.exoplayer.offline.DownloadService.sendRemoveDownload(
                         this, com.atomcode.androidplayer.offline.PlayerDownloadService::class.java, id, false,

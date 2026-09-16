@@ -51,6 +51,11 @@ class PlayerDownloadService : DownloadService(
                         this@PlayerDownloadService, R.drawable.ic_launcher, contentIntent(), title,
                     )
                 )
+                // R51：其余状态（下载中/排队/暂停/删除中/等待恢复）的进度通知由基类的
+                // 前台通知负责，这里只补"完成/失败"两条终结通知。显式 else 把意图写出来，
+                // 同时消掉 SwitchIntDef 警告（此前被锁进 lint baseline，属于"看着像漏了、
+                // 其实是有意"的那类——不写清楚就会一直挂着一条说不明的基线）
+                else -> Unit
             }
         }
     }
