@@ -6,9 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * R50：崩溃日志脱敏纯逻辑单测（CrashRedactor）。
+ * R50 崩溃日志脱敏纯逻辑单测（CrashRedactor）；R51 补宿主家目录的 Unix 形态与防误伤守卫。
  *
- * 契约：只掩多用户编号与宿主用户名；包名/文件名/类名行号原样保留（可定位性优先）。
+ * 契约：只掩多用户编号与宿主/构建机家目录用户名（Windows `C:\Users\`、Linux `/home/`、
+ * macOS `/Users/`）；包名/文件名/类名行号原样保留（可定位性优先）。
  */
 class CrashRedactorTest {
 
@@ -46,6 +47,37 @@ class CrashRedactorTest {
         // /data/data/<pkg>/ 等价 user 0，没有可掩的编号 → 原样保留
         val input = "/data/data/com.atomcode.androidplayer/cache/crash_1.txt"
         assertEquals(input, CrashRedactor.redact(input))
+    }
+
+    // —— R51：宿主家目录补齐 Unix 形态（CI 是 ubuntu、开发者可能用 macOS） ——
+
+    @Test
+    fun `linux home directory name is masked`() {
+        val out = CrashRedactor.redact("at org.gradle.Worker.run(/home/runner/work/android-player/a.kt:3)")
+        assertEquals("at org.gradle.Worker.run(/home/<user>/work/android-player/a.kt:3)", out)
+    }
+
+    @Test
+    fun `macos home directory name is masked`() {
+        val out = CrashRedactor.redact("File not found: /Users/alice/proj/src/Foo.kt")
+        assertEquals("File not found: /Users/<user>/proj/src/Foo.kt", out)
+    }
+
+    @Test
+    fun `windows home directory is masked case insensitively`() {
+        assertEquals(
+            """c:\users\<user>\app\build""",
+            CrashRedactor.redact("""c:\users\asus\app\build"""),
+        )
+    }
+
+    @Test
+    fun `app side directory literally named home is not over-redacted`() {
+        // 回归守卫：/storage/emulated/0/home/... 是应用侧路径，不能被 Unix 家目录规则误伤
+        assertEquals(
+            "/storage/emulated/<id>/home/video.mp4",
+            CrashRedactor.redact("/storage/emulated/0/home/video.mp4"),
+        )
     }
 
     @Test
