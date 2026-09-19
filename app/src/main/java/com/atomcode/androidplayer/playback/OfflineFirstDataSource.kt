@@ -6,6 +6,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import com.atomcode.androidplayer.offline.OfflineStore
 
@@ -45,8 +46,18 @@ private class OfflineFirstDataSource(context: Context) : DataSource {
     }
 
     override fun open(dataSpec: DataSpec): Long {
-        val offline = OfflineStore.isCompleted(appContext, dataSpec.uri.toString())
-        val ds = (if (offline) offlineFactory else onlineFactory).createDataSource()
+        // 只对网络流（http/https）做"离线优先 + 边播缓存"路由。其余 scheme（content:// / file://
+        // / asset / resource）必须交回系统 DefaultDataSource：本工厂是经 setDataSourceFactory
+        // 整体替换基础工厂装上的，下面的 offline/online 两条链上游都是 DefaultHttpDataSource，
+        // 对 content:// 会 new URL 抛 MalformedURLException → 本地视频/外挂字幕直接不可播。
+        val scheme = dataSpec.uri.scheme?.lowercase()
+        val isNetwork = scheme == "http" || scheme == "https"
+        val ds = if (isNetwork) {
+            val offline = OfflineStore.isCompleted(appContext, dataSpec.uri.toString())
+            (if (offline) offlineFactory else onlineFactory).createDataSource()
+        } else {
+            DefaultDataSource.Factory(appContext).createDataSource()
+        }
         pendingListeners.forEach { ds.addTransferListener(it) }
         delegate = ds
         return ds.open(dataSpec)

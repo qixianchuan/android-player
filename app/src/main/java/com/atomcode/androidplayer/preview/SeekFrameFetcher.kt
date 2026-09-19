@@ -79,11 +79,16 @@ class SeekFrameFetcher(context: Context) {
         val gen = ++generation
         val isNetwork = uri.startsWith("http://") || uri.startsWith("https://")
         executor.execute {
-            val frame = if (isNetwork) {
-                extractViaFrameExtractor(uri, positionMs, gen)
-            } else {
-                extractViaMmr(uri, positionMs, gen)
-            }
+            // 整个任务体收口：MMR.setDataSource / FrameExtractor.get().bitmap 等都可能抛
+            // IOException/IllegalArgumentException/RuntimeException，一旦冲出 Runnable 会经
+            // 线程池未捕获异常处理器直接杀进程（拖动进度条即触发）。失败静默降级为"无预览帧"。
+            val frame = runCatching {
+                if (isNetwork) {
+                    extractViaFrameExtractor(uri, positionMs, gen)
+                } else {
+                    extractViaMmr(uri, positionMs, gen)
+                }
+            }.getOrNull()
             if (gen == generation) {
                 mainHandler.post { onFrame(frame) }
             }
@@ -122,11 +127,20 @@ class SeekFrameFetcher(context: Context) {
         var r = retriever
         if (r == null || retrieverUri != uri) {
             runCatching { r?.release() }
-            r = MediaMetadataRetriever().apply {
-                setDataSource(appContext, Uri.parse(uri))
+            // 先清字段：setDataSource 若抛异常，retriever 保持 null，下次会用全新实例重试，
+            // 而非命中"retrieverUri==uri 但从未成功 setDataSource"的坏实例。
+            retriever = null
+            retrieverUri = null
+            val fresh = MediaMetadataRetriever()
+            try {
+                fresh.setDataSource(appContext, Uri.parse(uri))
+            } catch (e: Exception) {
+                runCatching { fresh.release() }
+                throw e // 交由 fetch 的 runCatching 兜底，降级为无预览
             }
+            retriever = fresh
             retrieverUri = uri
-            retriever = r
+            r = fresh
         }
         if (gen != generation) return null
         return try {

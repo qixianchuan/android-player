@@ -116,7 +116,13 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            // 只转发"同一项内的 seek"。跨项跳转（next/previous/selectIndex → seekTo(idx,0)）
+            // 会以 positionMs=0 派发，且早于 onMediaItemTransition——此时会话的 currentMediaId
+            // 仍是旧项，会把旧项进度缓冲覆盖成 0，紧接着落盘时误删旧项断点+历史（R51 走查 P1）。
+            // 跨项后的新项进度由 500ms 轮询自然回填，无需在此转发。
+            if (reason == Player.DISCONTINUITY_REASON_SEEK &&
+                oldPosition.mediaItemIndex == newPosition.mediaItemIndex
+            ) {
                 listener?.onProgressChanged(newPosition.positionMs, controller?.bufferedPercentage ?: 0)
             }
         }
@@ -184,10 +190,14 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
 
     private fun doSetPlaylist(items: List<KernelMediaSource>, startIndex: Int) {
         val c = controller ?: return
+        // R51 对齐 ijk 侧 R45 守卫：空列表或 startIndex 越界会让 setMediaItems 抛
+        // IndexOutOfBoundsException 崩主线程（Media3 assertIndexInRange：index 须 0<=i<size）。
+        if (items.isEmpty()) return
+        val safeIndex = startIndex.coerceIn(0, items.size - 1)
         val mediaItems = items.map { buildMediaItem(it) }
-        // 三参重载：起播 startIndex 项、起始位置 = 该项断点（其余项从头播）
-        val startPos = items.getOrNull(startIndex)?.startPositionMs?.coerceAtLeast(0L) ?: 0L
-        c.setMediaItems(mediaItems, startIndex, startPos)
+        // 三参重载：起播 safeIndex 项、起始位置 = 该项断点（其余项从头播）
+        val startPos = items[safeIndex].startPositionMs.coerceAtLeast(0L)
+        c.setMediaItems(mediaItems, safeIndex, startPos)
         setState(KernelState.PREPARING)
         c.prepare()
         c.play()

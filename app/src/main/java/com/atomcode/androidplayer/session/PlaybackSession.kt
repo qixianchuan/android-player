@@ -189,7 +189,11 @@ class PlaybackSession(
         // R11 列表切换：先落盘旧项断点，再更新当前项与历史记录
         val oldId = currentMediaId
         if (oldId != null) {
-            progressBuffer[oldId]?.let { (pos, dur) -> positionStore.save(oldId, pos, dur) }
+            // pos>0 才落盘：0 只代表"本会话没积累到旧项进度"（如刚续播就切走），
+            // 绝不该据此删掉旧项此前保存的断点；完成态清理由 onStateChanged(ENDED) 负责。
+            progressBuffer[oldId]?.let { (pos, dur) ->
+                if (pos > 0) positionStore.save(oldId, pos, dur)
+            }
         }
         val source = currentPlaylist.getOrNull(index) ?: return
         currentMediaId = source.uri

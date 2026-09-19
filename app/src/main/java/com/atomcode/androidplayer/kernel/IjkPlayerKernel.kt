@@ -267,6 +267,9 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         pendingPlayWhenReady = true
         val p = player ?: return
         mainHandler.post {
+            // 换源/重连已把 player 换成新实例：对旧实例调 native 会命中已 release 的句柄（UAF），
+            // 且 Kotlin 层 catch 不住 SIGSEGV。身份不符直接丢弃（起播由 pendingPlayWhenReady 兜底）。
+            if (player !== p) return@post
             if (state == KernelState.READY || state == KernelState.PAUSED) {
                 try {
                     p.start()
@@ -281,6 +284,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         pendingPlayWhenReady = false
         val p = player ?: return
         mainHandler.post {
+            if (player !== p) return@post // 同上：旧实例已 release，丢弃
             if (state == KernelState.PLAYING) {
                 try {
                     p.pause()
@@ -294,6 +298,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     override fun seekTo(positionMs: Long) {
         val p = player ?: return
         mainHandler.post {
+            if (player !== p) return@post // 同上：旧实例已 release，p.seekTo 走 native 会崩
             try {
                 p.seekTo(positionMs)
             } catch (_: IllegalStateException) {
@@ -306,6 +311,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         lastSpeed = speed // ijk 无查询接口，记忆值供 currentSpeed() 返回
         val p = player ?: return
         mainHandler.post {
+            if (player !== p) return@post // 同上：旧实例已 release，丢弃
             try {
                 p.setSpeed(speed)
             } catch (_: Exception) {
@@ -354,7 +360,12 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         pendingSurface = surface as? Surface
         val p = player
         if (p != null) {
-            mainHandler.post { p.setSurface(pendingSurface) }
+            mainHandler.post {
+                // 换源/重连后 player 已换新实例：旧实例 setSurface 走 native 会崩；
+                // 新实例的 pendingSurface 挂载由 doPrepare 末尾统一负责。
+                if (player !== p) return@post
+                p.setSurface(pendingSurface)
+            }
         }
     }
 

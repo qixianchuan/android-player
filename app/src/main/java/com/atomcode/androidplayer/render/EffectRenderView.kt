@@ -8,6 +8,7 @@ import android.opengl.GLSurfaceView
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
+import android.util.Log
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -33,6 +34,8 @@ class EffectRenderView @JvmOverloads constructor(
 ) : GLSurfaceView(context, attrs) {
 
     private companion object {
+        private const val TAG = "EffectRenderView"
+
         private val VERTEX_SHADER = """
             attribute vec4 aPosition;
             attribute vec4 aTextureCoord;
@@ -52,7 +55,7 @@ class EffectRenderView @JvmOverloads constructor(
             #extension GL_OES_EGL_image_external : require
             precision mediump float;
             varying vec2 vTexCoord;
-            uniform sampler2D sTexture;
+            uniform samplerExternalOES sTexture;
             uniform float uBrightness;
             uniform float uMirror;
             uniform float uContrast;
@@ -259,6 +262,10 @@ class EffectRenderView @JvmOverloads constructor(
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
             program = buildProgram()
+            // 着色器编译/链接失败（老驱动、GLES1-only、不支持该扩展）：buildProgram 返回 0。
+            // 这里必须提前 return——GLSurfaceView 的 GLThread 不捕获 Renderer 回调抛出的异常，
+            // 抛出会直接杀进程。program==0 时不建纹理/SurfaceTexture，滤镜表现为无输出（不崩）。
+            if (program == 0) return
             aPositionLoc = GLES20.glGetAttribLocation(program, "aPosition")
             aTexCoordLoc = GLES20.glGetAttribLocation(program, "aTextureCoord")
             uSTMatrixLoc = GLES20.glGetUniformLocation(program, "uSTMatrix")
@@ -314,6 +321,7 @@ class EffectRenderView @JvmOverloads constructor(
         }
 
         override fun onDrawFrame(gl: GL10?) {
+            if (program == 0) return // 着色器构建失败：降级为不渲染，避免用 0 号 program 触发 GL 错误
             val texture = st ?: return
             texture.updateTexImage()
             texture.getTransformMatrix(stMatrix)
@@ -366,16 +374,21 @@ class EffectRenderView @JvmOverloads constructor(
         private fun buildProgram(): Int {
             val vs = compileShader(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
             val fs = compileShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SHADER)
+            if (vs == 0 || fs == 0) return 0
             val p = GLES20.glCreateProgram()
             GLES20.glAttachShader(p, vs)
             GLES20.glAttachShader(p, fs)
             GLES20.glLinkProgram(p)
+            // attach 后即可 detach/删除 shader 对象，链接已把它们并入 program
+            GLES20.glDeleteShader(vs)
+            GLES20.glDeleteShader(fs)
             val status = IntArray(1)
             GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, status, 0)
             if (status[0] == 0) {
                 val log = GLES20.glGetProgramInfoLog(p)
                 GLES20.glDeleteProgram(p)
-                throw IllegalStateException("Effect program link failed: $log")
+                Log.e(TAG, "Effect program link failed: $log")
+                return 0
             }
             return p
         }
@@ -389,7 +402,9 @@ class EffectRenderView @JvmOverloads constructor(
             if (status[0] == 0) {
                 val log = GLES20.glGetShaderInfoLog(shader)
                 GLES20.glDeleteShader(shader)
-                throw IllegalStateException("Effect shader compile failed: $log")
+                // 不抛异常：GL 线程抛异常会杀进程，返回 0 交由 buildProgram/onSurfaceCreated 降级
+                Log.e(TAG, "Effect shader compile failed: $log")
+                return 0
             }
             return shader
         }

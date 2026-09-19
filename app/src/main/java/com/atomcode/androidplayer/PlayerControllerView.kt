@@ -438,6 +438,12 @@ class PlayerControllerView @JvmOverloads constructor(
                     gestureTip.visibility = GONE
                 }
             }
+            MotionEvent.ACTION_POINTER_UP -> {
+                // 多指期间某根手指抬起：pointerCount 含即将抬起的那一点，
+                // <=2 表示抬起后只剩一根（或更少），退回单指通道；否则保持多指态。
+                // 缺这段复位会让 multiTouch 永真 → 单击/双击/长按/滑动永久失效（R51 走查）。
+                if (event.pointerCount <= 2) multiTouch = false
+            }
             MotionEvent.ACTION_DOWN -> {
                 firstTouch = true
                 changePosition = false
@@ -457,6 +463,7 @@ class PlayerControllerView @JvmOverloads constructor(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                multiTouch = false // 兜底复位：双指快速抬起/CANCEL 时可能只收到本事件
                 if (pendingGestureSeek >= 0) {
                     host?.kernelRef?.seekTo(pendingGestureSeek)
                     pendingGestureSeek = -1

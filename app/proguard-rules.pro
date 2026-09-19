@@ -1,6 +1,7 @@
 # R37 混淆规则（docs/notes/release.md）
-# 自有代码无反射/JNI/Parcelable（内核选择是编译期常量 KernelFactory.USE_MEDIA3，
-# 非反射查找），故只需 keep 第三方 JNI/SDK 边界；media3 与 play-services-cast
+# 自有代码无反射/JNI/Parcelable（内核选择由 BuildConfig.USE_MEDIA3_KERNEL 决定，
+# 经 Gradle -Pkernel= 注入、R8 常量折叠，非反射查找），故只需 keep 第三方 JNI/SDK 边界；
+# media3 与 play-services-cast
 # 自带 consumer rules，无需重复。
 
 # ---- ijkplayer：native 层经 JNI 反向调用 Java（native_track_info / 消息机制）----
