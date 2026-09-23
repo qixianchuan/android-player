@@ -218,6 +218,10 @@ class PlayerDialogs(
             )
         }
         actions.add(ToolAction(activity.getString(R.string.subtitle_style)) { host.showSubtitleStyleDialog() })
+        // R60：崩溃日志本地闭环（落盘时已经 CrashRedactor 脱敏，可安全查看/分享）
+        if (crashFiles().isNotEmpty()) {
+            actions.add(ToolAction(activity.getString(R.string.tools_crash_logs)) { showCrashLogDialog() })
+        }
         androidx.appcompat.app.AlertDialog.Builder(activity)
             .setTitle(R.string.ctrl_tools)
             .setItems(actions.map { it.label }.toTypedArray()) { dialog, which ->
@@ -487,6 +491,67 @@ class PlayerDialogs(
                 dialog.dismiss()
             }
             .show()
+    }
+
+    // ---------- 崩溃日志（R60：本地闭环——查看/分享/清除，落盘时已脱敏） ----------
+
+    private fun crashFiles(): List<java.io.File> =
+        java.io.File(activity.cacheDir, "crash")
+            .listFiles { f -> f.isFile && f.name.endsWith(".txt") }
+            ?.sortedByDescending { it.name }
+            ?: emptyList()
+
+    fun showCrashLogDialog() {
+        val files = crashFiles()
+        if (files.isEmpty()) {
+            toast(R.string.crash_none)
+            return
+        }
+        data class Act(val label: String, val run: () -> Unit)
+        val fmt = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+        val acts = files.take(10).map { f ->
+            val ts = f.name.removePrefix("crash_").removeSuffix(".txt").toLongOrNull()
+            val whenText = ts?.let { fmt.format(java.util.Date(it)) } ?: f.name
+            Act("$whenText · ${f.length() / 1024}KB") { showCrashDetail(f) }
+        }
+        androidx.appcompat.app.AlertDialog.Builder(activity)
+            .setTitle(R.string.tools_crash_logs)
+            .setItems(acts.map { it.label }.toTypedArray()) { dialog, which ->
+                acts[which].run()
+                dialog.dismiss()
+            }
+            .setNeutralButton(R.string.crash_clear_all) { _, _ ->
+                crashFiles().forEach { it.delete() }
+            }
+            .show()
+    }
+
+    private fun showCrashDetail(f: java.io.File) {
+        val body = runCatching { f.readText() }.getOrDefault("(读取失败)")
+        val tv = android.widget.TextView(activity).apply {
+            text = body
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 11f
+            setPadding(48, 24, 48, 24)
+        }
+        val scroll = android.widget.ScrollView(activity).apply { addView(tv) }
+        androidx.appcompat.app.AlertDialog.Builder(activity)
+            .setTitle(f.name)
+            .setView(scroll)
+            .setPositiveButton(R.string.crash_share) { _, _ -> shareCrash(f) }
+            .setNeutralButton(R.string.crash_delete) { _, _ -> f.delete() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun shareCrash(f: java.io.File) {
+        val body = runCatching { f.readText() }.getOrDefault("")
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_SUBJECT, f.name)
+            putExtra(android.content.Intent.EXTRA_TEXT, body)
+        }
+        activity.startActivity(android.content.Intent.createChooser(intent, f.name))
     }
 
     // ---------- 内部 ----------

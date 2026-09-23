@@ -108,6 +108,7 @@ class PlaybackSession(
      *  R59：本地内核支持状态导出且队列全部为网络流时，走官方 PlayerTransferState
      *  整体转移（timeline/位置/速度/轨道全带，连播中投屏不再退化成单项重投）；
      *  否则回退断点重投。混合队列（含本地项）不转移——接收端播不了 content://。 */
+    @androidx.media3.common.util.UnstableApi
     fun castToCurrentStream(uri: String) {
         val exported = (kernel as? TransferStateSelectable)?.exportTransferState()
             ?.takeIf { state -> state.mediaItems.all { it.localConfiguration?.uri?.scheme in setOf("http", "https") } }

@@ -233,9 +233,11 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
 
     // —— TransferStateSelectable（R59）：MediaController 也是 Player，快照/恢复同源 ——
 
+    @androidx.media3.common.util.UnstableApi
     override fun exportTransferState(): PlayerTransferState? =
         controller?.let { PlayerTransferState.fromPlayer(it) }
 
+    @androidx.media3.common.util.UnstableApi
     override fun importTransferState(state: PlayerTransferState): Boolean {
         val c = controller ?: return false
         state.setToPlayer(c)
