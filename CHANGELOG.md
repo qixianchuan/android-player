@@ -2,6 +2,17 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## R55 离线下载修复（2026-09-18）
+
+> 销 R52 走查"离线下载"组两项 P1。
+
+- **LRU 静默删除用户下载**：`LeastRecentlyUsedCacheEvictor(2GB)` 会静默逐出已完成下载
+  而 DownloadIndex 仍标 COMPLETED（断网起播卡缓冲不自愈）；改 `NoOpCacheEvictor`
+  （永不自动驱逐）+ 目录 cacheDir→filesDir（"清除缓存"不再连带删下载）+
+  `isCompleted` 补缓存字节复核
+- **自适应流离线路由失效**：下载 id=顶层 manifest uri，播放 open 的是分片 uri，精确匹配
+  恒 miss；新增 `isCompletedForStream`（精确 + 同目录前缀打捞），路由点切换
+
 ## R54 双内核一致性修复（2026-09-17）
 
 > 销 R52 走查"双内核一致性"组 3 项 P1（线程模型契约除外，需单独一轮）。

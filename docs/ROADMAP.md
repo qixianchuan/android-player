@@ -197,6 +197,10 @@
   `mediaItemCount` / ijk 换源重投 lastSpeed + prepare 不再吞 PREPARING 期 pause
   （线程模型契约留独立轮；notes/r54-kernel-consistency.md）
 
+- [x] **R55 离线下载修复**：销 R52"离线下载"组 2 项 P1——LRU 静默删用户下载
+  （`NoOpCacheEvictor` + cacheDir→filesDir + `isCompleted` 字节复核）/ 自适应流下载 id 恒 miss
+  （`isCompletedForStream` 同目录前缀打捞，路由点切换；notes/r55-offline-fixes.md）
+
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
 > **当前状态与模块地图**见 [docs/learning/09-架构总览与模块地图.md](learning/09-架构总览与模块地图.md)。
