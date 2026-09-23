@@ -53,9 +53,10 @@ private class OfflineFirstDataSource(context: Context) : DataSource {
         val scheme = dataSpec.uri.scheme?.lowercase()
         val isNetwork = scheme == "http" || scheme == "https"
         val ds = if (isNetwork) {
-            // R55：自适应流（HLS/DASH）open 的是分片 uri，与下载 id（顶层 manifest）不同——
-            // 用流级判定（精确匹配 + 同目录前缀打捞），逐段 uri 也能路由到离线缓存
-            val offline = OfflineStore.isCompletedForStream(appContext, dataSpec.uri.toString())
+            // R58：分片级精确路由（替代 R55 目录前缀打捞，消除跨任务缓存污染——
+            // 论证见 OfflineStore.isFragmentCached 注释）。HLS 下载器按原 uri 缓存
+            // manifest 与分片，精确匹配可覆盖全链；未命中一律走在线链，不产生孤儿字节
+            val offline = OfflineStore.isFragmentCached(appContext, dataSpec.uri.toString())
             (if (offline) offlineFactory else onlineFactory).createDataSource()
         } else {
             DefaultDataSource.Factory(appContext).createDataSource()

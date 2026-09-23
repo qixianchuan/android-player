@@ -230,3 +230,4 @@
 - **本机构建**（safe-delete 钩子环境）命令模板与坑：见 [docs/learning/09](learning/09-架构总览与模块地图.md) §四
 - **文档维护**：轮次记录进 04 进度表；工程决策与坑进 docs/notes/（同步其索引 README）；
   架构与模块变化进 09；README/CHANGELOG 随版本节点同步
+- [x] 独立二审收口（R58）：R55 目录前缀打捞存在跨任务缓存污染（孤儿字节），改分片级精确路由（notes/r58-second-review.md）

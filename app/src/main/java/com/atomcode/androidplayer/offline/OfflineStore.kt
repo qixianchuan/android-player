@@ -98,34 +98,23 @@ object OfflineStore {
     }
 
     /**
-     * 是否已完整离线（RoutingDataSource 的路由依据）。
-     * R55：除 DownloadIndex 的 COMPLETED 状态外，再复核缓存里确有该 id 的字节——
-     * 旧目录被系统清理/用户手删后 Index 仍标 COMPLETED，误路由会卡缓冲且不自愈。
+     * 分片级精确路由（R58，替代 R55 的目录前缀打捞）：
+     * 只认"离线缓存里确有该 uri 的字节"。
+     *
+     * 为什么废弃打捞（二审发现）：打捞的前提是"分片 uri 与缓存 key 不同"——
+     * 若真不同，路由到 offline 链后 CacheDataSource 内部同样 miss → 回源并把
+     * 外来分片写进 download_cache，成为无任务元数据的孤儿字节（NoOp 永不驱逐、
+     * 删任务清不掉，磁盘慢性泄漏）；若 key 相同，精确匹配本就命中，打捞多余。
+     * 两头不讨好 → 路由只走精确匹配；"key 形态不一致"若真机验证出现，
+     * 正解是对齐 DownloadRequest.customCacheKey，而不是前缀启发式。
+     * （HLS 下载器会把 manifest 与分片按原 uri 缓存，精确匹配可覆盖全链——
+     * 真机验证项：下载后断网播放，确认 manifest/分片两级 key 命中。）
      */
-    fun isCompleted(context: Context, id: String): Boolean {
-        val download = download(context, id) ?: return false
-        if (download.state != Download.STATE_COMPLETED) return false
+    fun isFragmentCached(context: Context, uri: String): Boolean = try {
         val cache = downloadCache(context)
-        return cache.getKeys().contains(id) && cache.getCachedBytes(id, 0L, -1L) > 0L
-    }
-
-    /**
-     * R55：自适应流（HLS/DASH）的路由判定——播放时 open 的是**分片/子播放列表 uri**，
-     * 与下载 id（顶层 manifest uri）恒不相等，精确匹配永远 miss → 离线路由对自适应流失效。
-     * 修法：精确匹配之外，按"同目录前缀"打捞——顶层 manifest 与其分片共享目录前缀
-     * （https://host/path/master.m3u8 与 https://host/path/seg1.ts）。
-     * 启发式折中：分片在别的目录/域名（极端 CDN 拓扑）仍 miss，此时走在线链不致故障；
-     * 任务数是用户量级（个位数），逐条扫描成本可忽略。
-     */
-    fun isCompletedForStream(context: Context, uri: String): Boolean {
-        if (isCompleted(context, uri)) return true
-        val base = uri.substringBeforeLast('/')
-        if (base == uri) return false // 无路径分隔（裸域名）没有目录语义
-        return downloads(context).any { d ->
-            d.state == Download.STATE_COMPLETED &&
-                d.request.uri.toString().substringBeforeLast('/') == base &&
-                isCompleted(context, d.request.uri.toString())
-        }
+        cache.getKeys().contains(uri) && cache.getCachedBytes(uri, 0L, -1L) > 0L
+    } catch (_: Exception) {
+        false
     }
 
     fun titleOf(download: Download): String =
