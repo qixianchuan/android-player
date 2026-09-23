@@ -2,6 +2,21 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## R53 数据/日志修复（2026-09-16）
+
+> 销 R52 走查"数据/日志"组 4 项 P1，全部纯代码修复 + 单测验证（测试网 72 → 81）。
+
+- **播放日志空 timeline 崩溃**：`LoggingAnalyticsListener.log()` 无条件 `getWindow(...)`，
+  空 timeline（`onPlayerError`/prepare 期）抛 IOOBE 崩进程——旁路组件带崩主流程；
+  修复为 `runCatching` 降级（`mediaId=-`）
+- **收藏表脏 JSON 清空**：org.json 对整个数组严格校验，一条坏元素毒化全表 →
+  空表被 `add/remove` 回写，收藏真丢；修复为两层容错（逐条跳过 + 整体非法先备份原文
+  `favorites_corrupt_backup` 再按 `{…}` 粒度打捞）
+- **崩溃脱敏跨行吞栈**：Windows 家目录正则 `[^\]+` 不排换行，行尾路径把下一行栈帧
+  整段吞进 `<user>`；修复为 `[^\r\n\\]+`
+- **崩溃脱敏 URL 凭据**：补 `https?://user:pass@host` → `<credentials>@`（host 保留，
+  延续"脱敏不妨碍排障"原则）
+
 ## R51 走查（R46~R50 增量，2026-09-16）
 
 > 对 `b0f415c..66f3ac4` 六个提交的增量审查。方向全部正确，但**四道门禁里有一道是红的**。

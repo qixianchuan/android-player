@@ -85,4 +85,39 @@ class CrashRedactorTest {
         val input = "java.lang.IllegalStateException: boom\n\tat com.atomcode.Foo.bar(Foo.kt:42)"
         assertEquals(input, CrashRedactor.redact(input))
     }
+
+    // —— R53：跨行吞栈回归守卫 + URL 凭据脱敏 ——
+
+    @Test
+    fun `windows path at line end must not swallow next stack frame`() {
+        // 回归守卫：旧正则 [^\\]+ 可跨行匹配，行尾路径把下一行整段吞进 <user>
+        val input = "Caused by path C:\\Users\\ASUS\n\tat com.atomcode.Foo.bar(Foo.kt:42)"
+        val out = CrashRedactor.redact(input)
+        assertEquals("Caused by path C:\\Users\\<user>\n\tat com.atomcode.Foo.bar(Foo.kt:42)", out)
+        assertTrue(out.contains("com.atomcode.Foo.bar")) // 栈帧必须原样保留
+    }
+
+    @Test
+    fun `windows path without trailing separator masks name only`() {
+        assertEquals("dir C:\\Users\\<user>", CrashRedactor.redact("dir C:\\Users\\ASUS"))
+    }
+
+    @Test
+    fun `url embedded credentials are masked but host kept`() {
+        val input = "java.net.UnknownHostException: https://admin:secret123@nas.local:5000/video/hls.m3u8"
+        val out = CrashRedactor.redact(input)
+        assertEquals(
+            "java.net.UnknownHostException: https://<credentials>@nas.local:5000/video/hls.m3u8",
+            out,
+        )
+        assertFalse(out.contains("admin"))
+        assertFalse(out.contains("secret123"))
+        assertTrue(out.contains("nas.local")) // host 保留（可定位性）
+    }
+
+    @Test
+    fun `url without credentials is untouched`() {
+        val input = "https://example.com:8080/path?token=abc"
+        assertEquals(input, CrashRedactor.redact(input))
+    }
 }

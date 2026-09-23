@@ -35,8 +35,13 @@ class LoggingAnalyticsListener(private val context: Context) : AnalyticsListener
     }
 
     private fun log(eventTime: AnalyticsListener.EventTime, message: String) {
-        val window = eventTime.timeline.getWindow(eventTime.windowIndex, androidx.media3.common.Timeline.Window())
-        val line = "${System.currentTimeMillis()} mediaId=${window.mediaItem.mediaId} $message"
+        // R53：空 timeline（onPlayerError / prepare 期）时 getWindow 会抛 IOOBE 崩进程——
+        // 日志是旁路组件，任何解析失败都降级为无 mediaId，绝不影响播放主流程
+        val mediaId = runCatching {
+            eventTime.timeline.getWindow(eventTime.windowIndex, androidx.media3.common.Timeline.Window())
+                .mediaItem.mediaId
+        }.getOrNull() ?: "-"
+        val line = "${System.currentTimeMillis()} mediaId=$mediaId $message"
         Log.d(TAG, line)
         runCatching {
             val dir = File(context.cacheDir, "logs").apply { mkdirs() }

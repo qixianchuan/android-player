@@ -21,9 +21,13 @@ object CrashRedactor {
     private val MULTI_USER = Regex("""(/data/user/)\d+(/)""")
     private val EMULATED_USER = Regex("""(/storage/emulated/)\d+(/)""")
 
-    /** Windows 家目录（大小写不敏感：路径在栈里可能被规范化成小写盘符/目录名） */
+    /**
+     * Windows 家目录（大小写不敏感：路径在栈里可能被规范化成小写盘符/目录名）。
+     * R53：用户名段 `[^\r\n\\]+` 排除换行——此前 `[^\\]+` 可跨行匹配，行尾路径
+     * `C:\Users\ASUS`（无尾分隔符）会把下一行栈帧整段吞进 `<user>` 占位符。
+     */
     private val HOST_HOME_WINDOWS =
-        Regex("""([A-Za-z]:\\Users\\)[^\\]+(\\?)""", RegexOption.IGNORE_CASE)
+        Regex("""([A-Za-z]:\\Users\\)[^\r\n\\]+(\\?)""", RegexOption.IGNORE_CASE)
 
     /**
      * Unix 家目录：`/home/<name>/`（Linux/CI）与 `/Users/<name>/`（macOS）。
@@ -34,9 +38,17 @@ object CrashRedactor {
      */
     private val HOST_HOME_UNIX = Regex("""(^|[\s(])(/(?:Users|home)/)[^/\s]+""")
 
+    /**
+     * R53：URL 内嵌凭据 `scheme://user:password@host/...` → `scheme://<credentials>@host/...`。
+     * 崩溃栈里的网络异常 message（UnknownHostException / HttpException 等）常带完整 URL，
+     * NAS/内网地址若配了账号密码会随栈泄漏——掩凭据但保留 host（可定位性原则不变）。
+     */
+    private val URL_CREDENTIALS = Regex("""(https?://)([^\s/:@]+):([^\s/@]+)@""")
+
     fun redact(text: String): String = text
         .replace(MULTI_USER) { m -> m.groupValues[1] + "<id>" + m.groupValues[2] }
         .replace(EMULATED_USER) { m -> m.groupValues[1] + "<id>" + m.groupValues[2] }
         .replace(HOST_HOME_WINDOWS) { m -> m.groupValues[1] + "<user>" + m.groupValues[2] }
         .replace(HOST_HOME_UNIX) { m -> m.groupValues[1] + m.groupValues[2] + "<user>" }
+        .replace(URL_CREDENTIALS) { m -> m.groupValues[1] + "<credentials>@" }
 }

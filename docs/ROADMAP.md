@@ -188,6 +188,10 @@
   同时驱动 `buildConfigField` 与 `jniLibs.excludes`（代码侧与 native 打包同源）；
   release APK **18.0MB → 4.2MB（−76%）**，`-Pkernel=ijk` 仍可完整打包（实测）
 
+- [x] **R53 数据/日志修复**：销 R52"数据/日志"组 4 项 P1——播放日志空 timeline IOOBE（runCatching 降级）/
+  收藏脏 JSON 清空（两层容错 + `favorites_corrupt_backup` 备份原文）/ 脱敏跨行吞栈（`[^\r\n\\]+`）/
+  URL 凭据脱敏（`<credentials>@`，host 保留）；测试网 72 → 81（notes/r53-data-log-fixes.md）
+
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
 > **当前状态与模块地图**见 [docs/learning/09-架构总览与模块地图.md](learning/09-架构总览与模块地图.md)。
