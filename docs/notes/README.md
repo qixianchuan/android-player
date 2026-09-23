@@ -39,3 +39,4 @@
 | 离线 HLS 播放卡缓冲/缓存膨胀排查 | [r58-second-review.md](r58-second-review.md) | R58 独立二审：R49~R57 修复核验 + 前缀打捞废弃论证 + 分片级精确路由 |
 | 查投屏怎么带整个队列/速度/轨道 | [r59-transfer-state.md](r59-transfer-state.md) | R59：PlayerTransferState 查证与 TransferStateSelectable 落地（setToPlayer 不触发加载的坑） |
 | 排障想看应用崩在哪 / 把崩溃发给开发者 | [r60-crash-viewer.md](r60-crash-viewer.md) | R60：崩溃日志查看器（工具面板入口，脱敏落盘→查看→分享→清除闭环） |
+| 规划下一期前想知道候选池还剩什么 | [r61-v20-scan.md](r61-v20-scan.md) | R61：Compose/弹幕/DRM/Room 四项快查结论与排期建议 |
