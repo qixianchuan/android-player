@@ -8,7 +8,8 @@
 | 你要做什么 | 先看这篇 | 内容 |
 |---|---|---|
 | **接手遗留项 / 看哪些坑已收口** | [r50-legacy-closure.md](r50-legacy-closure.md) | R50：崩溃脱敏 / 音轨粒度细化 / 直播判定时序边界三项收口；`setAverageBitrate` javap 结论 |
-| **审查新提交 / 接手别人的改动** | [r55-offline-fixes.md](r55-offline-fixes.md) | R55：离线下载——LRU 静默删用户下载（NoOp+filesDir+字节复核）/ 自适应流分片 uri 路由恒 miss（同目录前缀打捞） |
+| **审查新提交 / 接手别人的改动** | [r56-lifecycle-resume.md](r56-lifecycle-resume.md) | R56：后台返回重连——onStop 释放后 onStart 黑屏（resumeIfNeeded 幂等重建，断点续播） |
+| | [r55-offline-fixes.md](r55-offline-fixes.md) | R55：离线下载——LRU 静默删用户下载（NoOp+filesDir+字节复核）/ 自适应流分片 uri 路由恒 miss（同目录前缀打捞） |
 | | [r54-kernel-consistency.md](r54-kernel-consistency.md) | R54：双内核一致性——Cast 缺 PAUSED+无进度轮询（映射收口 stateOf 单源）/ playlistSize 契约 / ijk 换源 speed 不重投、prepare 吞 pause |
 | | [r53-data-log-fixes.md](r53-data-log-fixes.md) | R53：销 R52"数据/日志"4 项 P1——播放日志空 timeline 崩溃 / 脏 JSON 清空收藏（两层容错+备份）/ 脱敏跨行吞栈 / URL 凭据泄漏；测试网 72→81 |
 | | [r52-code-review.md](r52-code-review.md) | R52：全仓走查（整体代码+文档）——修掉 5 个 P0（ijk native UAF / media3 列表守卫 / 抽帧线程崩溃 / GL 着色器崩溃 / 本地 `content://` 不可播）+ 2 个 P1（`multiTouch` 手势永久失效 / 跨项 seek 误删断点历史）；余下 P1/P2 留档 |

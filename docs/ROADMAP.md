@@ -201,6 +201,10 @@
   （`NoOpCacheEvictor` + cacheDir→filesDir + `isCompleted` 字节复核）/ 自适应流下载 id 恒 miss
   （`isCompletedForStream` 同目录前缀打捞，路由点切换；notes/r55-offline-fixes.md）
 
+- [x] **R56 生命周期修复**：销 R52"UI 生命周期"主项——onStop 释放内核后 onStart 不重连
+  （Home 返回黑屏/控制失效）；`PlaybackSession.resumeIfNeeded()` 幂等重建（连播整队列/单项断点），
+  onStart 接入（notes/r56-lifecycle-resume.md）
+
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
 > **当前状态与模块地图**见 [docs/learning/09-架构总览与模块地图.md](learning/09-架构总览与模块地图.md)。

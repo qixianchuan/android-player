@@ -929,6 +929,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         super.onStart()
         // R15：Cast 会话监听（官方 onStart 注册 / onStop 注销模式，R38 收口 castController）
         castController.attachListener()
+        // R56：后台返回重连——onStop 释放过内核时按断点重建，消除 Home 返回黑屏/控制失效
+        //（小窗/Cast 模式内核未释放，session 内幂等短路）
+        session.resumeIfNeeded()
     }
 
     override fun onResume() {

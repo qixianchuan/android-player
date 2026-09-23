@@ -2,6 +2,15 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## R56 生命周期修复（2026-09-19）
+
+> 销 R52 走查"UI 生命周期"组主项。
+
+- **后台返回重连**：`onStop` 释放内核后 `onStart` 不重连，Home 返回画面黑、控制全失效；
+  新增 `PlaybackSession.resumeIfNeeded()`（幂等，连播整队列重建/单项断点起播），
+  `MainActivity.onStart` 接入。语义="离开即暂停，回来断点续播"（真后台播放需
+  MediaSessionService，属新功能另立轮）
+
 ## R55 离线下载修复（2026-09-18）
 
 > 销 R52 走查"离线下载"组两项 P1。

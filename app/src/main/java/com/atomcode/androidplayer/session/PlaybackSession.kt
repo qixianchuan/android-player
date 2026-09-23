@@ -137,6 +137,22 @@ class PlaybackSession(
         positionStore.save(mediaId, k.currentPositionMs, k.durationMs)
     }
 
+    /**
+     * R56：后台返回重连。onStop 释放内核（后台继续播交系统媒体通知模型）后，
+     * 回前台经 onStart 调用本方法——有未完内容则重建内核并从断点起播，
+     * 消除 Home 返回后画面黑、控制全失效。幂等：内核仍在（小窗/Cast 模式未释放）即短路。
+     */
+    fun resumeIfNeeded() {
+        if (kernel != null) return
+        val id = currentMediaId ?: return
+        val idx = currentPlaylist.indexOfFirst { it.uri == id }
+        if (idx >= 0 && currentPlaylist.size > 1) {
+            playPlaylist(currentPlaylist, idx) // 连播中：整队列重建，落回断点位
+        } else {
+            playUrl(id) // 单项：断点起播（positionStore 已由 saveProgressNow 落盘）
+        }
+    }
+
     /** 全量释放（onDestroy 兜底，幂等） */
     fun release() {
         releaseKernel()
