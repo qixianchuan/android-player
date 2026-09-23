@@ -9,6 +9,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.PlayerTransferState
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.atomcode.androidplayer.playback.PlaybackService
@@ -23,7 +24,7 @@ import com.google.common.util.concurrent.MoreExecutors
  * - 事件经 Media3EventBridge 翻译成 KernelState/KernelError
  * - 进度轮询收口在本层（500ms 主线程模型）
  */
-class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable, PlaylistSelectable, MuteSelectable, PlayerViewAttachable {
+class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable, PlaylistSelectable, MuteSelectable, PlayerViewAttachable, TransferStateSelectable {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -226,8 +227,21 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
 
     override fun selectIndex(index: Int) {
         val c = controller ?: return
-        if (index !in 0 until c.mediaItemCount) return // R54：直读 timeline
+        if (index !in 0 until c.mediaItemCount) return // R54：直接 timeline
         c.seekTo(index, 0L) // SEEK 语义，timeline 不重建
+    }
+
+    // —— TransferStateSelectable（R59）：MediaController 也是 Player，快照/恢复同源 ——
+
+    override fun exportTransferState(): PlayerTransferState? =
+        controller?.let { PlayerTransferState.fromPlayer(it) }
+
+    override fun importTransferState(state: PlayerTransferState): Boolean {
+        val c = controller ?: return false
+        state.setToPlayer(c)
+        // playWhenReady 已随状态恢复；prepare 后按语义加载/起播
+        c.prepare()
+        return true
     }
 
     // —— TrackSelectable（06 草案 §四）：Media3 的 TrackSelection 能力映射 ——

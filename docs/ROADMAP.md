@@ -231,3 +231,4 @@
 - **文档维护**：轮次记录进 04 进度表；工程决策与坑进 docs/notes/（同步其索引 README）；
   架构与模块变化进 09；README/CHANGELOG 随版本节点同步
 - [x] 独立二审收口（R58）：R55 目录前缀打捞存在跨任务缓存污染（孤儿字节），改分片级精确路由（notes/r58-second-review.md）
+- [x] R59：PlayerTransferState 官方化落地（Cast 断点续投升级为全状态转移，R32 遗留销项）

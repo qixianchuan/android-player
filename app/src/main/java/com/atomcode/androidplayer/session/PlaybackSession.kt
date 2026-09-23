@@ -9,6 +9,7 @@ import com.atomcode.androidplayer.kernel.KernelMediaSource
 import com.atomcode.androidplayer.kernel.KernelPlayer
 import com.atomcode.androidplayer.kernel.KernelState
 import com.atomcode.androidplayer.kernel.PlaylistSelectable
+import com.atomcode.androidplayer.kernel.TransferStateSelectable
 import com.atomcode.androidplayer.playback.PlaybackPositionStore
 
 /**
@@ -103,16 +104,27 @@ class PlaybackSession(
     }
 
     /** Cast 切换（R15）：本地内核释放，挂 CastKernel 重投当前网络流（带断点）。
-     *  渲染在接收端，notifyUi=false 不触发本地渲染钩子 */
+     *  渲染在接收端，notifyUi=false 不触发本地渲染钩子。
+     *  R59：本地内核支持状态导出且队列全部为网络流时，走官方 PlayerTransferState
+     *  整体转移（timeline/位置/速度/轨道全带，连播中投屏不再退化成单项重投）；
+     *  否则回退断点重投。混合队列（含本地项）不转移——接收端播不了 content://。 */
     fun castToCurrentStream(uri: String) {
+        val exported = (kernel as? TransferStateSelectable)?.exportTransferState()
+            ?.takeIf { state -> state.mediaItems.all { it.localConfiguration?.uri?.scheme in setOf("http", "https") } }
         releaseKernel()
-        attachKernel(CastKernel(context), notifyUi = false)
-        kernel?.prepare(
-            KernelMediaSource(
-                uri = uri,
-                startPositionMs = positionStore.get(uri),
+        val castKernel = CastKernel(context)
+        attachKernel(castKernel, notifyUi = false)
+        val transferred = exported != null &&
+            (castKernel as? TransferStateSelectable)?.importTransferState(exported) == true
+        if (!transferred) {
+            // fallback：无可转移状态（未播放/混合队列/内核不支持）→ 断点重投当前流
+            kernel?.prepare(
+                KernelMediaSource(
+                    uri = uri,
+                    startPositionMs = positionStore.get(uri),
+                )
             )
-        )
+        }
     }
 
     // ---------- 内核管理 ----------

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.PlayerTransferState
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.cast.CastPlayer
 import com.google.android.gms.cast.framework.CastContext
@@ -18,7 +19,7 @@ import com.google.android.gms.cast.framework.CastContext
  *   切换不实现（Default Receiver 弱支持，能力探测自动隐藏）
  */
 @UnstableApi
-class CastKernel(context: Context) : KernelPlayer, SpeedSelectable {
+class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStateSelectable {
 
     private val castPlayer = CastPlayer(CastContext.getSharedInstance(context))
     private var listener: KernelListener? = null
@@ -138,7 +139,17 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable {
     override val speedPresets: List<Float>
         get() = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f) // Default Receiver 实测上限 2x
 
-    // —— R54：进度轮询（与 ijk 内核同款机制） ——
+    // —— TransferStateSelectable（R59）：官方状态转移（timeline/位置/速度/轨道全带） ——
+
+    override fun exportTransferState(): PlayerTransferState =
+        PlayerTransferState.fromPlayer(castPlayer)
+
+    override fun importTransferState(state: PlayerTransferState): Boolean {
+        state.setToPlayer(castPlayer)
+        // setToPlayer 只恢复状态不触发加载；playWhenReady 已随状态恢复，prepare 即按语义起播
+        castPlayer.prepare()
+        return true
+    }
 
     private fun startPolling() {
         if (polling) return
