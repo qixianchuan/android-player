@@ -205,6 +205,10 @@
   （Home 返回黑屏/控制失效）；`PlaybackSession.resumeIfNeeded()` 幂等重建（连播整队列/单项断点），
   onStart 接入（notes/r56-lifecycle-resume.md）
 
+- [x] **R57 P2 集中清扫**：字幕 MIME（未知扩展不再当 SRT / 带参 text/plain 剥参数）/
+  Equalizer 优先级 0→15 / AB 循环跨项重置 / jcenter 镜像 `includeGroup` 精确限定 /
+  README 纠偏；测试网 81 → 83（notes/r57-p2-sweep.md）
+
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
 > **当前状态与模块地图**见 [docs/learning/09-架构总览与模块地图.md](learning/09-架构总览与模块地图.md)。

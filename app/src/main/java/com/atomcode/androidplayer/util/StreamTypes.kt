@@ -22,12 +22,16 @@ object StreamTypes {
     }
 
     /** 字幕 MIME 推断（自 MainActivity.resolveSubtitleMime 抽出）：
-     *  系统对 .srt 常返回 text/plain（Media3 无法按字幕解析），按扩展名兜底 */
-    fun guessSubtitleMime(fileName: String?, systemMime: String?): String {
-        if (systemMime != null && systemMime != "text/plain") return systemMime
+     *  系统对 .srt 常返回 text/plain（Media3 无法按字幕解析），按扩展名兜底。
+     *  R57：systemMime 先剥参数（`; charset=…`），否则带参数的 text/plain 漏过兜底；
+     *  未知扩展名返回 null 交上层判定，不再一律当 SRT（.ass/.ssa 会被错误解析成乱码字幕） */
+    fun guessSubtitleMime(fileName: String?, systemMime: String?): String? {
+        val effective = systemMime?.substringBefore(';')?.trim()
+        if (effective != null && effective != "text/plain") return systemMime
         return when (fileName?.substringAfterLast('.', "")?.lowercase()) {
             "vtt", "webvtt" -> MimeTypes.TEXT_VTT
-            else -> MimeTypes.APPLICATION_SUBRIP
+            "srt", "subrip" -> MimeTypes.APPLICATION_SUBRIP
+            else -> null
         }
     }
 }

@@ -59,6 +59,21 @@ class StreamTypesTest {
             MimeTypes.APPLICATION_SUBRIP,
             StreamTypes.guessSubtitleMime("movie.srt", "text/plain"),
         )
-        assertEquals(MimeTypes.APPLICATION_SUBRIP, StreamTypes.guessSubtitleMime("no_ext", null))
+    }
+
+    @Test
+    fun `text-plain with parameters still falls back to extension`() {
+        // R57：`text/plain; charset=utf-8` 不剥参数会漏过 text/plain 兜底
+        assertEquals(
+            MimeTypes.APPLICATION_SUBRIP,
+            StreamTypes.guessSubtitleMime("movie.srt", "text/plain; charset=utf-8"),
+        )
+    }
+
+    @Test
+    fun `unknown extension returns null instead of assuming srt`() {
+        // R57：.ass/.ssa 一律当 SRT 会解析成乱码字幕；null 交上层不设 MIME 按内容探测
+        assertNull(StreamTypes.guessSubtitleMime("movie.ass", "text/plain"))
+        assertNull(StreamTypes.guessSubtitleMime("no_ext", null))
     }
 }

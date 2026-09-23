@@ -212,6 +212,13 @@ class PlaybackSession(
             }
         }
         val source = currentPlaylist.getOrNull(index) ?: return
+        // R57：AB 循环跨项重置——A/B 点绑定旧项的时间轴，残留到新项会形成错误循环区间
+        //（UI 面板的开关状态随 onStateChanged 广播自然回正）
+        if (source.uri != currentMediaId) {
+            loopPointA = null
+            loopPointB = null
+            loopEnabled = false
+        }
         currentMediaId = source.uri
         recordHistory(source.uri)
     }

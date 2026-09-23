@@ -205,8 +205,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             }
         }
 
-    /** 字幕 MIME 推断（R33 收口到 util/StreamTypes）：系统对 .srt 常返回 text/plain，按扩展名兜底 */
-    private fun resolveSubtitleMime(uri: android.net.Uri): String =
+    /** 字幕 MIME 推断（R33 收口到 util/StreamTypes）：系统对 .srt 常返回 text/plain，按扩展名兜底；
+     *  R57：未知扩展名返回 null（不设 SubtitleConfiguration 的 MIME，Media3 按内容探测） */
+    private fun resolveSubtitleMime(uri: android.net.Uri): String? =
         com.atomcode.androidplayer.util.StreamTypes.guessSubtitleMime(
             uri.lastPathSegment,
             contentResolver.getType(uri),

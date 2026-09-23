@@ -2,6 +2,18 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## R57 P2 集中清扫（2026-09-20）
+
+> 销 R52 走查 P2 池五项（复核后 ReconnectPolicy 钳位已被 R49 覆盖，不重复改）。测试网 81 → 83。
+
+- **字幕 MIME**：未知扩展一律当 SRT（.ass 解析成乱码）→ 返回 null 交内容探测；
+  `text/plain; charset=utf-8` 带参数漏过兜底 → 先剥参数再判定
+- **Equalizer 优先级**：构造传 0（最低）→ 15（UI 控制最高），防同 session 其他引擎抢占
+- **AB 循环跨项残留**：A/B 点绑定旧项时间轴，切项重置（`onMediaItemChanged` uri 变化时）
+- **供应链收窄**：阿里云 jcenter 镜像加 `includeGroup("tv.danmaku.ijk.media")`
+  （精确匹配非前缀——写短了会挡掉 ijk 构件，门禁实录见 notes/r57-p2-sweep.md）
+- **README 纠偏**：下载语义（暂停/恢复→全量）、路线图版本段（V1.8 / R1~R56）
+
 ## R56 生命周期修复（2026-09-19）
 
 > 销 R52 走查"UI 生命周期"组主项。

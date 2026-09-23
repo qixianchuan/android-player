@@ -41,7 +41,9 @@ object AudioFx {
         synchronized(this) {
             engine?.let { return it }
             return try {
-                Equalizer(0, sessionId(context)).also {
+                // R57：优先级传 15（UI 控制应取最高，官方约定 0=最低）——传 0 时其他
+                // 占用同 session 的音效引擎可能抢占本引擎的控制权
+                Equalizer(15, sessionId(context)).also {
                     engine = it
                 }
             } catch (_: Exception) {
