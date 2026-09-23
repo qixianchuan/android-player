@@ -192,6 +192,11 @@
   收藏脏 JSON 清空（两层容错 + `favorites_corrupt_backup` 备份原文）/ 脱敏跨行吞栈（`[^\r\n\\]+`）/
   URL 凭据脱敏（`<credentials>@`，host 保留）；测试网 72 → 81（notes/r53-data-log-fixes.md）
 
+- [x] **R54 双内核一致性修复**：销 R52"双内核一致性"组 3 项 P1——CastKernel 缺 PAUSED 映射
+  （收口 `Media3EventBridge.stateOf` 单源）+ 500ms 进度轮询 / Media3 playlistSize 手工字段改直读
+  `mediaItemCount` / ijk 换源重投 lastSpeed + prepare 不再吞 PREPARING 期 pause
+  （线程模型契约留独立轮；notes/r54-kernel-consistency.md）
+
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
 > **当前状态与模块地图**见 [docs/learning/09-架构总览与模块地图.md](learning/09-架构总览与模块地图.md)。

@@ -23,6 +23,10 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable {
     private val castPlayer = CastPlayer(CastContext.getSharedInstance(context))
     private var listener: KernelListener? = null
 
+    // R54：投屏进度轮询——CastPlayer 不派发周期性进度事件，不轮询则进度条/AB 循环/断点全静默
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var polling = false
+
     private val playerListener = object : Player.Listener {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -48,14 +52,9 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable {
     }
 
     private fun emitState(playbackState: Int) {
-        val state = when (playbackState) {
-            Player.STATE_IDLE -> KernelState.IDLE
-            Player.STATE_BUFFERING -> KernelState.BUFFERING
-            Player.STATE_READY -> if (castPlayer.playWhenReady) KernelState.PLAYING else KernelState.READY
-            Player.STATE_ENDED -> KernelState.ENDED
-            else -> KernelState.PREPARING
-        }
-        listener?.onStateChanged(state)
+        // R54：复用 Media3EventBridge.stateOf——原手写映射把 READY+!playWhenReady 映成
+        // READY（缺 PAUSED），CastPlayer 本就是 Player 实现，映射必须与 media3 内核同源
+        listener?.onStateChanged(Media3EventBridge.stateOf(playbackState, castPlayer.playWhenReady))
     }
 
     // —— KernelPlayer：生命周期 ——
@@ -69,9 +68,11 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable {
         }
         castPlayer.prepare()
         castPlayer.play()
+        startPolling() // R54
     }
 
     override fun release() {
+        stopPolling() // R54
         castPlayer.removeListener(playerListener)
         castPlayer.release()
         listener = null
@@ -136,4 +137,29 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable {
 
     override val speedPresets: List<Float>
         get() = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f) // Default Receiver 实测上限 2x
+
+    // —— R54：进度轮询（与 ijk 内核同款机制） ——
+
+    private fun startPolling() {
+        if (polling) return
+        polling = true
+        mainHandler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
+    }
+
+    private fun stopPolling() {
+        polling = false
+        mainHandler.removeCallbacks(pollRunnable)
+    }
+
+    private val pollRunnable = object : Runnable {
+        override fun run() {
+            if (!polling) return
+            listener?.onProgressChanged(currentPositionMs, bufferedPercentage)
+            mainHandler.postDelayed(this, POLL_INTERVAL_MS)
+        }
+    }
+
+    private companion object {
+        const val POLL_INTERVAL_MS = 500L
+    }
 }

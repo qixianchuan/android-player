@@ -47,7 +47,6 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     private var pollingStarted = false
     private var pendingPrepare: PendingPrepare? = null
     private var pendingPlaylist: PendingPlaylist? = null
-    private var playlistSize = 0
 
     /** 已释放标志：release 后到达的连接/回调一律不再接手（R45 连接竞态修复） */
     private var released = false
@@ -172,7 +171,6 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     // —— PlaylistSelectable（R11）：Media3 原生 timeline 映射 ——
 
     override fun setPlaylist(items: List<KernelMediaSource>, startIndex: Int) {
-        playlistSize = items.size
         val c = controller
         if (c == null) {
             // 连接未就绪：暂存，连接回调后执行（与 pendingPrepare 同款机制）
@@ -206,9 +204,9 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
 
     override fun next(): Boolean {
         val c = controller ?: return false
-        val idx = c.currentMediaItemIndex
-        if (idx + 1 >= playlistSize) return false
-        c.seekTo(idx + 1, 0L)
+        // R54：直读 timeline（旧手工 playlistSize 字段在单项 prepare 路径不更新，违反 itemCount 契约）
+        if (c.currentMediaItemIndex + 1 >= c.mediaItemCount) return false
+        c.seekTo(c.currentMediaItemIndex + 1, 0L)
         return true
     }
 
@@ -224,11 +222,11 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
         get() = controller?.currentMediaItemIndex ?: -1
 
     override val itemCount: Int
-        get() = playlistSize
+        get() = controller?.mediaItemCount ?: 0 // R54：直读 timeline，三项路径同源
 
     override fun selectIndex(index: Int) {
         val c = controller ?: return
-        if (index !in 0 until playlistSize) return
+        if (index !in 0 until c.mediaItemCount) return // R54：直读 timeline
         c.seekTo(index, 0L) // SEEK 语义，timeline 不重建
     }
 

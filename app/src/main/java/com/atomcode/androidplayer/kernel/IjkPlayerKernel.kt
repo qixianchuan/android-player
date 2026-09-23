@@ -205,11 +205,19 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
                 p.start()
                 state = KernelState.PLAYING
             }
+            // R54：换源/重连后新实例不继承速度——ijk setSpeed 不跨实例，记忆值须重投
+            if (lastSpeed != 1.0f) {
+                try {
+                    p.setSpeed(lastSpeed)
+                } catch (_: IllegalStateException) {
+                }
+            }
             startPolling()
         }
 
         pendingSurface?.let { p.setSurface(it) }
-        pendingPlayWhenReady = true // UI 层 prepare 后总是跟 play()（Media3 语义）
+        // R54：不再无条件置 true——PREPARING 期用户 pause() 已置 false，
+        // 这里覆写会吞掉该暂停（起播语义由 play() 置位，UI 层 prepare 后总是跟 play()）
         p.prepareAsync()
     }
 

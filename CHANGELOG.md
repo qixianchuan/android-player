@@ -2,6 +2,21 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## R54 双内核一致性修复（2026-09-17）
+
+> 销 R52 走查"双内核一致性"组 3 项 P1（线程模型契约除外，需单独一轮）。
+
+- **CastKernel 状态映射缺 PAUSED**：手写映射把 READY+!playWhenReady 映成 READY，
+  投屏暂停时 UI 拿不到暂停态；修复为复用 `Media3EventBridge.stateOf`（与 media3 内核同源）
+- **CastKernel 无进度轮询**：CastPlayer 不派发周期进度事件，投屏时进度条/AB 循环/断点全静默；
+  补 500ms 轮询（与 ijk 同款机制，prepare 启动 / release 停止）
+- **Media3ControllerKernel playlistSize 违反契约**：手工字段在单项 prepare 路径不更新，
+  itemCount/next/previous/selectIndex 全部失真；修复为直读 `controller.mediaItemCount`
+- **IjkPlayerKernel 换源 speed 不重投**：ijk setSpeed 不跨 native 实例，换源后
+  `currentSpeed()` 与实际不符；onPrepared 起播后重投 `lastSpeed`
+- **IjkPlayerKernel prepare 吞 pause**：prepare 无条件置 `pendingPlayWhenReady=true`，
+  PREPARING 期用户暂停被覆写、prepared 一到自动起播；删除覆写（起播语义由 play() 置位）
+
 ## R53 数据/日志修复（2026-09-16）
 
 > 销 R52 走查"数据/日志"组 4 项 P1，全部纯代码修复 + 单测验证（测试网 72 → 81）。
