@@ -2,6 +2,56 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## R61 V2.0 候选池快查（2026-09-23）
+
+> Compose / 弹幕 / DRM / Room 四项一次算清账，给下一期规划打底；纯文档轮（notes/r61-v20-scan.md）。
+
+- **Compose**：维持暂缓——1.11 生态已就绪（`media3-ui-compose(-material3)` maven 实证在架），
+  但 parity 未确证、迁移成本不变（控制器 561 行重写 + 滤镜重接线 + 悬浮窗改造）；
+- **弹幕**：降级长期项——DanmakuFlameMaster 三渠道（repo1 / aliyun / jitpack）全 404
+  （原发 jcenter 已死），自绘成本远超学习型播放器的投入比例；
+- **DRM**：低优先——ClearKey 全套 API 在场（jar 清单实证），成本在制作加密资产（shaka-packager）；
+- **Room**：维持未触发（万条级媒体量 / 跨设备同步条件均未出现）；
+- **规划转向**：功能已完备，重心转"真机回归 + 混淆开启回归（R37 遗留）+ 候选池按需启动"。
+
+## R60 崩溃日志查看器（2026-09-23）
+
+> 遗留 #5 的本地闭环：CrashRedactor 落盘前已脱敏（R50/R53），补上"看见它"的入口（notes/r60-crash-viewer.md）。
+
+- **入口**：工具面板"崩溃日志"项，**有崩溃文件才显示**（零噪音）；收口进 `ui/PlayerDialogs`
+  （无 @UnstableApi 依赖，符合 R45g 约定）；
+- **列表/详情**：时间戳（文件名解析）+ 大小，最近 10 条；等宽字体查看 + 单条删除 + 底部"清除全部"；
+- **分享**：ACTION_SEND text/plain 走系统分享面板——脱敏文本无路径隐私，免 FileProvider
+  的 authorities 配置与 manifest 变更（MVP 取舍记录在案）；
+- 与 PlayerApp 写入端构成完整闭环：**落盘（脱敏）→ 查看 → 分享 → 清除**；
+  lint baseline 重落（65 → 94 处，R45g 先例）。
+
+## R59 官方播放状态转移（2026-09-23）
+
+> PlayerTransferState（Media3 1.11 新增）落地，销 R32 遗留"Cast 断点续投"（notes/r59-transfer-state.md）。
+
+- **查证**：javap 实测 `fromPlayer` / `setToPlayer`——快照恢复覆盖 **timeline（全队列）、
+  当前项+位置、playWhenReady、倍速、轨道选择参数**；
+- **落地**：新增可选扩展接口 `kernel/TransferStateSelectable`（能力探测 pattern 第 6 次验证），
+  Media3ControllerKernel / CastKernel 双实现；`PlaybackSession.castToCurrentStream`
+  本地导出 → Cast 导入，**连播中投屏不再退化成单项断点重投**；
+- **边界**：导出状态含非 http 项（本地 content:// 混入队列）不转移——接收端播不了本地文件，
+  回退断点重投；exitCast 保持断点续播（非对称设计记录在案）；
+- **坑**：`setToPlayer` 只恢复状态**不触发加载**——目标 player 必须显式 `prepare()`。
+
+## R58 独立二审收口（2026-09-23）
+
+> 对 R49~R57（28 提交）的独立二审：修复质量逐项核验无新 P0/P1，唯一新发现如下
+> （全篇见 notes/r58-second-review.md）。
+
+- **[P2] R55 目录前缀打捞两头不讨好**：打捞前提（播放分片 uri ≠ 缓存 key）成立时，
+  CacheDataSource 内部以同 key 查缓存照样 miss → 回源回写产生**无任务元数据的孤儿字节**
+  （NoOp 永不驱逐、"删除任务"清不掉，磁盘慢性泄漏）；前提不成立时打捞纯多余；
+- **修复**：`OfflineStore.isFragmentCached`（`getKeys().contains(uri)` + 字节复核，
+  分片级精确匹配）替代 `isCompletedForStream` 打捞；未命中分片一律走在线链
+  （PlaybackCache 边播缓存），不再产生孤儿字节；
+- 真机验证项：HLS 下载后断网播放，确认 manifest 与分片两级 key 均以原 uri 命中。
+
 ## R57 P2 集中清扫（2026-09-20）
 
 > 销 R52 走查 P2 池五项（复核后 ReconnectPolicy 钳位已被 R49 覆盖，不重复改）。测试网 81 → 83。
@@ -63,6 +113,16 @@
   整段吞进 `<user>`；修复为 `[^\r\n\\]+`
 - **崩溃脱敏 URL 凭据**：补 `https?://user:pass@host` → `<credentials>@`（host 保留，
   延续"脱敏不妨碍排障"原则）
+
+## R52 全仓走查（2026-09-19）
+
+> 整体代码 + 文档走查，修掉 **5 个 P0 + 2 个高频 P1**；余下 P1/P2 分组留档，
+> 由 R53（数据/日志）→ R57（P2 池）逐组销项。
+
+- **P0 ×5**：ijk native 实例 UAF（五处 player 身份守卫）/ media3 列表越界守卫 /
+  抽帧线程崩溃 / GL 着色器崩溃 / 本地 `content://` 不可播；
+- **P1 ×2**：`multiTouch` 手势永久失效 / 跨项 seek 误删断点历史；
+- 全篇见 notes/r52-code-review.md。
 
 ## R51 走查（R46~R50 增量，2026-09-16）
 
