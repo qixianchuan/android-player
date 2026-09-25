@@ -40,3 +40,4 @@
 | 查投屏怎么带整个队列/速度/轨道 | [r59-transfer-state.md](r59-transfer-state.md) | R59：PlayerTransferState 查证与 TransferStateSelectable 落地（setToPlayer 不触发加载的坑） |
 | 排障想看应用崩在哪 / 把崩溃发给开发者 | [r60-crash-viewer.md](r60-crash-viewer.md) | R60：崩溃日志查看器（工具面板入口，脱敏落盘→查看→分享→清除闭环） |
 | 规划下一期前想知道候选池还剩什么 | [r61-v20-scan.md](r61-v20-scan.md) | R61：Compose/弹幕/DRM/Room 四项快查结论与排期建议 |
+| 接手全仓重审 / 查 R62 发现清单与分批修复排期 | [r62-full-review.md](r62-full-review.md) | R62：全仓重审 5 批（1 P0 平板布局死资源 + 黑屏/断点/轮询/门禁等 13 P1 + 18 P2）；历史修复核验无大回归，凭据入库疑云实证排除 |

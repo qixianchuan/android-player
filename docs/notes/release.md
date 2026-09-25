@@ -1,14 +1,25 @@
 # 发布流程（R28）
 
 ## 签名
-- keystore：`keystore/release.keystore`（**不入库**，gitignore 覆盖 `keystore/`）
+- keystore：`keystore/release.keystore`（**不入库**，gitignore 覆盖 `keystore/`；
+  R62 经 `git ls-files`/`git log --all --` 双重实证从未有提交记录，凭疑已排除）
 - 凭据：`local.properties`（gitignored）四项：`RELEASE_STORE_FILE / RELEASE_STORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD`
 - `app/build.gradle.kts` 读 local.properties 组装 signingConfigs；未配置时 release 回退未签名（CI 场景）
+- **备份与应急（R62 行动项落账）**：
+  - 备份：keystore + local.properties 四项凭据存**离机加密副本**（密码管理器/加密盘，双地点）；
+    丢失即无法给存量安装发升级包，等同断更；
+  - 轮换：签名密钥身份**不可轮换**（Android 按签名校验升级），只能走 Play App Signing
+    平台密钥托管类流程或全新应用重发布；日常只轮换 local.properties 中的口令引用，
+    keystore 口令泄露则需重签并重走渠道审核；
+  - 应急：确认泄露 → 立即改 Play Console App Signing 密钥（若已托管）；自签分发则停用旧渠道、
+    新包名重发并公告；同步检查仓库历史确认未连带提交（本仓口径：凭据只存 local.properties，
+    任何情况下不得提交）
 
 ## 构建
 - `gradlew assembleRelease` → `app/build/outputs/apk/release/app-release.apk`（未配置签名时回退未签名 APK）
-- R37 混淆已开启（R8 + shrinkResources）：keep 规则见 `app/proguard-rules.pro`（ijk JNI 边界 + 行号保留）；
-  自有代码无反射/JNI/Parcelable（内核选择是编译期常量），media3/play-services 自带 consumer rules
+- R37 混淆已开启（R8 + shrinkResources）：keep 规则见 `app/proguard-rules.pro`（行号保留）与
+  R62 拆出的 `app/proguard-ijk.pro`（ijk JNI 边界，仅 -Pkernel=ijk 构建时随开关注入）；
+  自有代码无反射/JNI/Parcelable，media3/play-services 自带 consumer rules
 - **mapping.txt 归档**：`app/build/outputs/mapping/release/mapping.txt`，每次发版必须随版本留存，否则混淆后崩溃堆栈无法回溯
 - **usage.txt 也值得扫一眼**（R51 补充）：同一目录下的 `usage.txt` 列出 R8 **删除**的类与成员，
   是免费的死代码/未用成员信号源——R51 靠它发现①ijk 内核整个类被删（但 13.6MB native 库仍在包里，
