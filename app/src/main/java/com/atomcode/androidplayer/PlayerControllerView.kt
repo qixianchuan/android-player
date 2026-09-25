@@ -426,7 +426,9 @@ class PlayerControllerView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // R12：缩放手势检测全程喂事件（多指时由它接管，onScale 回调宿主）
-        scaleGestureDetector.onTouchEvent(event)
+        // R62：触控锁定态不喂——旧实现漏守，锁定下双指缩放/平移仍可误触画面，
+        // 与 lock()"拦截一切触摸（含手势）"的宣称矛盾（GestureDetector 各回调均有守卫，唯独这条旁路）
+        if (!touchLocked) scaleGestureDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (event.pointerCount >= 2) {
@@ -453,7 +455,7 @@ class PlayerControllerView @JvmOverloads constructor(
                 startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (multiTouch && event.pointerCount >= 2) {
+                if (multiTouch && event.pointerCount >= 2 && !touchLocked) {
                     // 双指中点位移 → 平移（视图归一化；屏幕 y 向下，NDC y 向上故取负）
                     val cx = (event.getX(0) + event.getX(1)) / 2f
                     val cy = (event.getY(0) + event.getY(1)) / 2f

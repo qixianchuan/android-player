@@ -155,17 +155,24 @@ class SeekFrameFetcher(context: Context) {
         generation++
         pendingUri = null
         scheduleRelease()
+        // R62：旧实现从不 shutdown——核心线程非守护且不因空闲退出，而本项目存在
+        // "Service 保活音频、Activity 被划掉后进程不死"的稳定场景，每轮 lazy 重建
+        // 永久泄漏一条线程。shutdown 让已入队任务跑完后线程退出；后续 fetch
+        // 因 pendingUri==null 直接短路，无行为损失。
+        executor.shutdown()
     }
 
     private fun scheduleRelease() {
-        executor.execute {
+        // R62：executor.shutdown 后 bind() 仍可能被调用（如销毁与重建交替期），
+        // execute 会抛 RejectedExecutionException——释放任务本身丢了无影响，静默即可
+        runCatching { executor.execute {
             runCatching { retriever?.release() }
             retriever = null
             retrieverUri = null
             runCatching { extractor?.close() }
             extractor = null
             extractorUri = null
-        }
+        } }
     }
 
     private fun extractFrame(r: MediaMetadataRetriever, positionMs: Long): Bitmap? {

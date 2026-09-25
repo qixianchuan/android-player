@@ -38,10 +38,17 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     // 滤镜模式（V0.5）：Surface 可能在 Controller 连接完成前就绪，需暂存待连接后挂载
     private var pendingSurface: Surface? = null
 
-    /** 挂 PlayerView（R38 经 PlayerViewAttachable 统一签名；null = 解绑） */
+    /** 挂 PlayerView（R38 经 PlayerViewAttachable 统一签名；null = 解绑）
+     *  R62：旧实现只赋 view.player——同一 controller 实例回挂时 PlayerView.setPlayer() 命中
+     *  同实例早退（官方源码首行 if (this.player == player) return），surfaceController 不会
+     *  重新接管渲染，滤镜 Surface 也从未清除 → 关滤镜/退小窗后主界面黑屏。
+     *  先显式解绑（player = null + setVideoSurface(null)）再回挂，绕开早退。 */
     override fun attachPlayerView(view: androidx.media3.ui.PlayerView?) {
+        playerView?.player = null
+        view?.player = null // 同实例也先解绑，下面的回挂才会真正重接渲染
+        controller?.setVideoSurface(null) // 丢掉滤镜 Surface，回到 PlayerView 自管渲染
+        pendingSurface = null
         playerView = view
-        pendingSurface = null // 回到 PlayerView 自管渲染，丢弃滤镜 Surface
         view?.player = controller
     }
     private var currentState: KernelState = KernelState.IDLE
@@ -243,6 +250,7 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
         state.setToPlayer(c)
         // playWhenReady 已随状态恢复；prepare 后按语义加载/起播
         c.prepare()
+        startPolling() // R62：转移路径不走 doPrepare/doSetPlaylist，不补轮询则进度条/AB/断点全静默（R54 同类问题）
         return true
     }
 
@@ -265,13 +273,14 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
             c.trackSelectionParameters = TrackSelectionMapper.autoSelect(c.trackSelectionParameters)
             return
         }
-        // TrackInfo.index 是 groups 下标（组内轨另由 trackIndex 定位），越界时映射器原样返回
+        // TrackInfo.index 是 groups 下标（组内轨另由 trackIndex 定位），越界/类型不符时映射器原样返回
         c.setTrackSelectionParameters(
             TrackSelectionMapper.select(
                 tracks = c.currentTracks,
                 current = c.trackSelectionParameters,
                 groupIndex = track.index,
                 trackIndex = track.trackIndex,
+                expectedType = track.type, // R62：UI 枚举与点击之间 manifest 可能刷新重排，按类型把关防锁错轨
             )
         )
     }

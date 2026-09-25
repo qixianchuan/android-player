@@ -118,6 +118,14 @@ class EffectRenderView @JvmOverloads constructor(
     @Volatile
     private var rotationDegrees = 0
 
+    // R62：GL 线程每帧回写的 FIT 缩放，供主线程 clampOffset 按轴限幅（留边视频可平移边界
+    // 是 scale*zoom-1，旧实现漏算 scale 可把画面整帧拖出屏幕）
+    @Volatile
+    private var fitScaleX = 1f
+
+    @Volatile
+    private var fitScaleY = 1f
+
     private val effectRenderer = EffectRenderer()
 
     init {
@@ -151,15 +159,21 @@ class EffectRenderView @JvmOverloads constructor(
         attachAction = null
     }
 
+    /** R62：WHEN_DIRTY 下重绘只由新帧驱动——暂停/末帧时解码器不再产帧，
+     *  参数 setter 若不主动 requestRender，调色/缩放画面纹丝不动（滑杆看起来是坏的） */
+    private fun markDirty() = requestRender()
+
     /** 亮度系数 0~1（1 = 原始画面） */
     fun setBrightness(value: Float) {
         brightness = value.coerceIn(0f, 1f)
+        markDirty()
     }
 
     fun currentBrightness(): Float = brightness
 
     fun setMirror(enabled: Boolean) {
         mirror = enabled
+        markDirty()
     }
 
     fun isMirror(): Boolean = mirror
@@ -167,6 +181,7 @@ class EffectRenderView @JvmOverloads constructor(
     /** 对比度 0.5~1.5（1 = 原始），围绕中间调拉伸 */
     fun setContrast(value: Float) {
         contrast = value.coerceIn(0.5f, 1.5f)
+        markDirty()
     }
 
     fun currentContrast(): Float = contrast
@@ -174,6 +189,7 @@ class EffectRenderView @JvmOverloads constructor(
     /** 饱和度 0~2（0 黑白 / 1 原始 / 2 浓郁） */
     fun setSaturation(value: Float) {
         saturation = value.coerceIn(0f, 2f)
+        markDirty()
     }
 
     fun currentSaturation(): Float = saturation
@@ -181,6 +197,7 @@ class EffectRenderView @JvmOverloads constructor(
     /** 色温 -0.5~0.5（负冷正暖，0 = 原始） */
     fun setTemperature(value: Float) {
         temperature = value.coerceIn(-0.5f, 0.5f)
+        markDirty()
     }
 
     fun currentTemperature(): Float = temperature
@@ -188,12 +205,7 @@ class EffectRenderView @JvmOverloads constructor(
     /** 双指缩放：累积相对因子，1~5 倍；回落 1 倍时清平移 */
     fun applyZoom(factor: Float) {
         zoom = (zoom * factor).coerceIn(1f, 5f)
-        if (zoom <= 1.001f) {
-            offsetX = 0f
-            offsetY = 0f
-        } else {
-            clampOffset()
-        }
+        applyZoomInternal()
     }
 
     /** 双指平移：入参为视图归一化位移（x 右正、y 上正），仅放大后可拖动 */
@@ -202,6 +214,7 @@ class EffectRenderView @JvmOverloads constructor(
         offsetX += dxNorm * 2f
         offsetY += dyNorm * 2f
         clampOffset()
+        markDirty()
     }
 
     /** 复位缩放平移（滤镜面板按钮用） */
@@ -209,12 +222,27 @@ class EffectRenderView @JvmOverloads constructor(
         zoom = 1f
         offsetX = 0f
         offsetY = 0f
+        markDirty()
+    }
+
+    private fun applyZoomInternal() {
+        if (zoom <= 1.001f) {
+            offsetX = 0f
+            offsetY = 0f
+        } else {
+            clampOffset()
+        }
+        markDirty()
     }
 
     private fun clampOffset() {
-        val limit = zoom - 1f
-        offsetX = offsetX.coerceIn(-limit, limit)
-        offsetY = offsetY.coerceIn(-limit, limit)
+        // R62：按轴用 FIT 缩放限幅——实际四边形半轴是 fitScale*zoom，
+        // "画面不出视野"约束是 |offset| ≤ fitScale*zoom - 1；旧实现漏算 fitScale（≤1），
+        // 留边视频（如 21:9 在 16:9 视图）可把画面整帧拖出全屏
+        val limX = (fitScaleX * zoom - 1f).coerceAtLeast(0f)
+        val limY = (fitScaleY * zoom - 1f).coerceAtLeast(0f)
+        offsetX = offsetX.coerceIn(-limX, limX)
+        offsetY = offsetY.coerceIn(-limY, limY)
     }
 
     /** 由宿主转发内核 onVideoSizeChanged（旋转 90/270 时宽高比计算交换宽高） */
@@ -222,6 +250,7 @@ class EffectRenderView @JvmOverloads constructor(
         videoWidth = w
         videoHeight = h
         rotationDegrees = rotation
+        markDirty()
     }
 
     private inner class EffectRenderer : Renderer {
@@ -301,16 +330,29 @@ class EffectRenderView @JvmOverloads constructor(
             st = newSt
             surface = Surface(newSt)
 
-            // 新对象已就位，现在释放旧的（旧 ST 的帧回调随之失效）
-            oldSurface?.release()
-            oldSt?.release()
+            // 新对象已就位。R62：旧对象的释放推迟到新 Surface 被内核接管之后——
+            // 旧实现在此直接 release，而换挂动作排在下一轮主线程消息：中间窗口解码器
+            // 输出 Surface 已死（BufferQueue abandoned → 一次播放错误/黑屏，不是透明恢复）。
+            // 接管动作由下方的 mainHandler.post 完成，它的入队早于 queueEvent 执行，
+            // 顺序天然成立；attachAction 为 null（滤镜已关）时无人接管，保持立即释放。
+            if (attachAction == null) {
+                oldSurface?.release()
+                oldSt?.release()
+            } else {
+                mainHandler.post {
+                    queueEvent {
+                        runCatching { oldSurface?.release() }
+                        runCatching { oldSt?.release() }
+                    }
+                }
+            }
 
             // R51：**必须在 post 真正执行时再读 attachAction**，不能把 action 捕获进来——
-            // 否则 post 与执行之间若调用了 deactivate()（用户关闭滤镜），捕获的旧 action 会把
+            // 否则 post 与执行之间若调用了 [deactivate]（用户关滤镜），捕获的旧 action 会把
             // 内核重新挂回本视图的 Surface，而主界面此时显示的是 PlayerView → 黑屏。
             // attachKernel 本来就是"执行时再读"的写法，这里与之对齐。
             val s = surface
-            if (s != null) {
+            if (s != null && attachAction != null) {
                 mainHandler.post { attachAction?.invoke(s) }
             }
         }
@@ -336,6 +378,9 @@ class EffectRenderView @JvmOverloads constructor(
             GLES20.glUniformMatrix4fv(uSTMatrixLoc, 1, false, stMatrix, 0)
 
             val scale = computeFitScale()
+            // R62：回写主线程供 clampOffset 按轴限幅
+            fitScaleX = scale[0]
+            fitScaleY = scale[1]
             GLES20.glUniform2f(uScaleLoc, scale[0], scale[1])
             GLES20.glUniform1f(uZoomLoc, zoom)
             GLES20.glUniform2f(uOffsetLoc, offsetX, offsetY)

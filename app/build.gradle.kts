@@ -37,6 +37,8 @@ android {
         versionName = "1.2.0"
         // R51：内核开关经 BuildConfig 注入（KernelFactory 读它）——与下面的 jniLibs 排除同源
         buildConfigField("boolean", "USE_MEDIA3_KERNEL", useMedia3Kernel.toString())
+        // R62：内核名也注入——崩溃日志/产物后缀用它标识构建来源，双内核包同号时不再混淆
+        buildConfigField("String", "KERNEL_NAME", "\"$kernelName\"")
     }
 
     packaging {
@@ -66,15 +68,24 @@ android {
         // R41 基线：media3 @UnstableApi 存量 65 处锁进 baseline，新增问题仍按 Error 拦截
         baseline = file("lint-baseline.xml")
         abortOnError = true
+        // R62：依赖"有更新"提醒不当质量问题——版本由 libs.versions.toml 钉住、升级走专轮
+        //（见 media3-1.11-upgrade.md），故显式关闭而非堆进 baseline（baseline 里曾有 6 条重复条目）
+        disable += "GradleDependency"
     }
 
     buildTypes {
         release {
-            // R37 混淆开启：R8 keep 规则见 proguard-rules.pro（ijk JNI 边界 + 行号保留）；
-            // 真机冒烟清单见 docs/notes/release.md
+            // R37 混淆开启：R8 keep 规则见 proguard-rules.pro（行号保留）与按开关注入的
+            // proguard-ijk.pro；真机冒烟清单见 docs/notes/release.md
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // R62：ijk 的 keep 规则随开关注入——media3 构建不再携带它管不着的类的规则；
+            // 产物版本名加 -ijk 后缀，与 media3 包同号也不混淆（崩溃日志另有 KERNEL_NAME 行）
+            if (!useMedia3Kernel) {
+                proguardFiles("proguard-ijk.pro")
+                versionNameSuffix = "-ijk"
+            }
             if (releaseProps.getProperty("RELEASE_STORE_FILE") != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -94,8 +105,10 @@ android {
     }
 
     testOptions {
-        // R25：PlaybackException 构造内部调 SystemClock.elapsedRealtime，
-        // 单测 stub 返回默认值（0）即可，不需要 Robolectric
+        // R62 口径更新（原 R25 理由已过期）：当时是为 PlaybackException 构造里的
+        // SystemClock stub；R39 引入 Robolectric 后真 Android 路径已能真跑，但
+        // returnDefaultValues 仍需保留——JUnit 纯逻辑用例（Media3EventBridge/TrackSelectionMapper 等）
+        // 构造/引用 media3 类时依赖它把未 mock 的平台方法降级为默认值而非抛 RuntimeException
         unitTests.isReturnDefaultValues = true
     }
 }

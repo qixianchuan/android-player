@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R62：云备份排除规则（targetSdk 31+ 走 dataExtractionRules，本文件同时给 fullBackupContent 兜旧通道）。
+     根因：R55 把下载目录 cacheDir → filesDir（躲"清除缓存"误删），但自动备份的规则恰好是
+     filesDir 全量纳入——视频分片与 DownloadIndex SQLite 进备份集后：
+     ① 25MB/应用配额被大文件击穿，连带收藏/断点全部备不上；
+     ② D2D/部分通道可能出现"索引还原成功、分片字节缺失"中间态 → 离线播放卡缓冲（R55 要消除的症状从备份通道回流）。
+     下载内容本就是可随时重下的可再生数据，不备份是正确取舍。 -->
+<full-backup-content>
+    <exclude domain="file" path="download_cache" />
+    <!-- 库名经 javap 实证（StandaloneDatabaseProvider.DATABASE_NAME = exoplayer_internal.db，media3 1.11.0） -->
+    <exclude domain="database" path="exoplayer_internal.db" />
+    <exclude domain="database" path="exoplayer_internal.db-journal" />
+    <exclude domain="database" path="exoplayer_internal.db-wal" />
+    <exclude domain="database" path="exoplayer_internal.db-shm" />
+</full-backup-content>

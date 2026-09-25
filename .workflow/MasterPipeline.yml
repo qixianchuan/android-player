@@ -13,12 +13,27 @@ stages:
     steps:
       - step: build@gradle
         name: build_and_test
-        displayName: assembleDebug + testDebugUnitTest + lintDebug + assembleRelease
+        displayName: assembleDebug + testDebugUnitTest + lintDebug + assembleRelease + 门禁五(ijk)
         jdkVersion: '17'
         # R49：与项目基线对齐（wrapper 8.11.1；AGP 8.9.1 要求 Gradle >= 8.11.1，
         # 此处给 8.9 会让 AGP 拒绝启动）。实际版本以 gradle/wrapper 为准。
         gradleVersion: '8.11.1'
         commands:
+          # R62（E11）：gradle 镜像不带 Android SDK——没有 sdk.dir 时 AGP 直接失败，
+          # 主干门禁历史上是否真绿过并无证据。显式供给 SDK 并写 local.properties。
+          # 镜像已有 sdk（ANDROID_HOME）时只补组件；sdkmanager 幂等，重复安装无副作用。
+          - |
+            set -e
+            SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
+            if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+              curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/clt.zip
+              mkdir -p "$SDK_ROOT/cmdline-tools"
+              unzip -q -o /tmp/clt.zip -d "$SDK_ROOT/cmdline-tools"
+              [ -d "$SDK_ROOT/cmdline-tools/cmdline-tools" ] && mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+            fi
+            yes 2>/dev/null | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+            echo "sdk.dir=$SDK_ROOT" > local.properties
           # 门禁一：debug 构建通过（含 Kotlin 编译与资源链接）
           - ./gradlew assembleDebug --no-daemon --stacktrace
           # 门禁二：单元测试全绿（JUnit 纯逻辑 + Robolectric）
@@ -27,12 +42,18 @@ stages:
           - ./gradlew lintDebug --no-daemon
           # 门禁四（R48）：release 构建过 R8 混淆路径（遗留 §4；CI 无签名凭据，产物为未签名 APK）
           - ./gradlew assembleRelease --no-daemon --stacktrace
+          # 门禁五（R62 E12）：-Pkernel=ijk 分支编译——IjkPlayerKernel 是 R49/R51/R52/R54
+          # 高发区，此前没有任何流水线编译过它，回归只能等本地发现
+          - ./gradlew assembleRelease -Pkernel=ijk --no-daemon --stacktrace
         artifacts:
           - name: DEBUG_APK
             path:
               - app/build/outputs/apk/debug/*.apk
         caches:
-          - key: gradle-cache-{{ checksum "gradle/libs.versions.toml" }}
+          # R62：key 补 wrapper 版本因子（升 Gradle 后旧缓存不再误命中）；
+          # paths 补 ~/.m2——Robolectric 的 android-all jar 落在那里，不缓存则每次重新下载
+          - key: gradle-cache-{{ checksum "gradle/libs.versions.toml" }}-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}
             paths:
               - ~/.gradle/caches
+              - ~/.m2/repository
             policy: pull-push

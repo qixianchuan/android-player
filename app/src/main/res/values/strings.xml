@@ -40,7 +40,7 @@
     <string name="tools_loop_clear">清除 A、B 点</string>
     <string name="tools_equalizer">均衡器</string>
     <string name="eq_enable">启用均衡器</string>
-    <string name="eq_unsupported">均衡器仅 Media3 内核支持（设备/内核不支持时也会提示）</string>
+    <string name="eq_unsupported">均衡器不可用（仅 Media3 内核支持；设备不支持或引擎暂不可用时也会提示，可稍后重试）</string>
     <string name="mute_on">静音开</string>
     <string name="mute_off">静音关</string>
     <string name="ctrl_favorites">收藏</string>
@@ -74,6 +74,9 @@
     <string name="download_action_retry">重试下载</string>
     <string name="download_action_play">离线播放</string>
     <string name="download_timeout">下载时长超系统限制已暂停，重新打开应用可续传</string>
+    <!-- R62：失败通知按异常类型区分文案（存储空间不足 vs 一般失败） -->
+    <string name="download_failed">下载失败，点击下载管理重试</string>
+    <string name="download_failed_no_space">下载失败：存储空间不足，请清理后重试</string>
     <string name="ctrl_prev">‹‹</string>
     <string name="ctrl_next">››</string>
     <string name="playlist_empty">当前无播放队列（点本地视频整组连播）</string>

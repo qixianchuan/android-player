@@ -372,13 +372,21 @@ class PlayerDialogs(
     /** 字幕样式面板（R21）：大小滑杆 + 颜色三选 + 背景开关，实时应用并持久化 */
     /** 均衡器（R19）：Equalizer 挂应用级 audioSessionId，逐频段 SeekBar */
     private fun showEqualizerDialog() {
-        val eq = AudioFx.engine(activity)
-        if (eq == null) {
+        // R62：改走 safeEngine（带死引擎自检重建）；快照查询包 runCatching——
+        // native 引擎已死时 bandLevelRange/numberOfBands 会抛 RuntimeException 崩主线程
+        val eq = AudioFx.safeEngine(activity)
+        val snapshot = eq?.let { e ->
+            runCatching {
+                val range = e.bandLevelRange // [min, max] milliBel，通常 -1500~1500
+                val numBands = e.numberOfBands.toInt()
+                Triple(e, range, numBands)
+            }.getOrNull()
+        }
+        if (snapshot == null) {
             toast(R.string.eq_unsupported)
             return
         }
-        val range = eq.bandLevelRange // [min, max] milliBel，通常 -1500~1500
-        val numBands = eq.numberOfBands.toInt()
+        val (eqSafe, range, numBands) = snapshot
 
         val container = android.widget.LinearLayout(activity).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -387,13 +395,13 @@ class PlayerDialogs(
 
         val enableSwitch = android.widget.Switch(activity).apply {
             text = activity.getString(R.string.eq_enable)
-            isChecked = eq.enabled
-            setOnCheckedChangeListener { _, checked -> eq.enabled = checked }
+            isChecked = eqSafe.enabled
+            setOnCheckedChangeListener { _, checked -> eqSafe.enabled = checked }
         }
         container.addView(enableSwitch)
 
         for (band in 0 until numBands) {
-            val freqMilliHz = eq.getCenterFreq(band.toShort())
+            val freqMilliHz = eqSafe.getCenterFreq(band.toShort())
             val freqLabel = if (freqMilliHz >= 1_000_000) {
                 "${freqMilliHz / 1_000_000}kHz"
             } else {
@@ -401,16 +409,16 @@ class PlayerDialogs(
             }
             val levelLabel = android.widget.TextView(activity).apply {
                 textSize = 12f
-                text = "$freqLabel  ${eq.getBandLevel(band.toShort()).toInt() / 100}dB"
+                text = "$freqLabel  ${eqSafe.getBandLevel(band.toShort()).toInt() / 100}dB"
             }
             val seek = SeekBar(activity).apply {
                 max = range[1].toInt() - range[0].toInt()
-                progress = eq.getBandLevel(band.toShort()).toInt() - range[0].toInt()
+                progress = eqSafe.getBandLevel(band.toShort()).toInt() - range[0].toInt()
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
                         if (!fromUser) return
                         val level = (progress + range[0]).toShort()
-                        eq.setBandLevel(band.toShort(), level)
+                        eqSafe.setBandLevel(band.toShort(), level)
                         levelLabel.text = "$freqLabel  ${level.toInt() / 100}dB"
                     }
 

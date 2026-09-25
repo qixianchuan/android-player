@@ -34,7 +34,10 @@ object AudioFx {
         }
     }
 
-    /** Equalizer 引擎（不支持返回 null，结果缓存避免反复尝试） */
+    /** Equalizer 引擎（不支持返回 null）。R62：失败分类处理——
+     *  只把"能力型异常"（UnsupportedOperationException/IllegalArgumentException，真不支持）
+     *  固化到 engineFailed；占用冲突/AudioFlinger 重启等瞬时可恢复失败只本次返回 null，
+     *  保留下次重试——旧实现 catch-all 把一次偶发失败永久固化成"设备不支持"。 */
     fun engine(context: Context): Equalizer? {
         engine?.let { return it }
         if (engineFailed) return null
@@ -46,10 +49,38 @@ object AudioFx {
                 Equalizer(15, sessionId(context)).also {
                     engine = it
                 }
-            } catch (_: Exception) {
+            } catch (_: UnsupportedOperationException) {
                 engineFailed = true
                 null
+            } catch (_: IllegalArgumentException) {
+                // 能力型参数拒绝（如 session 不支持音效）：固化
+                engineFailed = true
+                null
+            } catch (_: RuntimeException) {
+                // 放在两个能力型 catch 之后（它们都是 RuntimeException 子类，顺序即分型）；
+                // ERROR_DEAD_OBJECT / NO_MEMORY 等瞬时失败：不固化，下次重建
+                engine = null
+                null
             }
+        }
+    }
+
+    /**
+     * R62：UI 侧安全入口——缓存的引擎可能已被 native 端死亡（checkStatus 在
+     * numberOfBands/bandLevelRange 查询时抛 RuntimeException 崩主线程）。自检失败时
+     * 静默丢弃旧引擎并重建一次；仍失败返回 null 供调用方降级提示。
+     */
+    fun safeEngine(context: Context): Equalizer? {
+        val cached = engine(context) ?: return null
+        return try {
+            cached.numberOfBands // 轻量自检（内部 checkStatus，死引擎在此抛）
+            cached
+        } catch (_: RuntimeException) {
+            synchronized(this) {
+                runCatching { cached.release() }
+                engine = null
+            }
+            engine(context)
         }
     }
 }

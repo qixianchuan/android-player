@@ -10,6 +10,7 @@ import androidx.media3.common.Tracks
 import com.atomcode.androidplayer.kernel.TrackSelectable.TrackType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -247,6 +248,29 @@ class TrackSelectionMapperTest {
 
         assertSame(base, TrackSelectionMapper.select(tracks, base, groupIndex = 0, trackIndex = 5))
         assertSame(base, TrackSelectionMapper.select(tracks, base, groupIndex = 9, trackIndex = 0))
+    }
+
+    // —— R62 A6：expectedType 把关（manifest 刷新窗口内下标漂移不得锁错轨） ——
+
+    @Test
+    fun `select rejects when group type no longer matches expected`() {
+        // 枚举时 1 号组是视频，点击前 manifest 刷新重排成音频组——按旧 index 锁清晰度
+        // 会实际锁到音轨（自适应被关）；expectedType 不符必须原样拒绝
+        val video = group(videoFormat("240p", 426, 240), videoFormat("1080p", 1920, 1080))
+        val audio = group(audioFormat("en"))
+        val tracks = tracksOf(video, audio)
+        val base = TrackSelectionParameters.DEFAULT
+
+        assertSame(
+            "期望视频但 1 号组是音频 → 拒绝",
+            base,
+            TrackSelectionMapper.select(tracks, base, groupIndex = 1, trackIndex = 0, expectedType = TrackType.VIDEO),
+        )
+        // 类型相符 → 正常落 override
+        val ok = TrackSelectionMapper.select(tracks, base, groupIndex = 1, trackIndex = 0, expectedType = TrackType.AUDIO)
+        assertNotNull(ok.overrides[audio.mediaTrackGroup])
+        // 不传 expectedType 保持旧行为（不知期望类型的调用方不受影响）
+        assertNotSame(base, TrackSelectionMapper.select(tracks, base, groupIndex = 1, trackIndex = 0, expectedType = null))
     }
 
     @Test

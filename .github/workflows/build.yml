@@ -27,7 +27,9 @@ jobs:
 
       - name: Build debug APK
         run: |
-          if [ ! -f gradlew ]; then gradle wrapper --gradle-version 8.7; fi
+          # R62：兜底版本改 8.11.1——此前写 8.7 与 R49 结论矛盾（AGP 8.9.1 要求 Gradle >= 8.11.1，
+          # wrapper 缺失时用 8.7 生成会让后续门禁直接失败）
+          if [ ! -f gradlew ]; then gradle wrapper --gradle-version 8.11.1; fi
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 

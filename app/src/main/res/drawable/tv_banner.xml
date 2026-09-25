@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R62：Android TV banner 专用——官方要求 320dp×180dp（16:9 横向）。
+     旧实现复用方形 ic_launcher，TV 桌面拉伸变形且 Play TV 预审尺寸检查不放行。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="#1E1E1E"
+        android:pathData="M0,0h320v180h-320z" />
+    <!-- 播放三角（居中偏左） -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M140,60l52,30l-52,30z" />
+    <!-- 底部渐变条带（纯色近似） -->
+    <path
+        android:fillColor="#2E2E2E"
+        android:pathData="M0,150h320v30h-320z" />
+    <path
+        android:fillColor="#FF4CAF50"
+        android:pathData="M0,150h320v4h-320z" />
+</vector>

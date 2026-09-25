@@ -4,9 +4,8 @@
 # media3 与 play-services-cast
 # 自带 consumer rules，无需重复。
 
-# ---- ijkplayer：native 层经 JNI 反向调用 Java（native_track_info / 消息机制）----
--keep class tv.danmaku.ijk.media.player.** { *; }
--dontwarn tv.danmaku.ijk.media.**
+# ---- ijkplayer 的 JNI keep 规则已拆至 proguard-ijk.pro（R62）：
+#      它只在 -Pkernel=ijk 构建时随开关注入，media3 构建不再携带。----
 
 # ---- Media3 自定义 View 绑定（PlayerView 在 XML 中实例化，AAPT 已 keep；
 #      asphalt: exoplayer-ext 无使用，防 dontwarn 噪音）----

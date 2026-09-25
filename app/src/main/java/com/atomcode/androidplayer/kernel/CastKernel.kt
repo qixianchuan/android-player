@@ -42,6 +42,12 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
             if (isPlaying) listener?.onStateChanged(KernelState.PLAYING)
         }
 
+        // R62：投屏连播换项必须派发——会话层的 currentMediaId/旧项断点落盘/AB 重置
+        // 只由 onMediaItemChanged 驱动，不接则进度全记到首项 mediaId 上（断点错乱）
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            listener?.onMediaItemChanged(castPlayer.currentMediaItemIndex)
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             // 投屏错误多与网络/接收端相关，统一 NETWORK 分类（细分待专题）
             listener?.onError(KernelError(KernelError.Category.NETWORK, error.errorCode, error.message))
@@ -141,13 +147,18 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
 
     // —— TransferStateSelectable（R59）：官方状态转移（timeline/位置/速度/轨道全带） ——
 
-    override fun exportTransferState(): PlayerTransferState =
-        PlayerTransferState.fromPlayer(castPlayer)
+    override fun exportTransferState(): PlayerTransferState? {
+        // R62：空 timeline 的"成功转移"是 vacuous truth——接收端什么都不播且不再回退
+        // 断点重投；无内容时返回 null 让调用方走 fallback
+        if (castPlayer.mediaItemCount == 0) return null
+        return PlayerTransferState.fromPlayer(castPlayer)
+    }
 
     override fun importTransferState(state: PlayerTransferState): Boolean {
         state.setToPlayer(castPlayer)
         // setToPlayer 只恢复状态不触发加载；playWhenReady 已随状态恢复，prepare 即按语义起播
         castPlayer.prepare()
+        startPolling() // R62：转移路径不走 prepare()，不补轮询则进度条冻结/AB 失效/断点不落盘（R54 同果）
         return true
     }
 

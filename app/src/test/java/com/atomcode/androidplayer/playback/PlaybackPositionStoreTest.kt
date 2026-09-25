@@ -16,9 +16,11 @@ import org.robolectric.annotation.Config
  * R39：PlaybackPositionStore 真依赖测试（Robolectric，SharedPreferences 路径）。
  * R33 规划项兑现——>95% 清除规则此前因无 Android 依赖注入手段一直无真用例。
  * 覆盖：save/get 往返、>95% 清除、<=0 删除、直播流跳过、防抖、历史聚合。
+ * R62：双 SDK 矩阵（34 下限代表段 + 36 = targetSdk）；94% 用例从"只断 >0"改为
+ * 精确回读断点值——旧断言即使存错任意正数也绿，不承重。
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34, 36])
 class PlaybackPositionStoreTest {
 
     private lateinit var store: PlaybackPositionStore
@@ -57,7 +59,8 @@ class PlaybackPositionStoreTest {
     @Test
     fun `position just below 95 percent is kept`() {
         store.save("video1", 94_000L, 100_000L)
-        assertTrue(store.get("video1") > 0)
+        // R62：精确断回读值（旧版只断 >0：写入错位/截断任何正数都能绿，不承重）
+        assertEquals(94_000L, store.get("video1"))
     }
 
     @Test

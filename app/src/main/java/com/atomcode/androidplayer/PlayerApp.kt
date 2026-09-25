@@ -25,6 +25,9 @@ class PlayerApp : Application() {
                     buildString {
                         appendLine("thread=${thread.name}")
                         appendLine("version=${packageManager.getPackageInfo(packageName, 0).versionName}")
+                        // R62：双内核构建同号（仅 release 带 -ijk 后缀），崩溃文件加内核标识行，
+                        // 排障时不再靠猜产物来源
+                        appendLine("kernel=${BuildConfig.KERNEL_NAME}")
                         appendLine(CrashRedactor.redact(Log.getStackTraceString(throwable)))
                     }
                 )

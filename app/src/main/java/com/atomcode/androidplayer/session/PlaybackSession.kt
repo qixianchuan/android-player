@@ -85,6 +85,18 @@ class PlaybackSession(
 
     /** 建立队列并起播（本地文件夹整组连播的入口） */
     fun playPlaylist(sources: List<KernelMediaSource>, startIndex: Int) {
+        // R62：先为旧项落盘再预写 currentMediaId——旧实现直接覆盖，随后的
+        // onMediaItemChanged 会把预写值当"新旧同项"：旧项缓冲无人落盘、
+        // R57 的 AB 跨项重置守卫（source.uri != currentMediaId）被预写绕过
+        val oldId = currentMediaId
+        if (oldId != null && oldId != sources.getOrNull(startIndex)?.uri) {
+            progressBuffer[oldId]?.let { (pos, dur) ->
+                if (pos > 0) positionStore.save(oldId, pos, dur)
+            }
+            loopPointA = null
+            loopPointB = null
+            loopEnabled = false
+        }
         releaseKernel()
         attachKernel(KernelFactory.create(context))
         currentPlaylist = sources
@@ -112,6 +124,9 @@ class PlaybackSession(
     fun castToCurrentStream(uri: String) {
         val exported = (kernel as? TransferStateSelectable)?.exportTransferState()
             ?.takeIf { state -> state.mediaItems.all { it.localConfiguration?.uri?.scheme in setOf("http", "https") } }
+        // R62：转移导出后、释放旧内核前先把实时进度落盘——投屏不走 Activity 生命周期，
+        // fallback 路径取 positionStore 的旧值会丢整段未落盘进度（缓冲只在内存）
+        saveProgressNow()
         releaseKernel()
         val castKernel = CastKernel(context)
         attachKernel(castKernel, notifyUi = false)
@@ -160,7 +175,12 @@ class PlaybackSession(
         val id = currentMediaId ?: return
         val idx = currentPlaylist.indexOfFirst { it.uri == id }
         if (idx >= 0 && currentPlaylist.size > 1) {
-            playPlaylist(currentPlaylist, idx) // 连播中：整队列重建，落回断点位
+            // R62：KernelMediaSource.startPositionMs 创建时冻结，队列项里永远是旧值/0——
+            // 重建前把 store 最新断点回写到当前项，否则恢复后连播必从头起播
+            val savedPos = positionStore.get(id)
+            val updated = currentPlaylist.toMutableList()
+            updated[idx] = updated[idx].copy(startPositionMs = savedPos)
+            playPlaylist(updated, idx) // 连播中：整队列重建，落回断点位
         } else {
             playUrl(id) // 单项：断点起播（positionStore 已由 saveProgressNow 落盘）
         }

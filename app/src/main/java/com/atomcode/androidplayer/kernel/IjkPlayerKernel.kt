@@ -55,6 +55,10 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     // R40 直播重连：当前重连尝试数（prepared 成功归零；换源归零——R51 才真正补上，见 doPrepare）
     private var reconnectAttempt = 0
 
+    // R62：跨 prepared 不归零的重连总预算——修"能握手即断流"的坏直播退化为无限 1s 重连
+    // （见 ReconnectPolicy.effectiveAttempt 注释）；换源/释放归零
+    private var reconnectBudget = 0
+
     // R47 显式直播标志（源级）：prepared 后确认无时长才置 true；重连路径保留，
     // 新源 prepare 重置——修 r45 遗留 §2"点播 prepared 前出错被误判直播静默重连"
     private var liveConfirmed = false
@@ -71,6 +75,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     // —— KernelPlayer：生命周期 ——
 
     override fun prepare(source: KernelMediaSource) {
+        // R62：单项路径也满足 PlaylistSelectable 契约——playlist 维护收口在 doPrepare
         mainHandler.post { doPrepare(source) }
     }
 
@@ -131,6 +136,14 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
             // 后果是"直播 A 退避到第 2 次后换到直播 B"，B 的首个网络错误直接按第 2 次退避（4s 而非 1s）。
             // 这里补上换源复位；重连路径（keepLiveFlag=true）必须保留计数，否则退避永不推进。
             reconnectAttempt = 0
+            reconnectBudget = 0 // R62：换源重置总预算（重连路径 keepLiveFlag=true 保留两个计数）
+        }
+        // R62：prepare 直调路径（非队列）把当前项固化为单项队列，契约"单项播放为 1"；
+        // 结构相等则保留原队列（重连/连播切项不炸掉整队）
+        if (playlist.getOrNull(playlistIndex) != source) {
+            playlist.clear()
+            playlist.add(source)
+            playlistIndex = 0
         }
         state = KernelState.PREPARING
         bufferedPercent = 0
@@ -164,12 +177,18 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
             // 错误发生时若已就绪即自动纠正为"非直播"，不再静默重连。
             liveConfirmed = ReconnectPolicy.isLiveStream(preparedOnce, currentDurationMsOrUnknown())
             val reconnectDelay = if (category == KernelError.Category.NETWORK) {
-                ReconnectPolicy.nextDelay(reconnectAttempt, liveConfirmed)
+                // R62：有效计数经 effectiveAttempt 抬升——连续失败走 reconnectAttempt，
+                // "prepared 成功又断流"的循环走不归零的 reconnectBudget
+                ReconnectPolicy.nextDelay(
+                    ReconnectPolicy.effectiveAttempt(reconnectAttempt, reconnectBudget),
+                    liveConfirmed,
+                )
             } else {
                 null
             }
             if (reconnectDelay != null) {
                 reconnectAttempt += 1
+                reconnectBudget += 1
                 scheduleReconnect(reconnectDelay)
             } else {
                 emitError(category, what, "ijk error what=$what extra=$extra")
@@ -177,7 +196,8 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
             true
         }
         p.setOnCompletionListener {
-            // ijk 回调在 native 线程：连播判定 post 回主线程（与 doPrepare 同一执行域）
+            // 注：ijk 的 EventHandler 绑构造线程 Looper，回调实际在主线程（R62 纠正旧注释）；
+            // post 仅为与 doPrepare 同一执行域、防将来改构造线程
             mainHandler.post {
                 if (playlistIndex >= 0 && playlistIndex + 1 < playlist.size) {
                     // 列表自动连播：不经 ENDED 直接切下一项
@@ -278,6 +298,18 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
             // 换源/重连已把 player 换成新实例：对旧实例调 native 会命中已 release 的句柄（UAF），
             // 且 Kotlin 层 catch 不住 SIGSEGV。身份不符直接丢弃（起播由 pendingPlayWhenReady 兜底）。
             if (player !== p) return@post
+            // R62：ENDED 对齐 Media3 语义（STATE_ENDED 时 play 回默认位置续播）——
+            // 旧门卫只收 READY/PAUSED，播完后再点播放永久无响应
+            if (state == KernelState.ENDED) {
+                try {
+                    p.seekTo(0)
+                    p.start()
+                    state = KernelState.PLAYING
+                    startPolling()
+                } catch (_: IllegalStateException) {
+                }
+                return@post
+            }
             if (state == KernelState.READY || state == KernelState.PAUSED) {
                 try {
                     p.start()
@@ -309,6 +341,12 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
             if (player !== p) return@post // 同上：旧实例已 release，p.seekTo 走 native 会崩
             try {
                 p.seekTo(positionMs)
+                // R62：ENDED 后拖进度条同样是恢复路径（对齐 Media3）：状态回 READY、轮询重启，
+                // 否则进度/状态永久死路（起播仍由用户点播放/ pendingPlayWhenReady 决定）
+                if (state == KernelState.ENDED) {
+                    state = KernelState.READY
+                    startPolling()
+                }
             } catch (_: IllegalStateException) {
             }
         }
@@ -380,8 +418,18 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     /** UI 接线入口：从 PlayerView 取出实际渲染视图并桥接 Surface（Media3 内核不走这条路）。
      *  view 可空：null 表示解绑（悬浮窗移除时调用），此时停止监听既有 Surface */
     override fun attachPlayerView(view: PlayerView?) {
-        when (val s = view?.videoSurfaceView) {
+        if (view == null) {
+            // R62：解绑时撤掉遗留监听，防旧 View 的回调仍进内核
+            attachedHolder?.removeCallback(holderCallback)
+            attachedTextureView?.surfaceTextureListener = null
+            attachedHolder = null
+            attachedTextureView = null
+            attachSurface(null)
+            return
+        }
+        when (val s = view.videoSurfaceView) {
             is TextureView -> {
+                attachedTextureView = s
                 if (s.isAvailable) {
                     attachSurface(Surface(s.surfaceTexture))
                 } else {
@@ -390,15 +438,25 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
             }
             is SurfaceView -> {
                 val holder = s.holder
-                if (holder.surface != null) {
-                    attachSurface(holder.surface)
+                attachedHolder = holder
+                // R62：旧判 holder.surface != null 恒真（Surface 对象构造期即创建，未就绪只是
+                // isValid=false）→ addCallback 分支不可达，小窗场景把未就绪 Surface 直交 native。
+                // 改判 isValid，并先 removeCallback 防重复注册。
+                holder.removeCallback(holderCallback)
+                val surf = holder.surface
+                if (surf != null && surf.isValid) {
+                    attachSurface(surf)
                 } else {
                     holder.addCallback(holderCallback)
                 }
             }
-            null -> attachSurface(null)
+            else -> Unit // 既非 SurfaceView 也非 TextureView：无可桥接的渲染视图，保持现状
         }
     }
+
+    // R62：记录已接线的监听宿主，解绑（attachPlayerView(null)）时精确撤除
+    private var attachedHolder: SurfaceHolder? = null
+    private var attachedTextureView: TextureView? = null
 
     private val textureListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {

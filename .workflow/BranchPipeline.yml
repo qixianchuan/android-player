@@ -20,6 +20,20 @@ stages:
         # R49：与项目基线对齐（wrapper 8.11.1；AGP 8.9.1 要求 Gradle >= 8.11.1）
         gradleVersion: '8.11.1'
         commands:
+          # R62（E11）：与主干门禁同源——gradle 镜像不带 Android SDK，显式供给并写 sdk.dir，
+          # 否则四条门禁在容器里第 1 步就断（sdkmanager 幂等，重复安装无副作用）
+          - |
+            set -e
+            SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
+            if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+              curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/clt.zip
+              mkdir -p "$SDK_ROOT/cmdline-tools"
+              unzip -q -o /tmp/clt.zip -d "$SDK_ROOT/cmdline-tools"
+              [ -d "$SDK_ROOT/cmdline-tools/cmdline-tools" ] && mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+            fi
+            yes 2>/dev/null | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+            echo "sdk.dir=$SDK_ROOT" > local.properties
           - ./gradlew assembleDebug --no-daemon --stacktrace
           - ./gradlew testDebugUnitTest --no-daemon
           # R45：lint 门禁（abortOnError + baseline）此前只在本地跑
@@ -27,7 +41,9 @@ stages:
           # 门禁四（R48）：release 构建过 R8 混淆路径（遗留 §4）
           - ./gradlew assembleRelease --no-daemon --stacktrace
         caches:
-          - key: gradle-cache-{{ checksum "gradle/libs.versions.toml" }}
+          # R62：key 补 wrapper 版本因子；paths 补 ~/.m2（Robolectric android-all jar）
+          - key: gradle-cache-{{ checksum "gradle/libs.versions.toml" }}-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}
             paths:
               - ~/.gradle/caches
+              - ~/.m2/repository
             policy: pull-push

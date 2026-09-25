@@ -31,6 +31,18 @@ object ReconnectPolicy {
     fun isLiveStream(preparedOnce: Boolean, durationMs: Long): Boolean =
         preparedOnce && durationMs <= 0L
 
+    /**
+     * R62：跨 prepared 的总重连预算封顶。
+     *
+     * 旧形态下 reconnectAttempt 每次 onPrepared 归零，对"能握手出 manifest、随即断流"的坏直播，
+     * 每一轮都按 attempt=0 计算 → 恒定 1s 延迟、永不触达 MAX_ATTEMPTS，UI 永远停在 BUFFERING
+     * 且错误永不上抛（R40 "超次数放弃"的设计意图被架空）。调用方另维一个不归零的
+     * totalBudget，有效计数取两者较大值：连续失败照常推进退避；"短暂成功后又断"的循环
+     * 累计到预算后同样放弃。GRACE 个周期内的 prepared 成功视为真实恢复，不占用有效计数。
+     */
+    fun effectiveAttempt(attempt: Int, totalBudget: Int, grace: Int = 2): Int =
+        maxOf(attempt, (totalBudget - grace).coerceAtLeast(0))
+
     /** 重连决策：null = 放弃（非确认直播 / 超次数）；否则返回延迟毫秒 */
     fun nextDelay(attempt: Int, liveConfirmed: Boolean): Long? {
         if (!liveConfirmed) return null // 点播 / 时长未知：不上抛前先重连会吞错误

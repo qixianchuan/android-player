@@ -103,6 +103,16 @@ class CrashRedactorTest {
     }
 
     @Test
+    fun `mixed separator windows path keeps structure after username`() {
+        // R62 C6 回归守卫：JVM/Gradle 报错里 `c:\Users\ASUS/Desktop/...` 这种混合分隔符
+        // 是常见形态——旧字符类 [^\r\n\\]+ 不含 /，用户名段会一路吃到行尾，
+        // 把整段路径结构连类名/行号一起塞进 <user>，违反"保留可定位性"第一原则
+        val out = CrashRedactor.redact("at Worker.run(C:\\Users\\ASUS/Desktop/code/Foo.kt:42)")
+        assertEquals("at Worker.run(C:\\Users\\<user>/Desktop/code/Foo.kt:42)", out)
+        assertTrue(out.contains("Foo.kt:42"))
+    }
+
+    @Test
     fun `url embedded credentials are masked but host kept`() {
         val input = "java.net.UnknownHostException: https://admin:secret123@nas.local:5000/video/hls.m3u8"
         val out = CrashRedactor.redact(input)

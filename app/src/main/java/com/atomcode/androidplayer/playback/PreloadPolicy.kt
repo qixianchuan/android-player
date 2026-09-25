@@ -15,14 +15,18 @@ import kotlin.math.abs
 @UnstableApi
 object PreloadPolicy {
 
-    /** 邻项缓存时长（微秒） */
-    const val NEIGHBOR_CACHE_US = 5_000_000L
+    /** 邻项缓存时长（毫秒）。R62 单位回归修复：media3 1.11 把 PreloadStatus 全链从 µs
+     *  迁移到 ms（字段改名 durationUs→durationMs，javap 实测 1.11.0：CACHED 分支直传
+     *  preCache(startPositionMs, durationMs)，LOADED 分支用 Util.msToUs 反推µs），
+     *  而旧值 5_000_000 按 ms 解释 = 5000 秒 ≈ 邻项**全量预下载**——升级时签名未变、
+     *  编译器静默放过。现改显式 ms。 */
+    const val NEIGHBOR_CACHE_MS = 5_000L
 
     /** 距离 → 预加载目标态 */
     fun targetFor(rankingData: Int, currentPlayingIndex: Int): DefaultPreloadManager.PreloadStatus {
         val distance = abs(rankingData - currentPlayingIndex)
         return when (distance) {
-            0, 1 -> DefaultPreloadManager.PreloadStatus.specifiedRangeCached(NEIGHBOR_CACHE_US)
+            0, 1 -> DefaultPreloadManager.PreloadStatus.specifiedRangeCached(NEIGHBOR_CACHE_MS)
             2 -> DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_SOURCE_PREPARED
             else -> DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_NOT_PRELOADED
         }

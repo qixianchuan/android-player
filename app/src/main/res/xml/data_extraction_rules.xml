@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R62：Android 12+（targetSdk 31+）的备份/设备迁移排除规则。语义与 backup_rules.xml 一致：
+     下载分片（filesDir/download_cache）与 DownloadIndex（exoplayer_internal.db，javap 实证库名）
+     不进云备份与 D2D——可再生数据，换来机后重新下载；保住收藏/断点的小数据配额。 -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="download_cache" />
+        <exclude domain="database" path="exoplayer_internal.db" />
+        <exclude domain="database" path="exoplayer_internal.db-journal" />
+        <exclude domain="database" path="exoplayer_internal.db-wal" />
+        <exclude domain="database" path="exoplayer_internal.db-shm" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="download_cache" />
+        <exclude domain="database" path="exoplayer_internal.db" />
+        <exclude domain="database" path="exoplayer_internal.db-journal" />
+        <exclude domain="database" path="exoplayer_internal.db-wal" />
+        <exclude domain="database" path="exoplayer_internal.db-shm" />
+    </device-transfer>
+</data-extraction-rules>

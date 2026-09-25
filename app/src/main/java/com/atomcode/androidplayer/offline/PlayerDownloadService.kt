@@ -8,6 +8,7 @@ import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
 import androidx.media3.exoplayer.offline.DownloadService
+import androidx.media3.exoplayer.scheduler.PlatformScheduler
 import androidx.media3.exoplayer.scheduler.Scheduler
 import com.atomcode.androidplayer.MainActivity
 import com.atomcode.androidplayer.R
@@ -42,19 +43,33 @@ class PlayerDownloadService : DownloadService(
             val title = OfflineStore.titleOf(download)
             when (download.state) {
                 Download.STATE_COMPLETED -> notify(
+                    notificationId(download),
                     notificationHelper.buildDownloadCompletedNotification(
-                        this@PlayerDownloadService, R.drawable.ic_launcher, contentIntent(), title,
+                        this@PlayerDownloadService, R.drawable.ic_stat_download, contentIntent(), title,
                     )
                 )
-                Download.STATE_FAILED -> notify(
-                    notificationHelper.buildDownloadFailedNotification(
-                        this@PlayerDownloadService, R.drawable.ic_launcher, contentIntent(), title,
+                Download.STATE_FAILED -> {
+                    // R62：按异常类型映射"存储空间不足"文案——写满 filesDir 的 IOException
+                    // 此前与网络失败同文案，用户无从判断该清磁盘还是查网络。
+                    // javap 实证 1.11 的 buildDownloadFailedNotification 只有 4 参（末位是
+                    // notificationTitle），无 channelDescription 形参——分类文案拼进 title
+                    val reason = getString(
+                        if (isOutOfSpace(finalException)) R.string.download_failed_no_space
+                        else R.string.download_failed
                     )
-                )
+                    notify(
+                        notificationId(download),
+                        notificationHelper.buildDownloadFailedNotification(
+                            this@PlayerDownloadService, R.drawable.ic_stat_download, contentIntent(),
+                            "$title · $reason",
+                        )
+                    )
+                }
+                // R62：任务被删除时取消残留的终结通知（旧实现无人 cancel，点进去指向已删内容）。
+                // javap 实证 1.11 Download 无 STATE_CANCELING（用户取消后走 FAILED），REMOVING 即删除态
+                Download.STATE_REMOVING -> cancelNotification(download)
                 // R51：其余状态（下载中/排队/暂停/删除中/等待恢复）的进度通知由基类的
-                // 前台通知负责，这里只补"完成/失败"两条终结通知。显式 else 把意图写出来，
-                // 同时消掉 SwitchIntDef 警告（此前被锁进 lint baseline，属于"看着像漏了、
-                // 其实是有意"的那类——不写清楚就会一直挂着一条说不明的基线）
+                // 前台通知负责。显式 else 把意图写出来，同时消掉 SwitchIntDef 警告
                 else -> Unit
             }
         }
@@ -76,31 +91,62 @@ class PlayerDownloadService : DownloadService(
     // R30 平台合规：Android 15（API 35）起 dataSync 前台服务有 6 小时硬上限，
     // 超时系统回调 onTimeout()，须在数秒内收尾。任务持久化在 DownloadIndex，
     // 服务重启后未完成任务自动续传（RESTARTING 态）。
-    override fun onTimeout(startId: Int) {
+    override fun onTimeout(startId: Int, flags: Int) {
+        // R62：1.11 签名为 onTimeout(int, int)（javap 实证）。stopSelf(startId) 即按
+        // startId 守护地停服务；平台 stopSelf(startId, flags) 两参形版本属 API 35 新增，
+        // 本地 compile stub 尚未暴露（候选实测只有 0/1 参），不冒险引用
         notify(
+            DOWNLOAD_TIMEOUT_NOTIFICATION_ID,
             notificationHelper.buildDownloadFailedNotification(
-                this, R.drawable.ic_launcher, contentIntent(),
+                this, R.drawable.ic_stat_download, contentIntent(),
                 getString(R.string.download_timeout),
             )
         )
         stopSelf(startId)
     }
 
-    override fun getScheduler(): Scheduler? = null // MVP：不做条件唤醒调度（重装/重启后手动恢复）
+    // R62：补上官方 PlatformScheduler（media3 1.11 无 SystemJobScheduler——javap 实证
+    // scheduler 包只有 PlatformScheduler/Scheduler/Requirements*）——配合 sendAddDownloads
+    // 改 foreground=true 后，未完成任务在服务被系统停掉后能由 Job 重新驱动（旧实现返回
+    // null，后台停滞只能用户重进 App 手动重试；DownloadIndex 续传能力基类已具备，
+    // 缺的只是重启来源）
+    override fun getScheduler(): Scheduler = PlatformScheduler(this, SCHEDULER_JOB_ID)
 
     override fun getForegroundNotification(
         downloads: MutableList<Download>,
         notFinishedCount: Int,
     ): Notification = notificationHelper.buildProgressNotification(
         this,
-        R.drawable.ic_launcher,
+        R.drawable.ic_stat_download,
         contentIntent(),
         getString(R.string.download_running),
         downloads,
         notFinishedCount,
     )
 
-    private fun notify(notification: Notification) {
+    /** R62：终结通知按任务分 id——旧实现共用单 id，多任务连下只留最后一条 */
+    private fun notificationId(download: Download): Int =
+        DOWNLOAD_RESULT_NOTIFICATION_ID + (download.request.id.hashCode() and 0xFFFF)
+
+    private fun cancelNotification(download: Download) {
+        androidx.core.app.NotificationManagerCompat.from(this).cancel(notificationId(download))
+    }
+
+    /** 存储写失败的类型识别（IOException 族 + SQLiteFull；不放裸 message 匹配免误判网络文案） */
+    private fun isOutOfSpace(e: Exception?): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            val msg = t.message?.lowercase() ?: ""
+            val spaceHint = msg.contains("no space") || msg.contains("insufficient space") ||
+                msg.contains("space left")
+            if (t::class.java.simpleName == "SQLiteFullException") return true
+            if (t is java.io.IOException && spaceHint) return true
+            t = t.cause
+        }
+        return false
+    }
+
+    private fun notify(id: Int, notification: Notification) {
         // R41 lint：API 33+ 通知需运行时权限检查（POST_NOTIFICATIONS 已在 Manifest 声明）
         val granted =
             android.os.Build.VERSION.SDK_INT < 33 ||
@@ -109,7 +155,7 @@ class PlayerDownloadService : DownloadService(
                     android.Manifest.permission.POST_NOTIFICATIONS,
                 ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (granted) {
-            androidx.core.app.NotificationManagerCompat.from(this).notify(DOWNLOAD_RESULT_NOTIFICATION_ID, notification)
+            androidx.core.app.NotificationManagerCompat.from(this).notify(id, notification)
         }
     }
 
@@ -123,5 +169,8 @@ class PlayerDownloadService : DownloadService(
     companion object {
         private const val DOWNLOAD_CHANNEL_ID = "offline_downloads"
         private const val DOWNLOAD_RESULT_NOTIFICATION_ID = 1003
+        private const val DOWNLOAD_TIMEOUT_NOTIFICATION_ID = 1004
+        // R62：PlatformScheduler 的 Job 槽位（整型，与系统其它 JobScheduler 任务区分即可）
+        private const val SCHEDULER_JOB_ID = 1005
     }
 }

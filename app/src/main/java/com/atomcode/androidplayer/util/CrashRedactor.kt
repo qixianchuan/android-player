@@ -18,16 +18,19 @@ package com.atomcode.androidplayer.util
  */
 object CrashRedactor {
 
-    private val MULTI_USER = Regex("""(/data/user/)\d+(/)""")
-    private val EMULATED_USER = Regex("""(/storage/emulated/)\d+(/)""")
+    private val MULTI_USER = Regex("""(/data/user/)\d+(/|$)""")
+    private val EMULATED_USER = Regex("""(/storage/emulated/)\d+(/|$)""")
 
     /**
      * Windows 家目录（大小写不敏感：路径在栈里可能被规范化成小写盘符/目录名）。
      * R53：用户名段 `[^\r\n\\]+` 排除换行——此前 `[^\\]+` 可跨行匹配，行尾路径
      * `C:\Users\ASUS`（无尾分隔符）会把下一行栈帧整段吞进 `<user>` 占位符。
+     * R62：段内再排除 `/`——JVM/Gradle 报错里混合分隔符是常见形态
+     * （`c:\Users\ASUS/Desktop/code/Foo.kt:42`），旧字符类会一路吃到行尾，
+     * 把整段路径结构连同类名/行号一起塞进 `<user>`，违反"保留可定位性"的第一原则。
      */
     private val HOST_HOME_WINDOWS =
-        Regex("""([A-Za-z]:\\Users\\)[^\r\n\\]+(\\?)""", RegexOption.IGNORE_CASE)
+        Regex("""([A-Za-z]:\\Users\\)[^\r\n\\/]+(\\?)""", RegexOption.IGNORE_CASE)
 
     /**
      * Unix 家目录：`/home/<name>/`（Linux/CI）与 `/Users/<name>/`（macOS）。

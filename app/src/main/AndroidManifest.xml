@@ -20,6 +20,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- 离线下载（R13）：DownloadService 前台类型为 dataSync，Android 14 强制声明对应权限 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- R62：PlatformScheduler（下载任务重启调度）的 JobInfo 带开机恢复要求，
+         lint MissingPermission 硬拦；普通权限、装即授，无运行时弹窗 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 小窗悬浮播放（V0.5）：悬浮窗需要"显示在其他应用上层"权限，运行时引导用户授权 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -27,7 +30,9 @@
     <application
         android:name=".PlayerApp"
         android:allowBackup="true"
-        android:banner="@drawable/ic_launcher"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:banner="@drawable/tv_banner"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -43,7 +48,11 @@
              权衡（有意为之，非疏漏）：这是**应用级**放开，无法只对局域网 IP 段开口子——
              networkSecurityConfig 的 domain-config 只能列具体域名/IP，表达不了 192.168.0.0/16
              这样的网段。播放器类应用普遍如此（VLC/MX Player 同）。若要收紧，改回本属性即可，
-             但需同时接受局域网明文流不可播。详见 docs/notes/r51-code-review.md F10。 -->
+             但需同时接受局域网明文流不可播。详见 docs/notes/r51-code-review.md F10。
+
+             R62 口径补充：明文放开同样覆盖 R13 离线下载路径（DownloadManager 走同一网络策略，
+             局域网 http 源既可播也可下载）；即 cleartext 是"播放+下载"两条链的共同前提，
+             收紧时须一并评估，不能只看播放侧。 -->
 
         <!-- Cast 投屏（R15）：cast-framework 经此反射加载 CastOptionsProvider -->
         <meta-data
@@ -77,6 +86,13 @@
             android:name=".offline.PlayerDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- R62：PlatformScheduler 的 JobService 入口（getScheduler 启用后系统按此回调
+             重启未完成任务）——media3 AAR manifest 不带声明，javadoc 要求应用侧自加 -->
+        <service
+            android:name="androidx.media3.exoplayer.scheduler.PlatformScheduler$PlatformSchedulerService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
     </application>
 
 </manifest>

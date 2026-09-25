@@ -613,11 +613,14 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // 重试直接复用原 request（保留缓存分片）；新建则按当前标题构造
         val request = existing?.request
             ?: com.atomcode.androidplayer.offline.OfflineStore.buildRequest(id, title)
+        // R62：foreground=true——用户显式发起的下载应当立刻以前台服务驱动
+        // （官方 DemoDownloadService 同款）；旧实现传 false，退后台/划任务后服务随时被停，
+        // 配合 getScheduler() 补齐前，未完成任务只能用户重进 App 手动重试
         androidx.media3.exoplayer.offline.DownloadService.sendAddDownload(
             this,
             com.atomcode.androidplayer.offline.PlayerDownloadService::class.java,
             request,
-            /* foreground = */ false,
+            /* foreground = */ true,
         )
         // 重试同样是"重新入队"，沿用同一条提示（不会误导成"已在列表"）
         android.widget.Toast.makeText(this, R.string.download_added, android.widget.Toast.LENGTH_SHORT).show()
@@ -695,8 +698,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
                         this, com.atomcode.androidplayer.offline.PlayerDownloadService::class.java, false,
                     )
 
+                    // R62：resume 后用户期望"正在下"，前台驱动（同 addDownload）
                     "resume" -> androidx.media3.exoplayer.offline.DownloadService.sendResumeDownloads(
-                        this, com.atomcode.androidplayer.offline.PlayerDownloadService::class.java, false,
+                        this, com.atomcode.androidplayer.offline.PlayerDownloadService::class.java, true,
                     )
 
                     "play" -> playUrl(id)
@@ -706,7 +710,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
                         this,
                         com.atomcode.androidplayer.offline.PlayerDownloadService::class.java,
                         download.request,
-                        /* foreground = */ false,
+                        /* foreground = */ true, // R62：同 addDownload
                     )
 
                     "delete" -> androidx.media3.exoplayer.offline.DownloadService.sendRemoveDownload(
@@ -906,6 +910,10 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         binding.controllerView.unbind()
         // R14：释放抽帧资源（MMR 内部持文件句柄）
         frameFetcher.release()
+        // R62：小窗/Cast 存活期间 onStop 早退跳过了落盘，而划掉任务只走 onDestroy——
+        // 全程无人 saveProgressNow，断点回退到开小窗之前。在释放内核前补一次落盘
+        //（正常路径 kernel 已在 onStop 释放为 null，save 内部短路，无副作用）
+        session.saveProgressNow()
         // 小窗存活期间 Activity 被销毁（如用户划掉任务）：移除悬浮窗，
         // Media3 播放交 Service 继续（音频+通知）；ijk 无 Service 随之停止
         floatController.destroy()

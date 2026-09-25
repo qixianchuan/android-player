@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R62：通知专用小图标——系统只取 alpha 通道做单色着色，必须透明底 + 剪影。
+     旧实现复用 ic_launcher（满画布不透明），状态栏渲染成一整块纯色、内容不可见。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 向下箭头 + 底托：通用"下载"剪影 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11,3h2v7h3l-4,4l-4,-4h3z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,17h16v2h-16z" />
+</vector>

@@ -46,20 +46,21 @@ private class OfflineFirstDataSource(context: Context) : DataSource {
     }
 
     override fun open(dataSpec: DataSpec): Long {
+        // R62 E13：路由判据抽到 OfflineRouting（纯函数、已入测试网）。语义不变：
         // 只对网络流（http/https）做"离线优先 + 边播缓存"路由。其余 scheme（content:// / file://
         // / asset / resource）必须交回系统 DefaultDataSource：本工厂是经 setDataSourceFactory
-        // 整体替换基础工厂装上的，下面的 offline/online 两条链上游都是 DefaultHttpDataSource，
+        // 整体替换基础工厂装上的，offline/online 两条链上游都是 DefaultHttpDataSource，
         // 对 content:// 会 new URL 抛 MalformedURLException → 本地视频/外挂字幕直接不可播。
-        val scheme = dataSpec.uri.scheme?.lowercase()
-        val isNetwork = scheme == "http" || scheme == "https"
-        val ds = if (isNetwork) {
-            // R58：分片级精确路由（替代 R55 目录前缀打捞，消除跨任务缓存污染——
-            // 论证见 OfflineStore.isFragmentCached 注释）。HLS 下载器按原 uri 缓存
-            // manifest 与分片，精确匹配可覆盖全链；未命中一律走在线链，不产生孤儿字节
-            val offline = OfflineStore.isFragmentCached(appContext, dataSpec.uri.toString())
-            (if (offline) offlineFactory else onlineFactory).createDataSource()
-        } else {
-            DefaultDataSource.Factory(appContext).createDataSource()
+        // R58 分片级精确路由（替代 R55 目录前缀打捞，消除跨任务缓存污染——
+        // 论证见 OfflineStore.isFragmentCached 注释）。HLS 下载器按原 uri 缓存
+        // manifest 与分片，精确匹配可覆盖全链；未命中一律走在线链，不产生孤儿字节
+        val chain = OfflineRouting.route(dataSpec.uri.scheme) {
+            OfflineStore.isFragmentCached(appContext, dataSpec.uri.toString())
+        }
+        val ds = when (chain) {
+            OfflineRouting.Chain.OFFLINE -> offlineFactory.createDataSource()
+            OfflineRouting.Chain.ONLINE -> onlineFactory.createDataSource()
+            OfflineRouting.Chain.LOCAL -> DefaultDataSource.Factory(appContext).createDataSource()
         }
         pendingListeners.forEach { ds.addTransferListener(it) }
         delegate = ds

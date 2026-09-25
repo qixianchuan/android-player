@@ -76,16 +76,22 @@ object TrackSelectionMapper {
     /**
      * 选中某条具体轨道：先清同类型旧 override（同类型组间互斥），再加新 override。
      * 非法下标（组越界 / 轨越界 / 非音视频字幕类型）原样返回入参，不产生副作用。
+     *
+     * R62：新增 expectedType 把关——UI 枚举与用户点击之间 manifest 可能刷新，
+     * groups 下标重新排布后按旧 groupIndex 锁清晰度可能实际锁到音轨（自适应被关）。
+     * 类型不符一律拒绝（原样返回 current）。
      */
     fun select(
         tracks: Tracks,
         current: TrackSelectionParameters,
         groupIndex: Int,
         trackIndex: Int,
+        expectedType: TrackType? = null,
     ): TrackSelectionParameters {
         val group = tracks.groups.getOrNull(groupIndex) ?: return current
         val media3Type = group.type
-        if (typeOf(media3Type) == null) return current // 非音视频字幕类型不参与选择
+        val type = typeOf(media3Type) ?: return current // 非音视频字幕类型不参与选择
+        if (expectedType != null && type != expectedType) return current
         if (trackIndex !in 0 until group.length) return current
         return current.buildUpon()
             .clearOverridesOfType(media3Type)
