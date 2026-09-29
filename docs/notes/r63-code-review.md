@@ -1,0 +1,327 @@
+# R63 · 全仓走查（四批覆盖 41 主源文件 + App 级配置 + CI + 测试网）
+
+> 2026-09-29，接手线在补完 R62 记账后重启走查。基线 `b910211`+记账 commit。
+> 分四批：B 内核层 / C 会话·数据·播放 / D 离线·渲染·预览·音频 / E UI·App 配置·CI·测试网，
+> 外加 A 批"单位迁移地雷全仓排查"（独立专项，见 §五）。
+> 查证手段：javap 反编译 media3 1.11.0 AAR（本轮共反编译 7 个类）、aapt2 dump 产物、
+> testDebugUnitTest 的 `TEST-*.xml`、lint 报告与 baseline 逐条比对、git 历史。
+
+## 一、结论与计数
+
+| 批次 | 结论 | P0 | P1 | P2 |
+|---|---|---|---|---|
+| A 单位迁移专项 | 干净（R62 的 PreloadPolicy 是全仓唯一一处） | 0 | 0 | 0 |
+| B 内核层 | media3 构建干净；**ijk 构建契约违约集中区** | 0 | 6 | 7 |
+| C 会话/数据/播放 | **有阻断项**，断点链路 | 3 | 4 | 5 |
+| D 离线/渲染/预览/音频 | **有阻断项（R62 修出来的）** | 1 | 3 | 13 |
+| E UI/配置/CI/测试网 | **有阻断项**，R62 的 P0 与门禁实证为绿 | 0 | 3 | 13 |
+| **合计（已跨批去重）** | | **4** | **16** | **38** |
+
+**四道门禁本机实测（全部实跑，非 UP-TO-DATE 空跑）**：
+
+| 门禁 | 结果 |
+|---|---|
+| `assembleDebug` | ✅ SUCCESSFUL |
+| `testDebugUnitTest --rerun-tasks` | ✅ 11 文件 / **107 用例 / 0 失败** |
+| `lintDebug --rerun-tasks` | ✅ **0 errors / 7 warnings**（R51 的"HEAD 上是红的"已不复现） |
+| `assembleRelease` | ✅ `versionName 1.2.0`，APK **4,439,064 B**，**0 个 `libijk*.so`** |
+| `assembleRelease -Pkernel=ijk` | ✅ `versionName 1.2.0-ijk`，APK **18,849,991 B**，**9 个 `libijk*.so`**，`minifyReleaseWithR8` 真跑 |
+
+R62 的 P0 修复**实证生效**：`aapt2 dump resources` 能 dump 出 `(sw600dp)` 变体、
+`merged_res` 内有 `layout-sw600dp-v13_activity_main.xml.flat`、`git log --diff-filter=R` 确认 100% rename、
+ViewBinding 里 `contentScroll` 是 `@Nullable` 且全仓 0 引用（无 `MissingViewException` 风险）。
+门禁五也是**真跑**：`configuration.txt` 里 ijk keep 规则只在 ijk 构建出现，
+`usage.txt` 在 media3 构建里删掉 83 条 `tv.danmaku.*` + 24 条 `IjkPlayerKernel.*` 条目。
+
+## 二、本轮最重要的产出：R62 的系统性失效模式是「同族路径漏网」
+
+R62 的 32 条修复里，**单条修复本身大多是对的**（见 §六 复核表，修对的占多数），
+但反复出现同一个模式：**识别出一个根因，只在它最先被发现的那条代码路径上修掉，同族路径留着。**
+
+| 根因 | R62 修了哪一侧 | 漏了哪一侧 | 本轮编号 |
+|---|---|---|---|
+| 换内核前必落盘旧项 | `playPlaylist` 入口 | `playUrl` 入口、`exitCast` 出口 | C-1 / C-3 |
+| ijk 事件契约 | `itemCount` 计数侧 | `onMediaItemChanged` 事件侧 | C-7 |
+| 触控锁拦截一切触摸 | scaleDetector + 双指 pan | `ACTION_UP` 的 `pendingGestureSeek` | E-05 |
+| AudioFx 异常防护 | `safeEngine` 自检 | 对话框里 6 处裸 native 调用 | F-3 |
+| EGL 释放/接管顺序 | 想改成"接管后再释放" | `runCatching` 包错位置 + 跨线程无序 | F-2 / F-4 |
+| CI 可达性 | 补了 SDK 供给环节 | 镜像用了本仓自己都在回避的 `dl.google.com` | E-04 |
+| 重连终态可达性 | 让"放弃重连"可达 | 该终态无状态收尾 | B-3 |
+
+**为什么这个模式能连续通过 R62 的四批自审**：每批只看自己那层，
+而同族路径往往跨层（会话层的 `playUrl` 与 Activity 层的 `exitCast`），
+或者跨文件但同函数（`PlayerDialogs` 的 6 处 EQ 调用）。
+
+**改进建议（比修这 58 条更值钱）**：走查时对每条修复加两个必答问题——
+①"同族入口/出口还有哪些？逐个列出来"；②"这个修复在**主场景**下真的生效了吗？
+（R62 的 PlatformScheduler 就是在主场景下静默 no-op 的）"
+
+## 三、P0（合入前必修）
+
+### C-1 · `playUrl()` 入口不落盘旧项 → 切源时断点永久丢失
+`session/PlaybackSession.kt:67-84`。`playUrl` 第一行就是 `releaseKernel()`，旧内核连同
+`progressBuffer[旧项]` 的归属一起消失，**没有一行落盘**。而落盘只发生在
+`onMediaItemChanged` 回调里（`:243`），该回调要等新内核 `setMediaItem` 成功才派发——
+**连接失败路径下必然不落盘**。
+触发：播 A 到 3:00 → 点历史/收藏/下载列表/示例流/自定义 URL 任一入口起播 B → A 的断点没了。
+同族入口还有 `exitCast`（C-3）、`onLocalVideoClick`、三个示例按钮。
+
+### C-2 · `onMediaItemChanged` 越界静默 `return` → 进度写到错的 mediaId 上
+`session/PlaybackSession.kt:247` + `castToCurrentStream:124-144`。
+`castToCurrentStream` **从不更新 `currentPlaylist`**，但 R62 的 A8 让 CastKernel 开始派发
+`onMediaItemChanged(远端timeline下标)`。两者 index 空间不同源。
+触发：本地队列播放中投屏 → 电视端切到队列外的一项 → `currentPlaylist.getOrNull(3)` = null
+→ 直接 return，`currentMediaId` 仍指向旧项但播的是新项 → 回前台 `saveProgressNow()`
+**把新项的进度写到旧项的 key 上**。
+> B 批补充：这条"index 空间同构"目前是**巧合**——当前 App 构造不出"多条 http 队列"，
+> 但一旦做网络剧集连播就会立刻变成 P0 级数据错乱。
+
+### C-3 · `exitCast()` 不落盘 → 投屏整段进度丢弃
+`MainActivity.kt:585-591`。R62 的 B3 补了**进入**侧（`castToCurrentStream:129` 落盘），
+**出口**侧对称的洞留着。CastKernel 轮询写的是内存里的 `progressBuffer`，
+castMode 下 `onStop` 早退、换内核时不落盘 → 投屏看 1 小时 → 结束投屏 → 本地续播回到**投屏开始前**。
+> E 批独立发现同一条（E-01），已合并。
+
+### F-1 · PlatformScheduler 发隐式 Intent，service 无 intent-filter → **进程崩溃**
+`AndroidManifest.xml:86-88` + `offline/PlayerDownloadService.kt:101`。
+**本轮唯一的"修出来的新 P0"，javap 实证链完整**：
+
+1. `PlatformScheduler$PlatformSchedulerService.onStartJob` 字节码 59-73：
+   `new Intent(service_action)` → `invokespecial Intent.<init>(String)` →
+   `Intent.setPackage(...)` → `Util.startForegroundService`。
+   **全程无 `setClass()` / `setComponent()`** → 这是**隐式 Intent**，只能靠 action 匹配解析。
+2. `DownloadService$DownloadManagerHelper.updateScheduler()` 字节码：
+   `if (scheduler == null) return !waiting;` / `if (!waiting) { cancelScheduler(); return true; }`
+   / … / `scheduler.schedule(...)`。
+   **Job 只在 `isWaitingForRequirements() == true` 时才被创建。**
+3. `PlatformScheduler.buildJobInfo` 偏移 138：`JobInfo$Builder.setPersisted(true)` → **跨重启存活**。
+4. 本项目 `PlayerDownloadService` 的 Manifest 声明是**自闭合标签，无 `<intent-filter>`**。
+   （`git show 6ae71b4^` 确认 R62 之前没有 `<intent-filter>`，media3 AAR 的 manifest 也不带声明。）
+
+**触发链**：设备无网 → 点下载 → `isWaitingForRequirements()==true` → 建持久化 Job →
+网络恢复或开机 → Job 触发 → `startForegroundService(隐式 RESTART)` → PackageManager
+解析不到目标 service → 未捕获异常 → **崩进程**。
+
+**连带问题（F-7）**：既然 Job 只在"等需求"时创建，那么**联网正常下载这个主场景走的是
+`cancelScheduler()` 分支，R62 前后行为完全相同**——注释里声称的
+"未完成任务在服务被系统停掉后能由 Job 重新驱动"**未达成**。
+> 即：这条修复要么不生效，要么生效就崩。**F-1 与 F-7 同源**。
+> 修法：补 `<intent-filter>`（`ACTION_RESTART` 等 11 个 action，`exported="false"` 可保留），
+> 并改注释说清 PlatformScheduler 只覆盖"等网络/等存储"；若真要"被杀后续传"需改用 WorkManager。
+
+## 四、P1（16 条，按功能影响排序）
+
+### 会话/断点链路
+- **C-5** `saveProgressNow()` 缺 `pos > 0` 守卫，与另两处落盘（`:94`/`:244`）不一致。
+  `PlaybackPositionStore.save` 对 `pos<=0` 是**删除**语义。内核已连上但尚未 seek 到
+  startPos 的窗口内（`durationMs>0 && pos==0`）会**误删已有断点**。
+- **C-4** `progressBuffer` 只在无人调用的 `release()` 里 clear，长会话内只增不减；
+  若按 C-1 建议改成"活体位置优先"，陈旧条目会把早已看完的媒体"复活"。
+- **C-6** AB 循环的 `a < b` 不变量**只在 `toggleLoop` 那一刻校验一次**。开启循环后
+  再改 A 点可造出 `a > b`，`positionMs >= b` 恒真 → **每 500ms `seekTo(a)` 播放被钉死**。
+  建议三点收敛为值对象，任一变更时若非法则自动 `loopEnabled = false`。
+- **E-03** 小窗/Cast 存活期间**零落盘点**。落盘点只有三个（`onStop` 早退 / `onDestroy` 仅划任务 /
+  换项），且**进小窗那一刻也不落盘** → LMK/OEM 杀进程（不调 `onDestroy`）整段进度蒸发，
+  且该条目因 `allHistory()` 过滤 `pos<=0` **直接从历史列表消失**。
+
+### 内核层（全部在 `-Pkernel=ijk` 构建，media3 构建不受影响）
+- **B-1** `setPlaylist` 不置 `pendingPlayWhenReady` → **ijk 构建上整组连播永不自动起播**
+  （`PlaylistSelectable` KDoc 明写"从 startIndex 起播"，Media3 实现无条件 `play()`，ijk 走标志位）。
+- **B-2** ijk 单项 `prepare` 不派发 `onMediaItemChanged` → `currentMediaId` 永不自愈 →
+  **断点落盘 / R56 后台恢复 / 下载当前项在 ijk 构建上全失效**。A7 只补了计数侧。
+- **B-3** ijk 出错后**不复位状态机、不 stopPolling**：A5 让"预算耗尽放弃"首次可达，
+  而该终态永久停在 BUFFERING，**`play()` 门卫只收 READY/PAUSED → 播放键点了没反应**。
+  对比 Media3 出错后 `STATE_IDLE` 可重新起播。
+- **B-4** `pause()` 门卫只收 `PLAYING`，而 ijk 的 `MEDIA_INFO_BUFFERING_*` 是纯信息事件
+  （native 仍在播）→ **合法暂停被静默吞掉，且 UI 图标与实际出声反向**。
+- **B-5** `attachPlayerView(新 View)` 不摘旧宿主的 `SurfaceHolder.Callback2`；
+  且 `MainActivity:458` 传 `null` 导致 `attachPlayerView(null)` **解绑分支全 App 不可达**（死代码）→
+  旧 SurfaceView 的 `surfaceDestroyed` 可能把新 Surface 清空（时序性黑屏）。
+- **B-6** `CastKernel.importTransferState` **恒返回 true**，从不按契约在"目标未就绪"时返回 false
+  → 接收端未就绪时 fallback 断点重投被跳过，而本地内核已释放。修法：`isCastSessionAvailable` 判定。
+- **C-7** ijk `setPlaylist` 不派发 `onMediaItemChanged`（与 B-2 同族，另一入口）
+  → ijk 下本地文件夹**首项不进播放历史**、同项重播时 AB 循环不重置。
+
+### 渲染 / 音频（R62 修出来或没修全的）
+- **F-2** `EffectRenderView.kt:319-324`：`runCatching` 包在 queued runnable **内部**，
+  而会抛 `IllegalStateException` 的 `queueEvent(...)` 调用在**外面**。
+  `mGLThread` 在 `onDetachedFromWindow` 被置空 → **R62 新引入的主线程崩溃路径**（旧代码无此调用）。
+- **F-3** `PlayerDialogs.kt:385/386/391/399/403/408`：**6 处裸主线程 native 调用**，
+  C5 的 `runCatching` 只包住前 2 处；其中 `:391` 在打开面板的第一个循环体内。
+  `Equalizer` 全仓无 release，会话释放后仍挂在死 audioSession 上。
+- **F-4** `EffectRenderView.kt:315-331`：R62 注释"post 入队早于 queueEvent 执行，顺序天然成立"
+  **推理错误**——`mainHandler` 队列与 GL 线程队列是两回事，**跨线程没有 happens-before**，
+  实际时序反而更容易让旧 Surface 先死（正是 R62 想消灭的黑帧症状）。
+
+### UI / CI
+- **E-02** Cast 会话在后台结束 → `onStop` 已 `detachListener()`，GMS 不补发回调 →
+  `castMode` 永久 true + `playerView` GONE + 内核对着死会话，
+  且 `enterCast()` 的 `if (castMode) return` 堵死自愈 → **只能杀进程**。
+- **E-04** R62 补的 CI SDK 供给**全走 `dl.google.com`**，而本仓自己的基础设施刻意回避它
+  （wrapper 走 `mirrors.cloud.tencent.com`、jcenter 走 `maven.aliyun.com`）。
+  Gitee Go runner 在国内，不可达则 `set -e` 让**第一道命令就红，主门禁每次必红——比修复前更糟**。
+  【待验证 V-01】
+
+## 五、P2（38 条，摘要）
+
+**内核层**：B-7 R62 A2 的"空 timeline 返回 null"守卫**加在了当前不可达的 CastKernel 导出侧**，
+真正会被调用的 `Media3ControllerKernel.exportTransferState` 没守卫，且 `all{}` 对空列表 vacuous truth
+（修复打偏）；B-8 三内核 `release()` 语义三重不一致（IDLE 派发/同步性/幂等门卫）；
+B-9 状态派发不一致（Cast 不发 PREPARING、`onIsPlayingChanged` 绕过 `stateOf`、ijk setter 无去重）；
+B-10 ijk `durationMs` 未 `coerceAtLeast(0)`；B-11 ijk `setLooping` 无身份守卫且是 no-op；
+B-12 轮询生命周期不一致（media3/cast ENDED 后不停）；B-13 `ERROR_CODE_IO_UNSPECIFIED` 分支不可达。
+
+**数据层**：C-8 `>95%` 判定乘法溢出；C-9 `safeKey` 用 32 位 `hashCode`；C-10
+`OfflineFirstDataSource.pendingListeners` 只增不清；C-11 `FavoritesStore.all()` 是带写副作用的读
+（一次 `add` 触发 2 次备份写）；C-12 `groupBy{folder}` + `toSortedMap(compareBy{lowercase})` 的
+key 与 comparator 等价关系不一致 → `Camera/` 与 `camera/` 时**静默丢一整个分组**。
+
+**离线/渲染/预览/音频**：F-5 fitScale 变更后不重跑 `clampOffset`（旋转/换源后画面拖出视口不自愈）；
+F-6 `onSurfaceChanged` 不 `requestRender`；F-7 PlatformScheduler 修法与目标不匹配（见 P0）；
+F-8 `notificationId` 用 16-bit hash（~300 任务 50% 碰撞，且 `hash&0xFFFF==1` 撞 timeout id 1004）；
+F-9 `isFragmentCached` 每次 `getKeys()` 全量拷贝 → HLS 3000 分片 = O(N²) 且与下载线程争 monitor；
+F-10 `OfflineRouting` 是纯字节判定，与 KDoc 描述的 `DownloadIndex` 判定漂移（不致数据损坏，
+但契约误导）；F-11 `bind()` 不支持时不清 `pendingUri` → **B 视频进度条显示 A 的帧**；
+F-12 `fetch()` 的 `executor.execute` 无守卫（与 `scheduleRelease` 不对称）→ release→bind→fetch 崩；
+F-13 `future.get()` 无超时 → 一次网络卡死永久卡死单线程 executor，连带 `scheduleRelease` 永不执行；
+F-14 代数校验与 `mainHandler.post` 之间的 TOCTOU；F-15 滤镜态下比例按钮改的是 GONE 的 `PlayerView`；
+F-16 `SurfaceTexture`/`Surface` 无释放路径（每 Activity 实例泄漏 2 个 native 对象）；
+F-17 `downloads()`/`download()` 在主线程同步读 SQLite。
+
+**UI/配置/测试网**：E-05 `PlayerControllerView:470` ACTION_UP 的 `pendingGestureSeek` seekTo
+漏 `!touchLocked`（D9 残余旁路）；E-06 TV banner 不满足官方规格（应 `drawable-xhdpi` 320×180 位图）；
+E-07 缓存占用显示永远停在 onCreate 快照（"缓存：0MB"常驻）；E-08 截图菜单项无能力探测，
+API 24~28 恒失败；E-09 下载"暂停/恢复"是全局指令但 UI 按单任务呈现；E-10 `PlaybackService:58`
+预加载用裸 `DefaultMediaSourceFactory`（R32b 承诺"与播放链同源"未兑现）；E-11 字幕选择丢
+`EXTRA_MIME_TYPES`；E-12 API 34 选"仅部分照片"回调 DENIED 不刷新列表；E-13 CI 装 `build-tools;36.0.0`
+而 AGP 8.9.1 实际用 35.0.0；E-14 CI 缓存缺 `~/.gradle/wrapper`（每次重下 ~130MB）；E-15
+`.github/workflows/build.yml` 恒不执行且缺门禁五与 `~/.m2`；E-16 R62 声称"新增 lint 走
+`tools:ignore` 不重生成 baseline"，实测 7 条新警告**未抑制**（门禁仍绿，但噪音常驻且与记账不符）；
+E-17 adaptive-icon 未做（记账写"原 launcher 不动"却声称全部落码）。
+
+**A 批专项结论（干净）**：全仓扫描 `Us`/`µs`/`MICROS` 后缀标识符与全部 media3 时间 API 调用点，
+**除 `PreloadPolicy` 外无第二处单位地雷**——项目自有抽象 `KernelPlayer` 全链统一 `Ms` 后缀，
+`SeekFrameFetcher:179` 的 `positionMs * 1000` 是 `MediaMetadataRetriever`（框架 API，确实是 µs）、
+`LibraryRepository:77` 的 `cursor.getLong(durCol)` 取 `COLUMN_DURATION`（确实是 ms），均正确。
+javap 复核 `DefaultPreloadManager$PreloadStatus` 确认字段为 `startPositionMs` / `durationMs`，
+**单参重载 `specifiedRangeCached(long)` 存在**——这正是"签名未变、语义静默变更"的地形条件，
+R62 那处判断与修法都正确。
+> 附带一条同类的隐患（未列入 P2 计数）：`PlayerControllerView:385` `seekBar.progress = positionMs.toInt()`
+> 与 R45 修过的缓冲条溢出同类，>596.5 小时媒体会 Int 溢出。实际不可达，一行 `coerceAtMost(Int.MAX_VALUE)`。
+
+## 六、R62 修复逐项复核结论
+
+| R62 条目 | 判定 | 依据 |
+|---|---|---|
+| **P0 D-1** `values-sw600dp/` → `layout-sw600dp/` | ✅ 修对了 | aapt2 dump 出该变体 + git 100% rename + ViewBinding 无风险 |
+| A1 attachPlayerView 回挂 | ✅ 修对了 | javap `PlayerView.setPlayer` offset 41-49 确为同实例早退；先 null 再回挂确实绕开 |
+| A2 转移投屏补 startPolling | ⚠️ 部分 | 补了；**但空 timeline 守卫打在了不可达的一侧**（B-7） |
+| A3 SurfaceView `isValid` | ⚠️ 不彻底 | 判据改对了；**换 View 时不摘旧宿主**（B-5） |
+| A4 ENDED 后 play/seekTo | ✅ 修对了 | 先 `seekTo(0)` 再 `start()` 避开了 ijk 完成态陷阱；catch 里不打日志（小瑕） |
+| A5 reconnectBudget/effectiveAttempt | ⚠️ 引入可达终态无收尾 | 逻辑正确（B 批确认 grace 语义被测试钉住），但放弃分支不复位状态机（B-3） |
+| A6 `select` 加 expectedType | ✅ 修对了，无回归 | 类型不符分支返回 current（no-op）；调用方仍幂等重投 |
+| A7 ijk 单项 prepare 入队 | ⚠️ 不彻底 | 计数侧对了；**事件侧 `onMediaItemChanged` 仍缺**（B-2 / C-7） |
+| A8 CastKernel 派发 transition | ⚠️ 派发对、消费方有洞 | index 空间与 `currentPlaylist` 不同源，越界被静默吞（C-2） |
+| B3 转移投屏前落盘 | ✅ 该路径对 | 但对称的 `exitCast` 漏网（C-3） |
+| B5 `resumeIfNeeded` 连播回读 | ⚠️ 半覆盖 | 连播分支对；单项/越界分支有洞（C-2） |
+| B6 `playPlaylist` 入口落盘+AB 重置 | ⚠️ 半覆盖 | 该路径对；`playUrl` 漏网（C-1） |
+| C3 clampOffset 按 fitScale | ✅ 数学正确 | `(fitScale*zoom-1).coerceAtLeast(0)` 对 FIT 语义完全对；缺 fitScale 变更后重算（F-5） |
+| C4 EGL 接管后释放 | ❌ **不彻底且引入新问题** | 跨线程无 happens-before（F-4）+ runCatching 包错位置（F-2） |
+| C5 AudioFx 异常分型 | ⚠️ 不彻底 | 异常分型顺序正确、不会无限重建；但对话框 6 处裸调用（F-3） |
+| C6 CrashRedactor Windows 段 | ✅ 修对了 | 逐例验证（含前导 `\`、行尾、大小写+混分隔符）；收窄方向正确，只可能欠脱敏 |
+| C7 per-task 通知 id | ✅ 修对了 | javap 确认 `STATE_REMOVING` 确实下发（取消路径可达）；有碰撞/撞 1004 边界（F-8） |
+| C8 PlatformScheduler | ❌ **修法与目标不匹配 + 带必崩路径** | 见 P0 F-1 / F-7 |
+| D9 触控锁屏蔽缩放/平移 | ⚠️ 不彻底（1 处） | 逐函数核过，唯一漏网是 ACTION_UP（E-05） |
+| D10 onDestroy 补落盘 | ⚠️ 不彻底 | 划任务覆盖了；小窗/Cast 存活期零落盘点（E-03） |
+| 图标三拆分 · ic_stat_download | ✅ 修对了 | alpha 通道用法正确（满画布 `#1E1E1E` 不透明才是旧错法） |
+| 图标三拆分 · tv_banner | ⚠️ 不彻底 | 比例对了，缺密度梯度位图（E-06） |
+| 图标三拆分 · launcher | ⚠️ 记账不符 | adaptive-icon 未做却声称全部落码（E-17） |
+| E11 CI SDK 供给 | ⚠️ 语法对、可达性存疑 | shell 片段语法无问题；包名 `platforms;android-36` 对；全依赖 `dl.google.com`（E-04）+ build-tools 版本错（E-13） |
+| E12 门禁五 `-Pkernel=ijk` | ✅ 修对了 | 真实生效非空跑（4.44MB vs 18.85MB、versionName 后缀、keep 规则条件注入） |
+| proguard-ijk.pro 随开关注入 | ✅ 修对了 | ijkplayer-java 0.8.8 全部 59 个 class 都在 `tv/danmaku/ijk/media/player/**` 一个包下，keep 全覆盖 |
+| 备份排除规则 | ✅ 修对了 | javap 实证库名 `exoplayer_internal.db` 落 `databases/`；`fullBackupContent`(23+)+`dataExtractionRules`(31+) 并存配对正确 |
+| lint disable GradleDependency | ✅ 修对了 | 报告里 0 条 GradleDependency；6 条基线已删；`abortOnError` 保留 |
+| E13 OfflineRoutingTest | ⚠️ 只补一半 | 判据覆盖良好（含惰性守卫与调用次数断言）；`OfflineStore.isFragmentCached` 仍无用例 |
+| 备份凭据核实 | ✅ 修对了 | `git ls-files` / `git log --all --` 双重实证从未入库 |
+
+## 七、测试网承重性评估（11 文件 / 107 用例）
+
+| 文件 | 用例 | 评级 | 理由 |
+|---|---|---|---|
+| `TrackSelectionMapperTest` | 16 | **承重** | 全仓最强。断言值全是字面量，`expectedType` 拒绝有用例 |
+| `CrashRedactorTest` | 15 | **承重** | 精确期望串；R62 新增的混合分隔符用例真能抓住 `[^\]+` 回归 |
+| `PlaybackPositionStoreTest` | 24 | **承重**（一处脆点） | >95%/=95%/94% 精确回读全覆盖；`@Config(sdk=[34,36])` 实测 24 个。<br>**脆点**：`Thread.sleep(5)` 造时间差，Windows `currentTimeMillis()` 粒度 15.6ms 可能不前进 → 偶发失败 |
+| `PreloadPolicyTest` | 4 | **承重** | 第 53 行**直接断字段** `durationMs == 5_000L` → µs→ms 回归必红 |
+| `ReconnectPolicyTest` | 10 | **承重** | 全部改字面量；`effectiveAttempt` 的 grace 语义被钉住 |
+| `OfflineRoutingTest` | 8 | **承重（仅判据层）** | 含"惰性守卫"与调用次数断言，比同类强；**但只覆盖抽出的纯函数** |
+| `LibraryRepositoryTest` | 7 | **承重** | 用"大小写敏感/无关两种实现结果不同"的反事实数据，有效 |
+| `Media3EventBridgeTest` | 6 | **承重** | `BehindLiveWindowException` 先于 `IOException` 的判定顺序有专门守卫（R25 真 bug） |
+| `FavoritesStoreTest` | 5 | **承重** | Robolectric 真 SharedPreferences；`seed()` 用 `commit()` 避免异步写竞态 |
+| `StreamTypesTest` | 9 | **承重** | 含 charset 参数剥离、R57 的 null-MIME 回归 |
+| `HistoryMetaCodecTest` | 3 | 半承重 | 往返+畸形够用；`encode("id","",ts)` 与 `decode("id|title|")` 未单测 |
+
+**R62 整改的 3 条"不承重"断言复核：全部真整改，无残留自比/同源比/常量自比较。**
+
+**"纯函数被测 ≠ 接线被测"——四处在测判据、接线无人测**：
+
+| 判据 | 接线位置 | 风险 |
+|---|---|---|
+| `ReconnectPolicy.effectiveAttempt` ✅ | `IjkPlayerKernel.kt:183/190` `reconnectBudget` 是否真跨 prepared 累加 | 接线回归仍全绿 |
+| `TrackSelectionMapper.select(expectedType=)` ✅ | `Media3ControllerKernel.kt:283` 是否真传了 `track.type` | 同上 |
+| 离线路由判据 ✅ | `OfflineStore.kt:113-118` `getKeys().contains(uri) && getCachedBytes>0` | R58 核心精确匹配仍无网 |
+| 预加载/播放链同源 ❌ | `PlaybackService.kt:58` 裸工厂（E-10） | 永远不会被发现 |
+
+**lint baseline 87 条 ↔ lint 报"40 errors + 47 warnings filtered" = 87，无失配项**
+（用 `-Pandroid.experimental.lint.baselines.continue=true` 与 `-Plint.baselines.continue=true` 各跑一次
+`--rerun-tasks`，两次都 SUCCESSFUL、报告无"基线条目不再匹配"诊断）。
+`PlayerControllerView.kt:138` 的两条 UseKtx 不是死条目——那行有**两处** `visibility` 读写，lint 报两次。
+
+**无顺序依赖 / 无共享状态**：两个 Robolectric 类各用各的 prefs 文件，Robolectric 按测试方法重建 Application。
+
+## 八、待验证（需真机 / Gitee 页面 / AOSP 源码）
+
+| # | 事项 | 手段 |
+|---|---|---|
+| V-01 | **E-04：Gitee Go runner 能否访问 `dl.google.com`**（决定 R62 的 E11 修复自身是否就是红的） | 流水线加一步 `curl -fsSI https://dl.google.com/...`；或直接查流水线历史构建结果（R62 遗留③已挂两轮） |
+| V-02 | E-13：`build-tools;36.0.0` 在 Google 仓库是否存在、AGP 缺失 35.0.0 时是否真会自动下载 | CI 日志看是否有 `Installing build-tools 35.0.0` |
+| V-03 | 门禁五 ijk 产物在真机能否正常起播（keep 规则只验到字节码层面） | 真机装 `-ijk` 包播一次 ijk 流 |
+| V-04 | `sw600dp` 两栏布局真机观感（R62 P0 首次真正生效，此前从未被编译） | 平板/折叠屏截图，关注 `contentScroll` 内 RecyclerView 固定高度与 ScrollView 嵌套滚动 |
+| V-05 | E-06：TV banner 在 Leanback launcher 的实际渲染（VectorDrawable 栅格化后是否发虚） | Android TV 模拟器/真机装后看桌面 |
+| V-06 | **E-02：Cast 会话后台结束是否真不补发回调** | 有 GMS 的真机：投屏中按 Home → 电视端结束会话 → 回 App |
+| V-07 | V-06（B-5 的黑屏）取决于 `SurfaceView.surfaceDestroyed` 是同步还是延帧派发 | 真机 ijk 构建：开小窗→返回主界面循环 20 次，加临时日志看 `attachSurface` 顺序 |
+| V-08 | B-3/B-4 的 BUFFERING 窗口在真机上有多大（决定是偶发还是高频） | 弱网下 ijk 构建跑，抓 `KernelState` 序列 |
+| V-09 | V-07（C-2 的 Cast 越界路径是否真实可达） | 有 GMS + 真 Chromecast；代码侧先加日志断言即可，成本极低 |
+| V-10 | C-12 是否在主流设备可达（MediaStore 是否分别索引仅大小写不同的目录名） | 造 `Camera/`+`camera/` 数据，`adb shell content query` 看是否两行 |
+| V-11 | C-10 的 `DataSource.getUri()` 契约违反是否被 Media3 依赖 | javap 反查 `DefaultDataSource` / `ResolvingDataSource` 的 `getUri()` 调用点 |
+| V-12 | V-1/F-2：未解析隐式 Intent 传给 `startForegroundService` 的确切异常类型 | AOSP `ActiveServices.startServiceLocked`；或真机触发（无论哪种都是未捕获 → 崩） |
+| V-13 | Robolectric 在 CI（Linux + `~/.m2`）上 `sdk=[36]` 的 android-all 下载可达性 | CI 冷缓存跑一次 |
+
+## 九、建议修复批次
+
+> 每批合入前跑五道门禁（含门禁五 `-Pkernel=ijk`）。
+
+- **第一批 · 止崩溃（4 条，改动量 <20 行）**
+  F-1 补 `<intent-filter>`（P0）· F-2 `queueEvent` 包 runCatching（P1）· F-3 EQ 6 处统一包装（P1）·
+  B-4 `pause()` 门卫改黑名单（P1）。
+- **第二批 · 止数据丢失（4 条，共享同一根因）**
+  C-1 `playUrl` 入口落盘 · C-3 `exitCast` 落盘 · C-5 `saveProgressNow` 加 `pos>0` 守卫 · E-03 进小窗前落盘/节流落盘。
+  **建议抽 `SessionPersistence` 纯对象 + `PlaybackSession.onKernelSwap()` 钩子**，
+  让"换内核前必落盘"成为会话层不可绕过的契约，而不是散落在四个调用点的纪律——
+  这正是 R62 漏网的机制。
+- **第三批 · ijk 构建契约对齐（6 条）**
+  B-1 补 `pendingPlayWhenReady` · B-2/C-7 派发 `onMediaItemChanged` · B-3 终态复位 IDLE ·
+  B-5 `detachSurfaceHost()` + `exitFloat` 传真 kernel · B-6 `isCastSessionAvailable` · B-7 守卫移位。
+- **第四批 · 渲染顺序与离线（C 批/D 批 P1 尾巴）**
+  F-4 合并进同一有序上下文 · E-02 Cast 状态对账 · E-04 CI 换国内镜像 · F-13 `get` 加超时 · F-11/F-12 守卫补齐。
+- **P2 长尾**：按 §五分组随批带走。
+- **可测性重构（R33 方法论，与修复同批做）**：
+  `PlayerCommandGate.acceptsPause(state)`（7 态穷举，钉死 B-4）· `AbLoop.shouldTrigger`（6 用例，钉死 C-6）·
+  `SurfaceHostBookkeeping.detachFor(old,new)`（3×3，钉死 B-5）· `TransferEligibility.isTransferable`（钉死 B-6/B-7）·
+  `computeFitScale`+限幅公式（表驱动，钉死 C3/F-5）· `SessionPersistence`（8 用例，钉死第二批全部）。
+  全部落在既有"纯 JUnit 无 Android 依赖"轨道上，不引新基建，预计 +25~30 用例。
+
+## 十、迭代记录
+
+| 日期 | 变更 |
+|---|---|
+| 2026-09-29 | R63 初稿：四批走查 + A 批单位迁移专项，4 P0 + 16 P1 + 38 P2（已跨批去重）；核心产出是 §二 的"同族路径漏网"失效模式与两个必答检查问题；R62 修复逐项复核 30 条 = **修对 14 / 不彻底 14 / 引入问题 2** |
