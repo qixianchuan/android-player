@@ -3,7 +3,7 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态：**v1.2**（tag v1.2=R45；R46~R61 质量与收口阶段推进中，规划重心已转"真机回归+混淆回归"；R36 真机冒烟推迟中）
+> 当前状态：**v1.2**（tag v1.2=R45；R46~R62 质量与收口阶段推进中，R62 全仓重审 1 P0 + 13 P1 + 18 P2 已全部销项；R36 真机冒烟推迟中）
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -234,3 +234,10 @@
 - [x] R59：PlayerTransferState 官方化落地（Cast 断点续投升级为全状态转移，R32 遗留销项）
 - [x] R60：应用内崩溃日志查看器（列表/详情/分享/清除，遗留 #5 本地闭环销项）
 - [x] R61：V2.0 候选池快查（Compose 暂缓 / 弹幕降级 / DRM 低优先 / Room 未触发），规划转向质量阶段
+- [x] **R62 全仓重审与逐项销项**（2026-09-25）：分五批走查 40 个主源文件 + App 级配置 + 测试网，
+  1 P0 + 13 P1 + 18 P2 全部落码（每处带 `R62` 根因注释）。要点：P0 平板断点布局目录名非法
+  （`values-sw600dp` → `layout-sw600dp`，R27 两栏 UI 此前是死文件）；回挂空操作致黑屏；R59 转移投屏
+  绕过 `prepare()` 令 R54 轮询修复作废；Gitee CI 补 Android SDK 供给 + `-Pkernel=ijk` 门禁五；
+  抽 `OfflineRouting` 补 8 用例（离线路由由零覆盖转为有网）。**修复中另抓出 review 漏网承重回归**：
+  media3 1.11 把 `PreloadStatus` 全链 µs→ms，`NEIGHBOR_CACHE_US` 按 ms 解释 = 邻项全量预下载。
+  测试 83 → **107 用例**，五道门禁全绿（详见 notes/r62-full-review.md）

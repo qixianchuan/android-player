@@ -2,6 +2,39 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## R62 全仓重审 + 逐项修复（2026-09-25，记账补录于 09-29）
+
+> 五批覆盖 40 个主源文件 + App 级配置 + 测试网，1 P0 + 13 P1 + 18 P2 全部落码；详情见 notes/r62-full-review.md。
+
+- **P0 · 平板断点布局从未生效**：`res/values-sw600dp/` 目录名非法（资源类型目录不可嵌套），
+  AAPT2 静默忽略 → R27 的两栏 UI 是 250 行死文件。`git mv` 到 `res/layout-sw600dp/`。
+  反证手段可复用：lint-baseline 的行号与 `res/layout/` 版逐行吻合、与 sw600dp 版零吻合。
+- **内核层**：①`attachPlayerView` 回挂是空操作（`setPlayer()` 同实例早退 + 滤镜 Surface 未清）
+  → 关滤镜/退小窗后主界面黑屏；②Cast/Media3 `importTransferState` 绕过 `prepare()` 致 `startPolling()`
+  未启动 → R59 转移投屏后进度冻结/AB 失效/断点不落盘（**R54 的修复被 R59 新路径作废**），
+  空 timeline 的 vacuous truth 还会"转移成功却不播"；③SurfaceView 判 `holder.surface` 判空恒真
+  （对象构造期即创建）→ 改判 `isValid` + `removeCallback`；④ENDED 后 `play()`/`seekTo()` 死路。
+- **会话层**：`resumeIfNeeded()` 连播分支不回读断点（R56 恢复后连播必从头起播）/
+  `playPlaylist()` 预写 `currentMediaId` 破坏 `onMediaItemChanged` 守卫（R57 AB 跨项重置失效）。
+- **渲染/预览/音频**：`EffectRenderView` 在 `RENDERMODE_WHEN_DIRTY` 下 setter 不 `requestRender()`
+  （暂停态调色完全无响应）/ `clampOffset` 未算 FIT scale（留边视频可拖出全屏）/ EGL 重建时旧 Surface
+  先于内核换挂 / AudioFx 瞬时失败被固化为永久"不支持" / `SeekFrameFetcher.release()` 漏 `shutdown`。
+- **离线**：下载通知改 per-task id、下载链补 `foreground=true` + `PlatformScheduler`（javap 实证
+  media3 1.11 **无** `SystemJobScheduler`，须补 `PlatformSchedulerService` 声明）。
+- **UI**：触控锁未屏蔽双指缩放/平移（与"拦截一切触摸"宣称矛盾）/ 小窗·Cast 模式 `onStop` 早退跳过
+  落盘（断点回退到开小窗之前）/ 通知小图标、TV banner、launcher 一图三用（拆分三份）。
+- **门禁与地基**：Gitee Go 主 CI **无 Android SDK 供给环节**（是否真绿过无仓库内证据）→ 补 sdkmanager
+  + `sdk.dir`；`-Pkernel=ijk` 首次纳入门禁（门禁五）；抽 `OfflineRouting` 纯函数 + **8 用例**补
+  离线路由零覆盖区（R52 P0 + R55→R58 两轮返工区）；缓存 key 补 wrapper 因子与 `~/.m2`；
+  `KERNEL_NAME` 进 BuildConfig（崩溃日志可区分双内核二进制）；`allowBackup` 撞 R55 的 filesDir
+  下载缓存 → 补 backup_rules / data_extraction_rules 排除。
+- **修复中另抓出一项 review 漏网回归（承重级）**：media3 1.11 把 `PreloadStatus` 全链从 µs 迁到 ms
+  （字段 `durationUs`→`durationMs`），签名未变、编译器静默放过 → `NEIGHBOR_CACHE_US = 5_000_000`
+  按 ms 解释 = 5000 秒 ≈ 邻项**全量预下载**。改 `NEIGHBOR_CACHE_MS = 5_000L`。
+- **测试网**：83 → **11 文件 107 用例**（含 3 条"看着绿不承重"用例整改）；Robolectric `@Config(sdk=[34,36])`。
+- **遗留**：①Gitee 流水线历史构建结果需在页面上核实；②R62 的回挂/黑屏/离线路由三块改动待实机验证
+  （挂 R36 冒烟清单）；③真机项仍开放。
+
 ## R61 V2.0 候选池快查（2026-09-23）
 
 > Compose / 弹幕 / DRM / Room 四项一次算清账，给下一期规划打底；纯文档轮（notes/r61-v20-scan.md）。
