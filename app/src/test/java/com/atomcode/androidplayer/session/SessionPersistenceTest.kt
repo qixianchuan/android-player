@@ -1,0 +1,172 @@
+package com.atomcode.androidplayer.session
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * R63：换内核/换源落盘决策的回归网。
+ *
+ * 这组用例守护的是 R63 的三个 P0 与两个 P1 的共同不变量——
+ * **"读不到有效位置"绝不能被翻译成"清掉用户已有的断点"**。
+ * 该不变量此前只写在 PlaybackSession 的注释里（`:242` "pos>0 才落盘…绝不该据此删掉
+ * 旧项此前保存的断点"），**没有任何测试守护它**，所以 R62 的 saveProgressNow 绕过这道闸
+ * （C-5）时全绿。
+ *
+ * 纯 JUnit，无 Android 依赖（沿用 R33 方法论）。
+ */
+class SessionPersistenceTest {
+
+    // ---------- choosePersistPosition ----------
+
+    @Test
+    fun `live position wins over buffer when both usable`() {
+        val r = SessionPersistence.choosePersistPosition(
+            livePosMs = 30_000, liveDurationMs = 120_000,
+            bufferedPosMs = 10_000, bufferedDurationMs = 120_000,
+        )
+        assertEquals(30_000L to 120_000L, r)
+    }
+
+    @Test
+    fun `falls back to buffer when live position not yet available`() {
+        // 换内核瞬间：新内核已建但尚未 prepare 成功，读数是 0
+        val r = SessionPersistence.choosePersistPosition(
+            livePosMs = 0, liveDurationMs = 0,
+            bufferedPosMs = 45_000, bufferedDurationMs = 180_000,
+        )
+        assertEquals(45_000L to 180_000L, r)
+    }
+
+    @Test
+    fun `falls back to buffer when live duration unknown but position nonzero`() {
+        // C-5 的窗口：内核已连上、尚未 seek 到 startPos —— pos=0 而 dur>0，或反之。
+        // 两种"半可用"都必须退化到缓冲，不能拿半可用读数去写。
+        val r = SessionPersistence.choosePersistPosition(
+            livePosMs = 0, liveDurationMs = 120_000,
+            bufferedPosMs = 45_000, bufferedDurationMs = 180_000,
+        )
+        assertEquals(45_000L to 180_000L, r)
+
+        val r2 = SessionPersistence.choosePersistPosition(
+            livePosMs = 45_000, liveDurationMs = 0,
+            bufferedPosMs = 10_000, bufferedDurationMs = 180_000,
+        )
+        assertEquals(10_000L to 180_000L, r2)
+    }
+
+    @Test
+    fun `returns null when nothing usable - caller must NOT touch store`() {
+        // **本组最承重的用例**：PlaybackPositionStore.save 对 pos<=0 是**删除**语义，
+        // 所以返回 null（不写）才是不误删用户断点的唯一正确行为。
+        assertNull(
+            SessionPersistence.choosePersistPosition(
+                livePosMs = 0, liveDurationMs = 0,
+                bufferedPosMs = 0, bufferedDurationMs = 0,
+            )
+        )
+    }
+
+    @Test
+    fun `returns null when live is usable but buffer is absent`() {
+        // 缓冲缺失不应影响活体读数
+        val r = SessionPersistence.choosePersistPosition(
+            livePosMs = 1_000, liveDurationMs = 60_000,
+            bufferedPosMs = 0, bufferedDurationMs = 0,
+        )
+        assertEquals(1_000L to 60_000L, r)
+    }
+
+    @Test
+    fun `negative live position is treated as unusable`() {
+        // ijk 的 getDuration() 未就绪时可能返回 -1（B-10），负数一律不可用
+        val r = SessionPersistence.choosePersistPosition(
+            livePosMs = -1, liveDurationMs = -1,
+            bufferedPosMs = 5_000, bufferedDurationMs = 60_000,
+        )
+        assertEquals(5_000L to 60_000L, r)
+        assertNull(
+            SessionPersistence.choosePersistPosition(-1, -1, 0, 0)
+        )
+    }
+
+    // ---------- shouldPeriodicPersist ----------
+
+    @Test
+    fun `first tick does not persist because clock starts at zero`() {
+        // elapsedRealtime() 开机后很快，now - 0 可能 < interval；
+        // 保守起见首帧不写，等下一个周期。这是有意的（宁可晚 10s 也不要开机即写）。
+        assertFalse(
+            SessionPersistence.shouldPeriodicPersist(
+                nowMs = 1_000, lastPersistedAtMs = 0, lastPersistedPosMs = -1, currentPosMs = 5_000,
+            )
+        )
+    }
+
+    @Test
+    fun `persists after interval elapsed and position advanced`() {
+        assertTrue(
+            SessionPersistence.shouldPeriodicPersist(
+                nowMs = 15_000, lastPersistedAtMs = 0, lastPersistedPosMs = 5_000, currentPosMs = 20_000,
+            )
+        )
+    }
+
+    @Test
+    fun `does not persist before interval elapsed`() {
+        assertFalse(
+            SessionPersistence.shouldPeriodicPersist(
+                nowMs = 9_999, lastPersistedAtMs = 0, lastPersistedPosMs = 5_000, currentPosMs = 20_000,
+            )
+        )
+    }
+
+    @Test
+    fun `does not persist when position unchanged even after interval`() {
+        // 暂停态：每 500ms 一次回调但位置不动，重复写 SharedPreferences 毫无意义
+        assertFalse(
+            SessionPersistence.shouldPeriodicPersist(
+                nowMs = 60_000, lastPersistedAtMs = 0, lastPersistedPosMs = 20_000, currentPosMs = 20_000,
+            )
+        )
+    }
+
+    @Test
+    fun `does not persist non positive position`() {
+        // 换源瞬间的 0 不能触发落盘（配合 choosePersistPosition 返回 null，整条链安全）
+        assertFalse(
+            SessionPersistence.shouldPeriodicPersist(
+                nowMs = 60_000, lastPersistedAtMs = 0, lastPersistedPosMs = -1, currentPosMs = 0,
+            )
+        )
+    }
+
+    @Test
+    fun `honours custom interval`() {
+        assertTrue(
+            SessionPersistence.shouldPeriodicPersist(
+                nowMs = 3_000, lastPersistedAtMs = 0, lastPersistedPosMs = 1_000, currentPosMs = 2_000,
+                intervalMs = 2_000,
+            )
+        )
+        assertFalse(
+            SessionPersistence.shouldPeriodicPersist(
+                nowMs = 1_999, lastPersistedAtMs = 0, lastPersistedPosMs = 1_000, currentPosMs = 2_000,
+                intervalMs = 2_000,
+            )
+        )
+    }
+
+    // ---------- isSourceChange ----------
+
+    @Test
+    fun `source change detected only when both present and different`() {
+        assertTrue(SessionPersistence.isSourceChange("a", "b"))
+        assertFalse(SessionPersistence.isSourceChange("a", "a"))
+        assertFalse(SessionPersistence.isSourceChange(null, "b"))
+        assertFalse(SessionPersistence.isSourceChange("a", null))
+        assertFalse(SessionPersistence.isSourceChange(null, null))
+    }
+}

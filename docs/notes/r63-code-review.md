@@ -345,9 +345,44 @@ R62 那处判断与修法都正确。
 - F-5/F-6/F-16（`EffectRenderView` 相邻的 fitScale 重算、不 requestRender、native 对象未释放）
 - 门禁五的 ijk 产物仍只在字节码层面验证过（V-03 真机项未销）
 
+### 第二批 · 止数据丢失（已落码，2026-09-29）
+
+**核心是结构性改动，不是逐点打补丁**：把"换内核前必落盘"从散落在各调用点的**纪律**
+收进 [PlaybackSession.releaseKernel] 本身。`playUrl` / `playPlaylist` /
+`castToCurrentStream` / `release` 四条路径全部经过它 —— 于是"某个方向忘了落盘"
+不再是可能的。**这正是 §二 那个失效模式的机制性对策**。
+
+新增 `session/SessionPersistence`（纯逻辑、零 Android 依赖，可直接单测，照 R33 方法论）：
+`choosePersistPosition`（活体位置 > 内存缓冲 > **都不行则不写**）·
+`shouldPeriodicPersist`（周期落盘节流）· `isSourceChange`（AB 重置决策）。
+
+| 编号 | 改动 | 文件 |
+|---|---|---|
+| **C-1**（P0） | `playUrl` 入口旧项落盘。**由 `releaseKernel` 统一兜住，本函数零改动** —— 这正是结构化收口相对逐点修补的收益 | `session/PlaybackSession.kt` |
+| **C-3**（P0） | `exitCast` 落盘。**同样零改动**：`MainActivity.exitCast` 调的就是 `session.releaseKernel()` | 同上 |
+| **C-5**（P1） | `saveProgressNow()` 改走 `persistCurrent()`，补上"pos ≤ 0 不写"这道闸（`PlaybackPositionStore.save` 对 pos≤0 是**删除**语义，旧实现在内核已连上但尚未 seek 到 startPos 的窗口内会误删用户断点） | 同上 |
+| **C-4**（P1） | `progressBuffer` 语义收紧为「待落盘队列」——落盘成功后 `remove`，避免陈旧条目把看完的媒体"复活"；`release()` 不再是死代码（`MainActivity.onDestroy` 现经 `releaseKernel` 落盘） | 同上 |
+| **C-2**（P0） | 两侧都修：**防御侧** `onMediaItemChanged` 越界不再静默 `return`，改为清掉映射（没有 uri 就无法为新项落盘——宁可不给断点，也不能错写到别的 id 上）；**根因侧** `castToCurrentStream` 转移成功后用 `exported.mediaItems` 重建 `currentPlaylist`，让两侧 index 空间同源 | 同上 |
+| **E-03**（P1） | 周期落盘：`onProgressChanged` 里按 `shouldPeriodicPersist`（10s 间隔 + 位置未变不写）顺手落盘。修掉"小窗/Cast 存活期间零落盘点，LMK/OEM 杀进程不调 onDestroy → 整段蒸发且从历史列表消失" | 同上 |
+| — | 新增 `SessionPersistenceTest` **13 用例** | `app/src/test/.../session/` |
+
+**测试当场抓到本轮自己实现的一个漏洞**：`isSourceChange("a", null)` 首版返回 `true`
+（"没有新源"被当成换源，会误重置 AB 点）。用例断言"两侧都非空且不同才算换源"，
+红了一次才把实现改对 —— 修正后的语义也更合理：没有新源时 A/B 点仍绑定当前那一项的时间轴。
+
+**门禁记录（本机，五道全绿）**：`assembleDebug` · `testDebugUnitTest`
+（**12 文件 120 用例 0 失败**，新增 13）· `lintDebug`（**0 errors / 7 warnings，
+40+47=87 条 baseline 仍精确匹配**）· `assembleRelease` · `assembleRelease -Pkernel=ijk`。
+
+**本批未做**（留后续批次）：
+- C-6 AB 循环 `a >= b` 钉死播放（需要把三点收敛为值对象，与 `onMediaItemChanged` 的跨项重置同源处理）
+- E-02 Cast 会话在后台结束导致 `castMode` 永久 true（需 `onStart` 里做状态对账）
+- §四 里剩余的 ijk 契约条目（B-1/B-2/B-3/B-5/B-6/C-7/B-7）
+
 ## 十一、迭代记录
 
 | 日期 | 变更 |
 |---|---|
 | 2026-09-29 | R63 初稿：四批走查 + A 批单位迁移专项，4 P0 + 16 P1 + 38 P2（已跨批去重）；核心产出是 §二 的"同族路径漏网"失效模式与两个必答检查问题；R62 修复逐项复核 30 条 = **修对 14 / 不彻底 14 / 引入问题 2** |
 | 2026-09-29 | 第一批修复落码（F-1 / F-7 / F-2 / F-4 / F-3 / B-4），五道门禁全绿，lint baseline 无失配 |
+| 2026-09-29 | 第二批修复落码（C-1 / C-2 / C-3 / C-4 / C-5 / E-03）+ 抽 `SessionPersistence` 纯函数 + 13 用例，测试 107→120，五道门禁全绿。**C-1 与 C-3 零改动被结构化收口兜住**；测试抓到本轮自己实现的 `isSourceChange` 漏洞 |

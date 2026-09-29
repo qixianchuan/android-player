@@ -18,6 +18,10 @@ import com.atomcode.androidplayer.playback.PlaybackPositionStore
  * - 会话状态：当前 mediaId / 队列 / 进度缓冲 / AB 循环 / 字幕记忆
  * - 持久化协作：断点读取与落盘、播放历史 meta（07 专题二）
  * - KernelListener 的会话级逻辑；UI 级回调经 [Host] 留在 Activity
+ *
+ * R63：**换内核前必落盘**已收进 [releaseKernel] 本身（决策见 [SessionPersistence]）——
+ * playUrl / playPlaylist / castToCurrentStream / release 四条路径都经过它，
+ * 所以"某个方向忘了落盘"不再是可能的。这是 R62 B3/B5/B6 各自正确却组合失效的根因。
  */
 class PlaybackSession(
     private val context: Context,
@@ -49,7 +53,9 @@ class PlaybackSession(
         private set
 
     /** 列表切换时旧项进度的内存缓冲：transition 后 currentPosition 已指向新项，
-     *  靠进度轮询的最新值在切换瞬间落盘（mediaId -> (position, duration)） */
+     *  靠进度轮询的最新值在切换瞬间落盘（mediaId -> (position, duration)）。
+     *  R63 C-4：语义收紧为「**待落盘队列**」——[persistCurrent] 落盘成功后即 remove，
+     *  否则陈旧条目会把早已看完的媒体"复活"成有断点。 */
     private val progressBuffer = mutableMapOf<String, Pair<Long, Long>>()
 
     // 外挂字幕（07 专题四）：选一次记住，下次播放自动带上；再次选择替换
@@ -65,6 +71,11 @@ class PlaybackSession(
 
     /** 单项播放：断点起播 + 记历史 */
     fun playUrl(url: String, mimeType: String? = null) {
+        // R63 C-1：本函数原先与 R62 修过的 playPlaylist 是"同族路径"，但只有后者落了盘。
+        // playUrl 缺失旧项落盘 → 播 A 到 3:00 再点历史/收藏/下载列表/示例流/自定义 URL
+        // 任一入口起播 B 时，A 的断点永久丢失（落盘原只发生在 onMediaItemChanged 回调里，
+        // 而该回调要等新内核 setMediaItem 成功才派发 —— 连接失败路径下必然不落盘）。
+        // 现由 releaseKernel() 统一兜住（见下）。
         releaseKernel()
         attachKernel(KernelFactory.create(context))
         // 断点续播：读上次位置，>0 则从断点起播
@@ -85,14 +96,11 @@ class PlaybackSession(
 
     /** 建立队列并起播（本地文件夹整组连播的入口） */
     fun playPlaylist(sources: List<KernelMediaSource>, startIndex: Int) {
-        // R62：先为旧项落盘再预写 currentMediaId——旧实现直接覆盖，随后的
+        // R62：预写 currentMediaId 前先为旧项落盘 + 重置 AB——旧实现直接覆盖，随后的
         // onMediaItemChanged 会把预写值当"新旧同项"：旧项缓冲无人落盘、
         // R57 的 AB 跨项重置守卫（source.uri != currentMediaId）被预写绕过
-        val oldId = currentMediaId
-        if (oldId != null && oldId != sources.getOrNull(startIndex)?.uri) {
-            progressBuffer[oldId]?.let { (pos, dur) ->
-                if (pos > 0) positionStore.save(oldId, pos, dur)
-            }
+        // R63：落盘部分已收进 releaseKernel()（下一行），这里只留 AB 决策
+        if (SessionPersistence.isSourceChange(currentMediaId, sources.getOrNull(startIndex)?.uri)) {
             loopPointA = null
             loopPointB = null
             loopEnabled = false
@@ -124,15 +132,15 @@ class PlaybackSession(
     fun castToCurrentStream(uri: String) {
         val exported = (kernel as? TransferStateSelectable)?.exportTransferState()
             ?.takeIf { state -> state.mediaItems.all { it.localConfiguration?.uri?.scheme in setOf("http", "https") } }
-        // R62：转移导出后、释放旧内核前先把实时进度落盘——投屏不走 Activity 生命周期，
-        // fallback 路径取 positionStore 的旧值会丢整段未落盘进度（缓冲只在内存）
-        saveProgressNow()
+        // 转移导出后、释放旧内核前先把实时进度落盘——投屏不走 Activity 生命周期，
+        // fallback 路径取 positionStore 的旧值会丢整段未落盘进度（缓冲只在内存）。
+        // R63：已由 releaseKernel() 统一兜住（原为 R62 B3 的显式调用）。
         releaseKernel()
         val castKernel = CastKernel(context)
         attachKernel(castKernel, notifyUi = false)
         val transferred = exported != null &&
             (castKernel as? TransferStateSelectable)?.importTransferState(exported) == true
-        if (!transferred) {
+        if (!transferred || exported == null) {
             // fallback：无可转移状态（未播放/混合队列/内核不支持）→ 断点重投当前流
             kernel?.prepare(
                 KernelMediaSource(
@@ -140,6 +148,17 @@ class PlaybackSession(
                     startPositionMs = positionStore.get(uri),
                 )
             )
+        } else {
+            // R63 C-2 根因侧修复：让 currentPlaylist 与 CastPlayer 的 timeline **同源**。
+            // 此前它从不更新，于是 CastKernel 派发的 onMediaItemChanged(远端下标) 拿到的是
+            // 切 Cast 前的本地列表——两个 index 空间不同源。当前"能对上"是巧合：
+            // playUrl 总把队列重置为单项、playPlaylist 只组装 content:// 列表，
+            // 所以"多条 http 队列"构造不出来。一旦做网络剧集连播立刻变成 P0 级错写。
+            // currentMediaId 不动：转移保留了当前项，它此刻仍是对的。
+            val remote = exported.mediaItems.mapNotNull { item ->
+                item.localConfiguration?.uri?.toString()?.let { KernelMediaSource(uri = it) }
+            }
+            if (remote.isNotEmpty()) currentPlaylist = remote
         }
     }
 
@@ -153,16 +172,49 @@ class PlaybackSession(
         if (notifyUi) host.onKernelAttached(k)
     }
 
+    /**
+     * R63 C-1/C-3：释放内核前**无条件**落盘当前项。
+     *
+     * 这是本轮最重要的结构性改动。playUrl / playPlaylist / castToCurrentStream /
+     * [release] 四条换内核路径全部经过本方法，于是"换内核前必落盘"不再是
+     * 散落在各调用点的纪律，而是会话层无法绕过的契约——
+     * R62 漏网（B3 只补进入侧、C-1 的 playUrl 入口漏）正是因为它当时是纪律。
+     *
+     * 落盘位置由 [SessionPersistence.choosePersistPosition] 决策：读不到位置就**不写**
+     * （绝不把"没读到"翻译成"清掉断点"）。
+     */
     fun releaseKernel() {
+        persistCurrent()
         kernel?.release()
         kernel = null
     }
 
-    /** 退出前落盘当前进度（07 专题二：onStop 节点保存 currentPosition） */
+    /**
+     * 把当前项进度落盘并出队内存缓冲。
+     *
+     * 成功落盘后 `progressBuffer.remove` —— R63 C-4：缓冲此前只写不清，
+     * 一旦按"活体优先"决策，陈旧条目会把早已看完的媒体"复活"成有断点。
+     */
+    private fun persistCurrent() {
+        val id = currentMediaId ?: return
+        val k = kernel
+        val buffered = progressBuffer[id]
+        val chosen = SessionPersistence.choosePersistPosition(
+            livePosMs = k?.currentPositionMs ?: 0L,
+            liveDurationMs = k?.durationMs ?: 0L,
+            bufferedPosMs = buffered?.first ?: 0L,
+            bufferedDurationMs = buffered?.second ?: 0L,
+        ) ?: return // 读不到有效位置：保持既有记录不动
+        positionStore.save(id, chosen.first, chosen.second)
+        progressBuffer.remove(id)
+    }
+
+    /** 退出前落盘当前进度（07 专题二：onStop 节点保存 currentPosition）。
+     *  R63 C-5：改走 [persistCurrent]——原实现直接 `positionStore.save(mediaId, pos, dur)`，
+     *  绕过了"pos <= 0 是删除语义"这道闸，在内核已连上但尚未 seek 到 startPos 的窗口内
+     *  （dur > 0 而 pos == 0）会误删已有断点。 */
     fun saveProgressNow() {
-        val k = kernel ?: return
-        val mediaId = currentMediaId ?: return
-        positionStore.save(mediaId, k.currentPositionMs, k.durationMs)
+        persistCurrent()
     }
 
     /**
@@ -221,6 +273,12 @@ class PlaybackSession(
         currentMediaId?.let { id ->
             progressBuffer[id] = positionMs to (kernel?.durationMs ?: 0L)
         }
+        // R63 E-03：周期落盘。此前小窗/Cast 存活期间**一个落盘点都没有**——
+        // onStop 早退、onDestroy 只在"划任务"时走，而 LMK/OEM 后台回收**不调 onDestroy**，
+        // 于是整段进度只在内存里蒸发，且该条目因 allHistory() 过滤 pos<=0 直接从
+        // 播放历史列表消失。节流而非每次都写：每次都 save 意味着每 500ms 一次
+        // SharedPreferences 落盘。位置读数仍走 choosePersistPosition（pos=0 不写）。
+        maybePersistPeriodically(positionMs)
         // R18：A-B 循环判定（轮询粒度 500ms，B 点最多越界半秒，预览场景可接受）
         val a = loopPointA
         val b = loopPointB
@@ -228,6 +286,24 @@ class PlaybackSession(
             kernel?.seekTo(a)
         }
         host.onSessionProgress(positionMs, bufferedPercentage)
+    }
+
+    /** 周期落盘的节流状态（上次落盘时刻与位置） */
+    private var lastPeriodicAtMs = 0L
+    private var lastPeriodicPosMs = -1L
+
+    private fun maybePersistPeriodically(positionMs: Long) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!SessionPersistence.shouldPeriodicPersist(
+                nowMs = now,
+                lastPersistedAtMs = lastPeriodicAtMs,
+                lastPersistedPosMs = lastPeriodicPosMs,
+                currentPosMs = positionMs,
+            )
+        ) return
+        persistCurrent()
+        lastPeriodicAtMs = now
+        lastPeriodicPosMs = positionMs
     }
 
     override fun onVideoSizeChanged(width: Int, height: Int, rotationDegrees: Int) {
@@ -244,7 +320,18 @@ class PlaybackSession(
                 if (pos > 0) positionStore.save(oldId, pos, dur)
             }
         }
-        val source = currentPlaylist.getOrNull(index) ?: return
+        val source = currentPlaylist.getOrNull(index)
+        if (source == null) {
+            // R63 C-2：原实现是静默 `return`，而这是 P0 级数据错写的出口——
+            // 越界意味着内核 timeline 与 currentPlaylist 失同步（Cast 转移后由远端遥控
+            // 切到队列外的项）。若什么都不做，currentMediaId 仍指向旧项但播的是新项，
+            // 随后的 saveProgressNow 会把**新项的进度写到旧项的 key 上**。
+            // 上方已把旧项缓冲落盘，这里清掉映射与缓冲：
+            // 没有 uri 就无法为新项落盘（宁可不给断点，也不能错写到别的 id 上）。
+            oldId?.let { progressBuffer.remove(it) }
+            currentMediaId = null
+            return
+        }
         // R57：AB 循环跨项重置——A/B 点绑定旧项的时间轴，残留到新项会形成错误循环区间
         //（UI 面板的开关状态随 onStateChanged 广播自然回正）
         if (source.uri != currentMediaId) {
