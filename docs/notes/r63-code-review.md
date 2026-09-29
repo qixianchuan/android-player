@@ -517,7 +517,59 @@ B-8~B-13、C-8~C-12、F-5/F-6/F-9~F-17 等），以及 §八 的 13 项待验证
 「**功能实现细节**」与「**框架/平台层通用知识**」。专题十七就是这条缺口的补丁：
 它不属于任何功能，因此也不该被"功能性沉淀"这条规矩扫进 notes。
 
-## 十七、迭代记录
+### 第七批 · UI 与数据层长尾（已落码，2026-09-29）
+
+| 编号 | 改动 | 文件 |
+|---|---|---|
+| **C-8**（P2） | `>95%` 判定改「先除后乘」无溢出式：`pos*100 >= dur*95` ⟺ `pos >= ceil(dur*95/100)`。原式两边都乘常数，`durationMs > 9.67e16` 时溢出为负 → **恒判"看完"并删断点** | `playback/PlaybackPositionStore.kt` |
+| **C-10**（P2） | `OfflineFirstDataSource.pendingListeners` 只增不清 → 同一实例重复 `open()`（Media3 对 seek/retry 允许）会把累积的 listener 挂到新 delegate **多次**，`onBytesTransferred` 回调翻倍。`open()` 末尾与 `close()` 各清一次 | `playback/OfflineFirstDataSource.kt` |
+| **C-11**（P2） | `FavoritesStore.all()` 是**带写副作用的读**：备份写在 `parse()` 里，而 `parse` 是 `all()` 的实现、`all()` 又被 `contains()`→`add()` 调用 → **一次 add 触发两次备份写盘**。备份移到写路径 `ensureBackupOnce()`（只在"即将覆盖 KEY 前"才有意义），读变纯 | `playback/FavoritesStore.kt` |
+| **C-12**（P2） | `groupAndSort` 的分组键（`groupBy{folder}` 原始大小写）与排序键（`toSortedMap(compareBy{lowercase})`）**不是同一个等价关系** → SD 卡上同时有 `Camera/` 与 `camera/` 时 TreeMap 判定为同一 key，**后写覆盖先写，整个文件夹的视频从列表消失**。改先按 lowercase 归一化分组、**显示名仍取原始大小写** | `data/LibraryRepository.kt` |
+| **E-05**（P2） | 触控锁最后一处旁路：`ACTION_UP` 的 `pendingGestureSeek` seekTo 漏 `!touchLocked`（R62 D9 守了 scale/pan 却漏了它）；`lock()` 补清 `pendingGestureSeek` / `longPressBoost` | `PlayerControllerView.kt` |
+| **E-07**（P2） | 缓存占用显示永远停在 onCreate 快照（"缓存：0MB"常驻）。`loadHistory()` 顺带刷新——`currentSizeBytes()` 是 O(1) 增量记账 | `MainActivity.kt` |
+| **E-08**（P2） | 截图菜单项**无能力探测**（`saveScreenshot` 内部要求 API ≥ Q），API 24~28（minSdk 就是 24）点它必失败。按同文件 EQ 的 `kernel is Media3ControllerKernel` 同款套路加探测 | `ui/PlayerDialogs.kt` |
+| **E-09**（P2） | 下载"暂停/恢复"是 media3 的**全局**指令（`sendPauseDownloads` 作用全部任务），对话框却按单个任务弹。改文案为"全部暂停/全部恢复" + 菜单里显式说明影响范围 | `MainActivity.kt` + `strings.xml` |
+| **E-11**（P2） | 字幕选择把 `arrayOf(mime...)` 当 type 传入（`OpenDocument.launch` 的入参是**单个** type 字符串），系统对未知 type 放宽成 `text/*` → `.ass/.ssa` 被带回来，而 `resolveSubtitleMime` 对它们**有意返回 null**。改用 `SUBTITLE_MIME_FILTER = "text/*"` 显式声明 | `MainActivity.kt` |
+| **E-12**（P2） | Android 14 选"仅部分照片"时回调 `grantResults` 是 **DENIED** 但已授予 `READ_MEDIA_VISUAL_USER_SELECTED` → 列表不刷新。回调判定改走 `hasReadPermission()` | `MainActivity.kt` |
+| **E-06**（P2） | TV banner 尺寸单位错：官方规格是 **320×180 像素**（xhdpi），原声明 `320dp` 在 xhdpi 下实际是 640×360，launcher 缩放后发虚。改 `160dp × 90dp`（xhdpi 下正好 320×180），顺带消掉 lint 的 VectorRaster | `drawable/tv_banner.xml` |
+| **E-15**（P2） | `.github/workflows/build.yml` 是**死配置**（远端在 Gitee）但 R62 只改了版本号、留下三处漂移。对齐到主门禁（build-tools 35.0.0 / 缓存补 wrapper+`~/.m2` / **补门禁五**），并在文件头显式标注"死配置 + 与谁同源" | `.github/workflows/build.yml` |
+| **E-16**（P2） | R62 声称新增 lint 走 `tools:ignore` 不重生成 baseline，**实测未抑制**（7 条常驻）。补 6 处 `tools:ignore`（4×ButtonStyle + 2×Autofill，只加在 lint 实报的那 6 个元素上，不多铺） | `layout-sw600dp/activity_main.xml` |
+| **E-17**（P2） | adaptive-icon 从未做（R62 勾账却写"全部落码"）。补 `drawable/ic_launcher_background` / `_foreground` / `_monochrome` + `mipmap-anydpi-v26/ic_launcher.xml` + `mipmap/ic_launcher.xml`（API 24~25 回退），manifest 改指 `@mipmap/ic_launcher`，删除随之变死的 `drawable/ic_launcher.xml` | `res/` + `AndroidManifest.xml` |
+
+**E-10 是误报，已排除**（记此避免下轮重查）：报告称
+「`PlaybackService.kt:58` 用裸 `DefaultMediaSourceFactory`」，
+实际第 57~59 行**已接** `.setDataSourceFactory(OfflineFirstDataSourceFactory(this))`，
+且上方注释明写"官方推荐：MediaSourceFactory 一致，离线优先路由/缓存链在预加载与播放两条路径上行为相同"。
+R32b 当时就修好了。**这正是 §六「确认不是问题」那一节存在的意义**——
+子 agent 也会漏读上下文。
+
+#### 本批三次返工，都记下来
+
+1. **C-12 我引入了真回归**：把分组键改成 lowercase 后**显示名也变小写了**，
+   被 `LibraryRepositoryTest` 三条用例抓出（`expected:<[Camera, Movies]> but was:<[camera, movies]>`）。
+   修法：**分组键归一化（修碰撞）、显示名保真（不改用户看到的字）**，两件事分开。
+   > 教训：改"等价关系"时容易连带改掉"呈现"。测试锚定呈现，救回来了。
+2. **块注释里写 `text/*` 字面量**导致 `companion object` 整块解析失败
+   （报 4 条 "Unresolved reference" + 1 条 "Missing '}'"，实际括号是平衡的）。
+   改成行注释后编译通过。**含 MIME 通配符字面量的说明一律用 `//`**。
+3. **C-11 的测试断言点需要从"读之后"移到"写之后"**——原断言量的其实是
+   "读有写副作用"这个实现细节，而非本用例要保的保证。已移动并**补一条反向守卫**
+   （`reading corrupt json does not write backup`），保证强度不降。
+
+**门禁记录（本机，五道全绿，两变体分开验证）**：`assembleDebug` · `testDebugUnitTest`
+（**13 文件 134 用例 0 失败**，C-11 新增 1 条反向守卫）· `lintDebug`
+（**0 errors / 0 warnings** —— R62 遗留的 7 条噪音本批清零，87 条 baseline 仍精确匹配）·
+`assembleRelease`（**4,458,251 B**）· `assembleRelease -Pkernel=ijk`（**18,853,278 B**，9 个 `libijk*.so`）。
+
+**E-17 的产物实证**（`aapt2 dump`，非"编译通过即认为生效"）：
+```
+mipmap/ic_launcher
+  () (file) res/RN.xml type=XML           ← API 24~25 回退
+  (anydpi-v26) (file) res/BW.xml type=XML  ← adaptive-icon
+manifest: android:icon = @0x7f0f0000（mipmap/ic_launcher）
+```
+
+## 十八、迭代记录
 
 | 日期 | 变更 |
 |---|---|
@@ -529,3 +581,4 @@ B-8~B-13、C-8~C-12、F-5/F-6/F-9~F-17 等），以及 §八 的 13 项待验证
 | 2026-09-29 | R63 记账（CHANGELOG/ROADMAP/04/09/learning README/主 README/99）**+ 工程约定新增三条**：修复前自检两问（①同族入口/出口还有哪些 ②主场景下真生效了吗）· 不变量收进唯一写入口 · 声称做过的事必须能一键复现 |
 | 2026-09-29 | 第五批修复落码（B-8 ~ B-13，内核层契约一致性 6 条），测试 130→133，五道门禁全绿 |
 | 2026-09-29 | 第六批修复落码（离线与渲染长尾 12 条：F-5/F-6/F-8~F-17），五道门禁全绿。**自查**：F-15 首版从 view 可见性反推滤镜态而非复用 `effectEnabled`，重复状态且引入一条 lint 警告，已改 |
+| 2026-09-29 | 第七批修复落码（UI 与数据层长尾 14 条：C-8~C-12 / E-05~E-09 / E-11 / E-12 / E-06 / E-15~E-17），测试 133→134，**lint 归零（7 warnings → 0）**。**E-10 经复核为误报**（R32b 已修，报告漏读上下文），已记入本节避免下轮重查。三次返工：①C-12 连带改了显示名，被既有测试抓出 ②块注释里 `text/*` 字面量致 `companion object` 解析失败 ③C-11 测试断言点从"读后"移到"写后"并补反向守卫 |

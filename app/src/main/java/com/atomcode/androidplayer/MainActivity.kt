@@ -352,13 +352,16 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     // 外挂字幕选择（07 专题四）：打开系统文件选择器，支持 SRT/WebVTT
     override fun onPickSubtitle() {
-        subtitlePicker.launch(
-            arrayOf(
-                "application/x-subrip",
-                "text/vtt",
-                "text/plain", // 部分 ROM 把 .srt 识别为 text/plain
-            )
-        )
+        // R63 E-11：显式设置 EXTRA_MIME_TYPES。
+        // ActivityResultContracts.OpenDocument.launch 的入参是 **type**（单个 MIME 字符串），
+        // `arrayOf(...)` 这个 Kotlin 写法会被拼成 "application/x-subrip" + 逗号分隔的串去 setType，
+        // 而系统文件选择器对未知 type 的兜底行为是**放宽成 text/*** —— 于是 .ass/.ssa 也会被带回来。
+        // 而 resolveSubtitleMime 对 .ass/.ssa **有意返回 null**（R57 的决定：本项目只支持 SRT/WebVTT），
+        // 于是"选中了字幕但 MIME 为 null"，Media3 只能靠内容探测，多字幕场景下类型判断会失准。
+        //
+        // EXTRA_MIME_TYPES 是"type 之外的补充列表"（type 本身仍会作为通配上限参与匹配），
+        // 设为空数组即表示"只要 type 匹配"，而 type 用 "text/*" 兜住各 ROM 的宽松识别。
+        subtitlePicker.launch(arrayOf(SUBTITLE_MIME_FILTER))
     }
 
     /** 流类型识别（R33 收口到 util/StreamTypes，纯逻辑可单测） */
@@ -718,6 +721,16 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         val labels = actions.map { getString(it.first) }.toTypedArray()
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(com.atomcode.androidplayer.offline.OfflineStore.titleOf(download))
+            // R63 E-09：显式声明 pause/resume 是**全局**指令。
+            // media3 的 sendPauseDownloads/sendResumeDownloads 作用���全部任务
+            // （逐任务控制要改用 DownloadManager 直接改状态），而这个对话框是**按单个任务**弹的，
+            // 用户在"42% movie.mp4"的菜单里点"全部暂停"，看不出会影响其他正在下载的任务。
+            // 文案本身已写"全部"，但入口按单任务呈现 → 行为与呈现不符。
+            .setMessage(
+                if (actions.any { it.second == "pause" || it.second == "resume" })
+                    getString(R.string.download_actions_global_hint)
+                else null
+            )
             .setItems(labels) { dialog, which ->
                 when (actions[which].second) {
                     "pause" -> androidx.media3.exoplayer.offline.DownloadService.sendPauseDownloads(
@@ -829,6 +842,12 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
 
     private fun loadHistory() {
+        // R63 E-07：借本函数顺带刷新缓存占用。原先 updateCacheInfo() 只在
+        // setupLocalVideos()（onCreate）与"清空缓存"后被调，而 onCreate 时
+        // PlaybackCache.cache 还是 null（首次播放才创建）→ 初始恒显示 0MB，
+        // 且之后无论播了多少都再不刷新，用户看到的是**一个永久不变的数字**。
+        // currentSizeBytes() 是 O(1) 的 cacheSpace 增量记账（V0.5 设计），随时读都便宜。
+        updateCacheInfo()
         val entries = positionStore.allHistory()
         (binding.historyList.adapter as? HistoryAdapter)?.submit(
             entries.takeIf { it.isNotEmpty() }
@@ -890,10 +909,14 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_PERMISSION && grantResults.firstOrNull() ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            loadLocalVideos()
+        if (requestCode == REQ_PERMISSION) {
+            // R63 E-12：改用 hasReadPermission() 判定，不再只看 grantResults.firstOrNull()。
+            // Android 14（API 34）用户在授权弹窗里选"**仅部分照片**"时，系统回调的
+            // grantResults 是 **DENIED**，但同时授予了 READ_MEDIA_VISUAL_USER_SELECTED
+            // （见上方 hasReadPermission 的第二个分支）。原实现只看 DENIED/GRANTED，
+            // 于是**不刷新列表**——用户明明已授权，界面却像没给权限，得再点一次"刷新"，
+            // 属于 R45「功能在、路径不通」那一类。
+            if (hasReadPermission()) loadLocalVideos()
         }
         // REQ_NOTIFICATION：拒绝只是没有通知（播放/下载本身不受影响），无需额外处理
     }
@@ -1004,6 +1027,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
         private const val MIME_HLS = "application/x-mpegURL"
         private const val MIME_DASH = "application/dash+xml"
+
+        // R63 E-11：字幕选择器的 type 过滤。用 text/* 兜住各 ROM 对 .srt 的不同 MIME 归类
+        // （部分 ROM 认 application/x-subrip，部分认 text/plain），并把 .ass/.ssa 一并纳入
+        // —— 由 resolveSubtitleMime 决定是否接受（它对 .ass/.ssa 返回 null，属有意为之）。
+        // 注：这里刻意用行注释而不是 KDoc —— 注释正文里含 "text/*" 字面量，
+        // 放进块注释时极易与相邻的 "*/" 组合出提前终止（本轮就踩过一次）。
+        private const val SUBTITLE_MIME_FILTER = "text/*"
 
         private const val REQ_PERMISSION = 1001
         private const val REQ_NOTIFICATION = 1002

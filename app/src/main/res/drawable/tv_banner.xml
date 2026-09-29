@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- R62：Android TV banner 专用——官方要求 320dp×180dp（16:9 横向）。
-     旧实现复用方形 ic_launcher，TV 桌面拉伸变形且 Play TV 预审尺寸检查不放行。 -->
+<!-- R62：Android TV banner 专用——旧实现复用方形 ic_launcher，TV 桌面拉伸变形
+     且 Play TV 预审尺寸检查不放行。
+
+     R63 E-06 纠正尺寸单位：官方规格是 **320×180 像素**（放在 xhdpi 密度下），
+     而本文件原先声明 `width=320dp` —— xhdpi 密度是 2.0，intrinsic 像素实际是
+     **640×360**，launcher 再缩到 320×180 就发虚。
+     改用 **160dp × 90dp**：xhdpi 下正好 320×180 px，满足规格；
+     顺带把声明尺寸压到 200×200 以下，消掉 lint 的 VectorRaster 警告
+     （"Limit vector icons sizes to 200x200 to keep icon drawing fast"）。
+     viewport 保持 320×180 不变，图形比例不受影响。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="320dp"
-    android:height="180dp"
+    android:width="160dp"
+    android:height="90dp"
     android:viewportWidth="320"
     android:viewportHeight="180">
     <path

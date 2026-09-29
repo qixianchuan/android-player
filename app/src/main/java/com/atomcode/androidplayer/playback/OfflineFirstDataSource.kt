@@ -76,10 +76,16 @@ private class OfflineFirstDataSource(context: Context) : DataSource {
             OfflineRouting.Chain.ONLINE -> onlineFactory.createDataSource()
             OfflineRouting.Chain.LOCAL -> DefaultDataSource.Factory(appContext).createDataSource()
         }
-        pendingListeners.forEach { ds.addTransferListener(it) }
-        delegate = ds
-        return ds.open(dataSpec)
-    }
+            pendingListeners.forEach { ds.addTransferListener(it) }
+            // R63 C-10：挂载后立即清空。DataSource 契约里 listener 是"**本次 open 期间**"
+            // 的订阅，不是实例级订阅；而本列表原先只增不清，于是同一实例被重复 open
+            // （Media3 对 seek/retry 允许这样做）时，**累积的全部 listener** 会被挂到新 delegate
+            // 两次、三 次 → onBytesTransferred 回调翻倍，进度与缓冲统计失真。
+            pendingListeners.clear()
+            delegate = ds
+            return ds.open(dataSpec)
+        }
+
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
         delegate?.read(buffer, offset, length) ?: androidx.media3.common.C.RESULT_END_OF_INPUT
@@ -92,5 +98,8 @@ private class OfflineFirstDataSource(context: Context) : DataSource {
     override fun close() {
         delegate?.close()
         delegate = null
+        // R63 C-10：close 也要清（契约上 close 后实例不可再用，但清掉可防"重开后
+        // 把上一轮残留的 listener 挂到新 delegate"）
+        pendingListeners.clear()
     }
 }

@@ -67,8 +67,12 @@
     <string name="download_exists">该视频已在下载列表</string>
     <string name="download_none">暂无下载任务</string>
     <string name="download_action_delete">删除任务与文件</string>
-    <string name="download_action_pause">暂停下载</string>
-    <string name="download_action_resume">恢复下载</string>
+    <string name="download_action_pause">全部暂停</string>
+    <string name="download_action_resume">全部恢复</string>
+    <!-- R63 E-09：这两个动作是**全局**指令（media3 的 sendPauseDownloads/sendResumeDownloads
+         作用于全部任务，逐任务控制需直接改 DownloadManager 状态），而对话框按单任务弹出，
+         故在菜单里显式说明影响范围，避免"我只暂停了它"的误解 -->
+    <string name="download_actions_global_hint">提示：暂停/恢复作用于**全部**下载任务。</string>
     <!-- R51：失败任务是终态，resumeDownloads() 救不回（AndroidX 源码：syncTasks 对 STATE_FAILED 直接抛异常），
          只能重新 addDownload 触发 mergeRequest 把它当新任务排回 QUEUED -->
     <string name="download_action_retry">重试下载</string>

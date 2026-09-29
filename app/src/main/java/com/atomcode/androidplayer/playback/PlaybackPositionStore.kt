@@ -36,7 +36,16 @@ class PlaybackPositionStore(context: Context) {
         if (mediaId.isBlank()) return false
         if (durationMs <= 0L) return false // 直播流不记
         val key = safeKey(mediaId)
-        if (positionMs <= 0L || positionMs * 100 >= durationMs * COMPLETION_PERCENT) {
+        // R63 C-8：改用「先除后乘」的无溢出判定。原先 `positionMs * 100 >= durationMs * 95`
+        // 两边都乘常数——durationMs > Long.MAX_VALUE/95（≈9.67e16 ms ≈ 3000 万年）时
+        // `durationMs * 95` 溢出为负，于是**恒判"看完"**并删掉断点。
+        // 实际不可达（Media3 的 C.TIME_UNSET 已被各内核 coerceAtLeast(0) 归零），
+        // 但直播流时长语义本就特殊，不该靠"反正到不了"来保证。
+        // 无溢出等价变形：pos*100 >= dur*95 ⟺ pos >= ceil(dur*95/100)
+        //                            = (dur/100)*95 + ceil((dur%100)*95/100)
+        val threshold = (durationMs / 100) * COMPLETION_PERCENT +
+            ((durationMs % 100) * COMPLETION_PERCENT + 99) / 100
+        if (positionMs <= 0L || positionMs >= threshold) {
             if (prefs.contains(key)) {
                 prefs.edit().remove(key).remove("meta_" + key).apply()
             }

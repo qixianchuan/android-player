@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R63 E-17：adaptive-icon 的背景层。原实现把背景与前景画在同一个 vector 里
+     （drawable/ic_launcher.xml），而 adaptive-icon 要求背景/前景分层，
+     否则 launcher 做形状裁剪（圆形/圆角方形）时会把内容一起裁掉。
+     纯色深灰，沿用原图标底色 #1E1E1E。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#1E1E1E"
+        android:pathData="M0,0h108v108h-108z" />
+</vector>

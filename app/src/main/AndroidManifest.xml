@@ -27,13 +27,16 @@
     <!-- 小窗悬浮播放（V0.5）：悬浮窗需要"显示在其他应用上层"权限，运行时引导用户授权 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- R63 E-17：android:icon 指 @mipmap/ic_launcher（mipmap-anydpi-v26 是 adaptive-icon，
+         mipmap/ 是 API 24~25 的回退），而不是单层的 @drawable/ic_launcher。
+         注：XML 不允许在开始标签的属性列表里写注释，注释必须放在标签之外。 -->
     <application
         android:name=".PlayerApp"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:banner="@drawable/tv_banner"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.AndroidPlayer"

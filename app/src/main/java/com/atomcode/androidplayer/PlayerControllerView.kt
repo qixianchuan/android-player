@@ -313,13 +313,19 @@ class PlayerControllerView @JvmOverloads constructor(
     // ---------- 触控锁（V0.2 收尾） ----------
 
     /** 锁定：隐藏控制栏，拦截一切触摸（含手势/按钮），双击解锁 */
-    private fun lock() {
-        touchLocked = true
-        controlsVisible = false
-        bottomBar.visibility = GONE
-        gestureTip.text = context.getString(R.string.ctrl_touch_locked_hint)
-        gestureTip.visibility = VISIBLE
-    }
+        private fun lock() {
+            touchLocked = true
+            controlsVisible = false
+            bottomBar.visibility = GONE
+            // R63 E-05：锁定时清掉未落地的滑动手势目标。否则"手指 A 滑动置位 → 手指 B 点锁"
+            // 这条时序里，即便 ACTION_UP 分支补了 !touchLocked 守卫，
+            // 这个脏值也会留到下次解锁后被别的逻辑读到。属"记忆坑"（multiTouch 显式复位）的同款。
+            pendingGestureSeek = -1
+            longPressBoost = false
+            gestureTip.text = context.getString(R.string.ctrl_touch_locked_hint)
+            gestureTip.visibility = VISIBLE
+        }
+
 
     private fun unlock() {
         touchLocked = false
@@ -464,12 +470,19 @@ class PlayerControllerView @JvmOverloads constructor(
                     lastMultiY = cy
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                multiTouch = false // 兜底复位：双指快速抬起/CANCEL 时可能只收到本事件
-                if (pendingGestureSeek >= 0) {
-                    host?.kernelRef?.seekTo(pendingGestureSeek)
-                    pendingGestureSeek = -1
-                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    multiTouch = false // 结束手势：位移/双指缩放/双击/长按/CANCEL 时都走这条收尾
+                    if (pendingGestureSeek >= 0) {
+                        // R63 E-05：补 !touchLocked 守卫。R62 的 D9 守住了 scaleDetector 喂事件
+                        // 与双指平移，却漏了本分支——而 pendingGestureSeek 正是由**已守卫**的
+                        // onScroll/slideToChangePosition 置位的，lock() 也不清它。
+                        // 触发路径：手指 A 横向滑动置位 → 手指 B 点触控锁（bottomBar 锁定后才隐藏，
+                        // 此刻仍可点）→ A 抬起 → 锁定态仍执行一次 seek。
+                        // 与"锁定后拦截一切触摸"的宣称矛盾。
+                        if (!touchLocked) host?.kernelRef?.seekTo(pendingGestureSeek)
+                        pendingGestureSeek = -1
+                    }
+
                 if (longPressBoost) cancelSpeedBoost() // R17：抬起恢复原速
                 if (!touchLocked) {
                     // 锁定态下 gestureTip 是常驻解锁提示，不随 UP 隐藏

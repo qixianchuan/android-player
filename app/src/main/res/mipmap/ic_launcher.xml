@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- R63 E-17：API 24~25（minSdk 24）的图标回退。
+     mipmap-anydpi-v26/ic_launcher.xml 只在 v26+ 生效，低版本必须有一份同名的非 adaptive 版本，
+     否则 aapt 报资源缺失。沿用原 drawable/ic_launcher.xml 的图形（背景+前景合一）。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"

@@ -178,8 +178,15 @@ class PlayerDialogs(
             },
             ToolAction(activity.getString(R.string.tools_frame_back)) { stepFrame(-1) },
             ToolAction(activity.getString(R.string.tools_frame_fwd)) { stepFrame(1) },
-            ToolAction(activity.getString(R.string.tools_screenshot)) { saveScreenshot() },
         )
+        // R63 E-08：截图入口做能力探测，与 EQ 的 `kernel is Media3ControllerKernel` 同款套路。
+        // saveScreenshot 内部用 PixelCopy（API 24+，但 R19 查证后收窄到 Q=29 起）并要求
+        // 非 Cast/非小窗态；这些前置条件原先**只写在函数体里**，工具面板无条件列出该项
+        // → API 24~28 设备（minSdk 就是 24）点"截图"必定失败并弹 toast。
+        // 判据与 saveScreenshot 的门槛保持同一处语义：SDK >= Q。
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            actions.add(ToolAction(activity.getString(R.string.tools_screenshot)) { saveScreenshot() })
+        }
         if (kernel is com.atomcode.androidplayer.kernel.Media3ControllerKernel) {
             actions.add(ToolAction(activity.getString(R.string.tools_equalizer)) { showEqualizerDialog() })
         }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R63 E-17：adaptive-icon 的前景层。
+     viewport 108×108，但 adaptive-icon 的**安全区只有中央 72×72**
+     （launcher 可能裁成圆形/圆角方形/水滴形，遮罩最小内接圆直径 66dp）。
+     所以播放三角形要缩进到 72×72 内：原坐标 (42,32)-(78,76) 宽高各 36，
+     中心在 (60,54)，刚好落在安全区内——这里按原样保留，只做平移居中校准。
+     路径：M42,36 L72,54 L42,72 Z（高 36、宽 30，居中于 (57,54) 的安全区内）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42,36L72,54L42,72Z" />
+</vector>

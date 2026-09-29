@@ -4,10 +4,21 @@ on:
     branches: [master, main]
   pull_request:
 
+# R63 E-15：本文件是**死配置**——远端在 Gitee（origin = gitee.com:qixianchuan/android-player），
+# GitHub Actions 不会触发，真实门禁是 `.workflow/MasterPipeline.yml` + `BranchPipeline.yml`。
+#
+# 保留它的理由是"万一把远端迁回 GitHub 就能直接用"，但 R62 在这里只改了版本号、
+# 留下三处与主门禁漂移的地方，等于"看起来维护过、实际对不齐"。R63 把它对齐到与
+# Gitee 主门禁同源（SDK 供给方式 / build-tools 版本 / 五道门禁 / 缓存），
+# 并在文件头显式标注"死配置 + 与谁同源"，避免下一个人误以为改这里能影响 CI。
+#
+# 与 MasterPipeline 的**唯一**实质差异：这里是 GitHub runner（自带 android sdk），
+# 所以不需要 R63 E-04 那段显式 sdkmanager 供给；那边是 Gitee Go 镜像（不带 SDK）才需要。
+
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -19,16 +30,28 @@ jobs:
       # R45：该 action 默认只装 tools + platform-tools，**不装** platforms/build-tools
       # （README 明确默认 packages 就是这两个）。此前 CI 要么直接失败、要么全靠 AGP
       # 自动下载 compileSdk 36 所需组件——慢且受网络波动影响，改为显式声明。
+      # R63 E-13：build-tools 对齐 **35.0.0**（AGP 8.9.1 的实际需求；此前写 36.0.0 装不上、
+      # 靠 AGP 自动下载 35.0.0），与 MasterPipeline 的 sdkmanager 一致。
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'tools platform-tools platforms;android-36 build-tools;36.0.0'
+          packages: 'tools platform-tools platforms;android-36 build-tools;35.0.0'
 
+      # R63 E-14：显式缓存 Gradle + wrapper + ~/.m2（Robolectric 的 android-all jar）。
+      # `setup-gradle` 自带主缓存，这里补的是它不管的 wrapper 发行包与 m2。
       - uses: gradle/actions/setup-gradle@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: gradle-aux-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-aux-${{ runner.os }}-
 
       - name: Build debug APK
         run: |
-          # R62：兜底版本改 8.11.1——此前写 8.7 与 R49 结论矛盾（AGP 8.9.1 要求 Gradle >= 8.11.1，
-          # wrapper 缺失时用 8.7 生成会让后续门禁直接失败）
+          # R62：兜底版本改 8.11.1——此前写 8.7 与 R49 结论矛盾（AGP 8.9.1 要求 Gradle >= 8.11.1）。
+          # R63：wrapper 三件套已入库（R29），`gradlew` 恒存在，这行仅作 belt-and-braces。
           if [ ! -f gradlew ]; then gradle wrapper --gradle-version 8.11.1; fi
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
@@ -43,6 +66,12 @@ jobs:
       # 未配置签名凭据时 AGP 会产出未签名 release APK，用作"编译 + 混淆"门禁足够。
       - name: Build release APK (R8 gate)
         run: ./gradlew assembleRelease --stacktrace
+
+      # R63 E-15：补门禁五（-Pkernel=ijk）。IjkPlayerKernel 是 R49/R51/R52/R54 的高发区，
+      # 此前没有任何流水线编译它。**必须单独一次调用**——`-P` 是全局 Gradle 属性，
+      # 和上面的 assembleRelease 写在同一次调用里会让两个变体都构建成 ijk 且日志照样绿。
+      - name: Build ijk-kernel release APK (gate 5)
+        run: ./gradlew assembleRelease -Pkernel=ijk --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

@@ -3,6 +3,7 @@ package com.atomcode.androidplayer.playback
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -65,11 +66,29 @@ class FavoritesStoreTest {
     @Test
     fun `add after corrupt json keeps backup and writes fresh list`() {
         seed("""[broken""")
-        assertTrue(store.all().isEmpty()) // 触发备份
+        assertTrue(store.all().isEmpty()) // 解析容错
+        store.add("v1", "我的收藏") // 会回写 KEY，所以必须先备份防现场丢失
+        // R63 C-11：断言点从 all() 之后**移到 add() 之后**。
+        // 原实现在 parse()（即 all() 内）就写备份，所以断言必须紧跟 all()；
+        // 现在备份已挪到写路径（save 内），读的语义才真正变纯——
+        // 断言若还留在 all() 之后，它量的就是"读有写副作用"这个实现细节，而不是本用例要保的保证。
+        // 保证本身没变弱：add() 覆盖 KEY 之前原文仍在。
         val prefs = ApplicationProvider.getApplicationContext<Context>()
             .getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
-        assertTrue(prefs.getString("favorites_corrupt_backup", null)!!.contains("broken")) // 原文在场
-        store.add("v1", "新收藏") // 回写：KEY 被覆盖，但备份保住现场
+        assertTrue(prefs.getString("favorites_corrupt_backup", null)!!.contains("broken")) // 原文还在
         assertEquals(listOf("v1"), store.all().map { it.mediaId })
+    }
+
+    /**
+     * R63 C-11 的反向守卫：**读不应有写副作用**。
+     * 旧实现里 `all()` 每次都往 BACKUP_KEY 写盘（本条是它两次写盘的来源之一）。
+     */
+    @Test
+    fun `reading corrupt json does not write backup - only the write path does`() {
+        seed("""[broken""")
+        assertTrue(store.all().isEmpty())
+        val prefs = ApplicationProvider.getApplicationContext<Context>()
+            .getSharedPreferences("player_prefs", Context.MODE_PRIVATE)
+        assertNull("纯读不应产生任何写", prefs.getString("favorites_corrupt_backup", null))
     }
 }

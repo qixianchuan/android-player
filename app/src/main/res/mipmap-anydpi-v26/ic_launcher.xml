@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R63 E-17：Android 8.0+ 的 adaptive-icon 声明。
+     此前 manifest 的 android:icon 直接指 @drawable/ic_launcher（背景前景画在一个 vector 里），
+     API 26+ 的 launcher 只能走 legacy 缩放——圆形遮罩会把内容一起裁掉、图标不居中。
+     分层之后由 launcher 自己做遮罩裁剪，两层都只画在安全区内。 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <!-- Android 13+ 主题图标：系统按主题给这一层着色，所以必须是单色形状 -->
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

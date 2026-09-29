@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R63 E-17：adaptive-icon 的单色层（Android 13+ 主题图标）。
+     规范：内容只画形状、颜色用纯黑，由系统按主题着色（tint）。
+     所以这里不能复用 ic_launcher_foreground（那个是白色三角形），
+     也不能带背景层——monochrome 会被系统整体重新着色。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M42,36L72,54L42,72Z" />
+</vector>
