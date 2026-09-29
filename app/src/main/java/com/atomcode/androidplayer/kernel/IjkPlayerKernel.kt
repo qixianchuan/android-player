@@ -88,7 +88,18 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
             playlist.clear()
             playlist.addAll(items)
             playlistIndex = startIndex.coerceIn(0, items.size - 1)
+            // R63 B-1：补起播意图。PlaylistSelectable.setPlaylist 的 KDoc 契约是
+            // "建立播放队列并**从 startIndex 起播**"，Media3 侧 doSetPlaylist 无条件 c.play()。
+            // ijk 侧走 pendingPlayWhenReady（默认 false），而 PlaybackSession.playPlaylist
+            // 只在**无** PlaylistSelectable 的兜底分支里才调 play() → ijk 构建上
+            // 点选本地视频永远停在首帧，播放键显示"播放"，必须手动点一次才起播。
+            // 置位必须早于 doPrepare：onPrepared 读的就是这个标志。
+            pendingPlayWhenReady = true
             doPrepare(playlist[playlistIndex])
+            // R63 C-7：派发切项。next/previous/selectIndex/连播 四处都派发，唯独入口没有 →
+            // PlaybackSession 依赖 onMediaItemChanged 做 recordHistory（首项历史）与
+            // AB 跨项重置，ijk 下都不执行。dispatch 放 doPrepare 之后，让内核事实先建立。
+            listener?.onMediaItemChanged(playlistIndex)
         }
     }
 
@@ -140,10 +151,23 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         }
         // R62：prepare 直调路径（非队列）把当前项固化为单项队列，契约"单项播放为 1"；
         // 结构相等则保留原队列（重连/连播切项不炸掉整队）
-        if (playlist.getOrNull(playlistIndex) != source) {
+        val collapsedToSingle = playlist.getOrNull(playlistIndex) != source
+        if (collapsedToSingle) {
             playlist.clear()
             playlist.add(source)
             playlistIndex = 0
+            // R63 B-2：塌成单项队列时**派发切项**。R62 A7 只补了计数侧（itemCount=1），
+            // 事件侧仍缺 → PlaybackSession.currentMediaId 只在 onMediaItemChanged 里被赋值，
+            // ijk 下恒为 null：断点落盘（saveProgressNow 早退）、R56 后台恢复
+            // （resumeIfNeeded 早退）、下载当前项、进度缓冲全部失效。
+            //
+            // 放在这里而不是 prepare() 外层，是为了让"是否切项"只有一个判据
+            // （是否塌成单项），且天然不重复派发：
+            //   · setPlaylist / next / previous / selectIndex / 连播 都已让
+            //     playlist.getOrNull(playlistIndex) == source 成立 → 不进本分支，各自派发
+            //   · scheduleReconnect 走 keepLiveFlag=true 的重连，同项 → 不进本分支，
+            //     所以重连不会产生伪切项事件
+            listener?.onMediaItemChanged(playlistIndex)
         }
         state = KernelState.PREPARING
         bufferedPercent = 0
@@ -191,6 +215,17 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
                 reconnectBudget += 1
                 scheduleReconnect(reconnectDelay)
             } else {
+                // R63 B-3：放弃重连是**可达终态**（R62 A5 的 effectiveAttempt 让
+                // "能握手即断流"的坏直播从无限 1s 重连变成有限次后退放弃），
+                // 而本分支原先只 emitError、状态原地不动 —— 而 scheduleReconnect
+                // 已经把 state 置成 BUFFERING，于是永久停在"缓冲中"，
+                // 且 play() 的门卫只收 ENDED/READY/PAUSED → **播放键点了没反应**。
+                //
+                // 对齐 Media3：ExoPlayer 出错后 playbackState 转 STATE_IDLE，
+                // 控制器据此恢复"播放"图标并允许重新起播（换源/重选即可恢复）。
+                // stopPolling 同理：退避窗口内继续 500ms 轮询一个已死实例毫无意义。
+                stopPolling()
+                state = KernelState.IDLE
                 emitError(category, what, "ijk error what=$what extra=$extra")
             }
             true
@@ -285,9 +320,12 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     }
 
     private fun scheduleReconnect(delayMs: Long) {
-        state = KernelState.BUFFERING // 对 UI 表现为"缓冲中"，不弹错误
+        // R63 B-3：退避窗口内实例已死，500ms 轮询它只会持续对死实例取 currentPosition
+        stopPolling()
+        state = KernelState.BUFFERING // 给 UI 表现为"缓冲中"（含重连退避语义）
         mainHandler.postDelayed(reconnectRunnable, delayMs)
     }
+
 
     // —— KernelPlayer：控制 ——
 
@@ -432,12 +470,16 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     /** UI 接线入口：从 PlayerView 取出实际渲染视图并桥接 Surface（Media3 内核不走这条路）。
      *  view 可空：null 表示解绑（悬浮窗移除时调用），此时停止监听既有 Surface */
     override fun attachPlayerView(view: PlayerView?) {
+        // R63 B-5：换 View 前**先摘旧宿主**。原实现直接覆盖 attachedHolder /
+        // attachedTextureView，于是旧宿主上挂着的监听仍在：
+        //   · 旧 SurfaceView 的 holderCallback 仍注册着（removeCallback 只作用在新 holder 上）
+        //   · 旧 TextureView 的 surfaceTextureListener 也没清
+        // 后果是开小窗（挂浮窗 View）→ 返回主界面（挂主 View）后，旧 SurfaceView 的
+        // surfaceDestroyed 仍会回调 attachSurface(null)，把新 Surface 清掉 → **时序性黑屏**。
+        // （另：R63 修了 MainActivity.exitFloat 传 null 导致本方法的 null 解绑分支
+        //   全 App 不可达的问题——那条分支原先是死代码。）
+        detachSurfaceHost()
         if (view == null) {
-            // R62：解绑时撤掉遗留监听，防旧 View 的回调仍进内核
-            attachedHolder?.removeCallback(holderCallback)
-            attachedTextureView?.surfaceTextureListener = null
-            attachedHolder = null
-            attachedTextureView = null
             attachSurface(null)
             return
         }
@@ -466,6 +508,20 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
             }
             else -> Unit // 既非 SurfaceView 也非 TextureView：无可桥接的渲染视图，保持现状
         }
+    }
+
+    /**
+     * R63 B-5：摘掉上一个渲染宿主上的全部监听。
+     *
+     * 换 View 与解绑（`attachPlayerView(null)`）两条路径共用，避免"只在新对象上
+     * removeCallback、旧对象上留着"的破口。**不碰 Surface 本身**——渲染源的切换
+     * 由 [attachSurface] 负责，这里只管监听器。
+     */
+    private fun detachSurfaceHost() {
+        attachedHolder?.removeCallback(holderCallback)
+        attachedTextureView?.surfaceTextureListener = null
+        attachedHolder = null
+        attachedTextureView = null
     }
 
     // R62：记录已接线的监听宿主，解绑（attachPlayerView(null)）时精确撤除

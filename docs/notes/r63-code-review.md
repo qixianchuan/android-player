@@ -379,10 +379,42 @@ R62 那处判断与修法都正确。
 - E-02 Cast 会话在后台结束导致 `castMode` 永久 true（需 `onStart` 里做状态对账）
 - §四 里剩余的 ijk 契约条目（B-1/B-2/B-3/B-5/B-6/C-7/B-7）
 
-## 十一、迭代记录
+### 第三批 · ijk 构建契约对齐（已落码，2026-09-29）
+
+> 本批全部在 `-Pkernel=ijk` 构建下生效（media3 构建不受影响），但 B-6/B-7 两侧都有。
+
+| 编号 | 改动 | 文件 |
+|---|---|---|
+| **B-1**（P1） | `setPlaylist` 补 `pendingPlayWhenReady = true`（置位必须早于 `doPrepare`，`onPrepared` 读的就是它）。ijk 构建上原本点选本地视频**永远停在首帧**、播放键显示"播放"，必须手动点一次才起播 | `kernel/IjkPlayerKernel.kt` |
+| **B-2**（P1） | `doPrepare` 在**塌成单项队列的分支**里派发 `onMediaItemChanged`。R62 A7 只补了计数侧（`itemCount=1`），事件侧仍缺 → `currentMediaId` 恒为 null → 断点落盘 / R56 后台恢复 / 下载当前项 / 进度缓冲在 ijk 下全失效 | 同上 |
+| **C-7**（P1） | `setPlaylist` 入口也派发（`next`/`previous`/`selectIndex`/连播 四处都有，唯独入口没有 → 首项不进播放历史、同项重播 AB 不重置） | 同上 |
+| **B-3**（P1） | 出错放弃重连时 `stopPolling()` + `state = IDLE`；`scheduleReconnect` 也 `stopPolling()`。R62 A5 让"放弃重连"首次可达，而该终态原先永久停在 BUFFERING 且**播放键点了没反应** | 同上 |
+| **B-5**（P1） | 两侧都修：①`attachPlayerView` 抽出 `detachSurfaceHost()`，换 View 前先摘旧宿主的 callback/listener（原先直接覆盖字段，`removeCallback` 只作用在新对象上）；②`MainActivity.exitFloat` 传真 kernel —— 原先传 `null` 导致"null = 解绑"这条契约**全项目从未被执行过**（解绑分支是死代码） | `kernel/IjkPlayerKernel.kt` + `MainActivity.kt` |
+| **B-6**（P1） | `CastKernel.importTransferState` 改用 `castPlayer.isCastSessionAvailable` + `mediaItems.isEmpty()` 返回**真实成败**。原实现恒返回 true → 接收端未就绪时 fallback 断点重投被跳过，而本地内核已释放 → 手机端不播、接收端不播、无错误提示 | `kernel/CastKernel.kt` |
+| **B-7**（P2） | 空 timeline 守卫**移位**到 `Media3ControllerKernel.exportTransferState`（真正被调用的那一侧）。R62 把守卫加在了 `CastKernel` 导出侧，而 `session.kernel is CastKernel` 蕴含 `castMode==true`、`enterCast` 又以 `if (castMode) return` 开头 → **那处守卫是死代码** | `kernel/Media3ControllerKernel.kt` |
+
+**B-2 的派发点选在"塌成单项"分支是有意的**：这样"是否切项"只有一个判据，且天然不重复派发 ——
+`setPlaylist`/`next`/`previous`/`selectIndex`/连播 都已让 `playlist.getOrNull(playlistIndex) == source`
+成立 → 不进该分支，各自派发；`scheduleReconnect` 走 `keepLiveFlag=true` 的重连，同项 → 也不进。
+
+**门禁记录（本机，五道全绿）**：`assembleDebug` · `testDebugUnitTest`（12 文件 120 用例 0 失败）
+· `lintDebug`（0 errors / 7 warnings，87 条 baseline 精确匹配）· `assembleRelease`
+（**4,439,336 B**）· `assembleRelease -Pkernel=ijk`（**18,850,259 B**）。
+
+> **门禁操作教训**：`-Pkernel=ijk` 是**全局 Gradle 属性**，
+> `gradlew assembleRelease assembleRelease -Pkernel=ijk` 会把两个变体**都跑成 ijk**，
+> 日志照样 BUILD SUCCESSFUL —— 看起来跑了两道其实只有一道。
+> 两个变体必须**分开两次调用**才算验证（本批已分开复跑）。
+> 建议把这条写进 09 §四 的命令模板。
+
+**本批未做**：C-6（AB 循环 `a >= b` 钉死播放）、E-02（Cast 会话后台结束 → `castMode` 永久 true）、
+E-04（CI 走 `dl.google.com` 很可能自身就是红的）、以及 §五 的 38 条 P2。
+
+## 十二、迭代记录
 
 | 日期 | 变更 |
 |---|---|
 | 2026-09-29 | R63 初稿：四批走查 + A 批单位迁移专项，4 P0 + 16 P1 + 38 P2（已跨批去重）；核心产出是 §二 的"同族路径漏网"失效模式与两个必答检查问题；R62 修复逐项复核 30 条 = **修对 14 / 不彻底 14 / 引入问题 2** |
 | 2026-09-29 | 第一批修复落码（F-1 / F-7 / F-2 / F-4 / F-3 / B-4），五道门禁全绿，lint baseline 无失配 |
 | 2026-09-29 | 第二批修复落码（C-1 / C-2 / C-3 / C-4 / C-5 / E-03）+ 抽 `SessionPersistence` 纯函数 + 13 用例，测试 107→120，五道门禁全绿。**C-1 与 C-3 零改动被结构化收口兜住**；测试抓到本轮自己实现的 `isSourceChange` 漏洞 |
+| 2026-09-29 | 第三批修复落码（B-1 / B-2 / C-7 / B-3 / B-5 / B-6 / B-7），五道门禁全绿。**记下门禁操作教训**：`-Pkernel=ijk` 是全局属性，两变体必须分两次调用验证，否则 BUILD SUCCESSFUL 也不代表两道都跑了 |

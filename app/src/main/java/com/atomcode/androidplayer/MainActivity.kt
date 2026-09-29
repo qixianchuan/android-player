@@ -455,9 +455,16 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     /** 返回主界面：移除悬浮窗，内核渲染转回主界面 PlayerView（review 修复：此前漏回接会黑屏） */
     private fun exitFloat() {
-        floatController.exit(null) // 先解绑悬浮窗渲染（内核不挂小窗了）
+        // R63 B-5：此处原先传 `null`——而 floatController.exit 内部正是
+        // `kernel?.attachPlayerView(null)`，传 null 等于把整段解绑调用短路，
+        // 于是 PlayerViewAttachable 契约里"null = 解绑"这条**全项目从未被执行过**
+        // （全仓唯一调用点就是这里，grep 确认），解绑分支是死代码。
+        // 后果：小窗→主界面只是"再挂一个新的"，旧浮窗 SurfaceView 的监听仍挂着，
+        // 其 surfaceDestroyed 晚到时会 attachSurface(null) 清掉新 Surface → 时序性黑屏。
+        val attachable = session.kernel as? PlayerViewAttachable
+        floatController.exit(attachable) // 先解绑悬浮窗渲染（内核不挂小窗了）
         binding.playerView.visibility = View.VISIBLE
-        (session.kernel as? PlayerViewAttachable)?.attachPlayerView(binding.playerView)
+        attachable?.attachPlayerView(binding.playerView)
         pipController.update(playing = session.kernel?.isPlaying == true, floatMode = false)
     }
 

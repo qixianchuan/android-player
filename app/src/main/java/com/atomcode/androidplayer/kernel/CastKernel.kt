@@ -155,6 +155,18 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
     }
 
     override fun importTransferState(state: PlayerTransferState): Boolean {
+        // R63 B-6：契约要求"目标未就绪时返回 false，调用方回退断点重投路径"，
+        // 而原实现**恒返回 true**。对照 Media3ControllerKernel 的 `val c = controller ?: return false`
+        // ——那才是契约要的语义。本实现无任何就绪判定，于是：
+        //   PlaybackSession.castToCurrentStream 已经 releaseKernel() 放掉本地内核
+        //   → importTransferState 返回 true → fallback 分支被跳过
+        //   → 接收端未就绪时：手机端内核已释放、接收端不播、无错误提示，
+        //     只能靠"结束投屏会话"触发 exitCast 自救。
+        // javap 实测 media3 1.11.0 CastPlayer 提供 isCastSessionAvailable()（委托
+        // RemoteCastPlayer），用它判"目标未就绪"。
+        if (!castPlayer.isCastSessionAvailable) return false
+        // 空 timeline 同理不可"转移成功"：mediaItems 为空时接收端无从播放
+        if (state.mediaItems.isEmpty()) return false
         state.setToPlayer(castPlayer)
         // setToPlayer 只恢复状态不触发加载；playWhenReady 已随状态恢复，prepare 即按语义起播
         castPlayer.prepare()

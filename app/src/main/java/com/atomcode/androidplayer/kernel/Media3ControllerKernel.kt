@@ -241,8 +241,20 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     // —— TransferStateSelectable（R59）：MediaController 也是 Player，快照/恢复同源 ——
 
     @androidx.media3.common.util.UnstableApi
-    override fun exportTransferState(): PlayerTransferState? =
-        controller?.let { PlayerTransferState.fromPlayer(it) }
+    override fun exportTransferState(): PlayerTransferState? {
+        val c = controller ?: return null
+        // R63 B-7：补空 timeline 守卫。R62 把这个守卫加在了 CastKernel 导出侧，
+        // 而 `session.kernel is CastKernel` 蕴含 castMode==true（exitCast 会先
+        // releaseKernel 再 playUrl）、enterCast 又以 `if (castMode) return` 开头
+        // → **CastKernel.exportTransferState 全仓永远不会被调用**，R62 新加的守卫是死代码；
+        // 真正被调用的本实现却没有守卫。
+        // 后果链：空 timeline 快照 → mediaItems 为空 → PlaybackSession 的
+        // `all { scheme in http/https }` 对空列表是 vacuous truth（javap 确认
+        // getMediaItems() 返回 ImmutableList）→ 守卫不生效 → CastKernel
+        // "转移成功" → 无内容可播且不回退。与 R62 报告描述的 A2 症状同一个，只是换了侧。
+        if (c.mediaItemCount == 0) return null
+        return PlayerTransferState.fromPlayer(c)
+    }
 
     @androidx.media3.common.util.UnstableApi
     override fun importTransferState(state: PlayerTransferState): Boolean {
