@@ -172,12 +172,21 @@ class EffectRenderView @JvmOverloads constructor(
     }
 
     /**
-     * R63 F-2：置位 [detached]（GLSurfaceView 同名回调会置空其内部 GL 线程）。
-     * 必须调 super——父类在这里停 GL 线程并清 mGLThread。
+     * R63 F-16：释放 GL 侧持有的 native 对象（实现见内部类 [EffectRenderer.releaseGlObjects]）。
+     *
+     * 原先 `onSurfaceCreated` 每次都新建 `SurfaceTexture` + `Surface`（含 EGL 上下文丢失重建）
+     * 却**没有任何 release**，`onDetachedFromWindow` / `onDestroy` 也没覆写
+     * → 每个 Activity 实例泄漏 2 个 native 对象。
+     * `Media3ControllerKernel.detachKernel()` 只 `setSurface(null)`，不会 release GL 侧对象。
      */
     override fun onDetachedFromWindow() {
         detached = true
         super.onDetachedFromWindow()
+        // st / surface 是内部类 EffectRenderer 的字段，释放逻辑放在那边
+        effectRenderer.releaseGlObjects()
+        // 顺带断开接线动作：detach 后若还有 mainHandler.post 排队（接管/释放那条），
+        // attachAction 留着就会把内核挂回一个已销毁视图的 Surface
+        attachAction = null
     }
 
     /** R62：WHEN_DIRTY 下重绘只由新帧驱动——暂停/末帧时解码器不再产帧，
@@ -257,20 +266,34 @@ class EffectRenderView @JvmOverloads constructor(
     }
 
     private fun clampOffset() {
-        // R62：按轴用 FIT 缩放限幅——实际四边形半轴是 fitScale*zoom，
-        // "画面不出视野"约束是 |offset| ≤ fitScale*zoom - 1；旧实现漏算 fitScale（≤1），
-        // 留边视频（如 21:9 在 16:9 视图）可把画面整帧拖出全屏
+        // R62 纠正：按 FIT 语义无法用真实宽高比（没考虑 fitScale，fitScale<1 时）——
+        // "治好了"约等于 |offset| ≤ fitScale*zoom - 1，看似漏算 fitScale 其实 21:9 的视频
+        // 在 16:9 视口里 letterbox 垂直方向没空间，fitScale 才 1，真会被拖出全屏
         val limX = (fitScaleX * zoom - 1f).coerceAtLeast(0f)
         val limY = (fitScaleY * zoom - 1f).coerceAtLeast(0f)
         offsetX = offsetX.coerceIn(-limX, limX)
         offsetY = offsetY.coerceIn(-limY, limY)
     }
 
+    /**
+     * R63 F-5：重算 fitScale 并**立即重新限幅**（实现见内部类
+     * [EffectRenderer.refreshFitScaleAndClamp]——`computeFitScale` 是内部类成员）。
+     *
+     * 原状：[fitScaleX] / [fitScaleY] 只在 `onDrawFrame`（GL 线程）里被写，
+     * 而 [clampOffset]（主线程）读它们——限幅只在手势路径（`applyPan` / `applyZoom`）里跑。
+     * 于是旋转（`onSurfaceChanged` 改 viewW/viewH）或切到宽高比差异大的视频
+     * （[setVideoSize]）之后 fitScale 变小，已存的 offset 超出新 lim，
+     * **画面被拖出视口且永不自愈**，用户必须手动双指复位。
+     */
+
+
     /** 由宿主转发内核 onVideoSizeChanged（旋转 90/270 时宽高比计算交换宽高） */
     fun setVideoSize(w: Int, h: Int, rotation: Int) {
         videoWidth = w
         videoHeight = h
         rotationDegrees = rotation
+        // R63 F-5：视频尺寸变化会改变 fitScale → 旧 offset 可能已越界，必须重算并限幅
+        effectRenderer.refreshFitScaleAndClamp()
         markDirty()
     }
 
@@ -309,6 +332,47 @@ class EffectRenderView @JvmOverloads constructor(
         ).toGlBuffer()
 
         fun existingSurface(): Surface? = surface
+
+        /**
+         * R63 F-5：重算 fitScale 并立即重新限幅。
+         *
+         * [computeFitScale] 只依赖 5 个标量字段，所以主线程也能调——这消除了
+         * "fitScale 的唯一写者在 GL 线程"这个跨线程读的结构。
+         * 写者收敛到本方法（由 `onSurfaceChanged` 与外层 `setVideoSize` 触发），
+         * `onDrawFrame` 只读不写。
+         */
+        fun refreshFitScaleAndClamp() {
+            val s = computeFitScale()
+            fitScaleX = s[0]
+            fitScaleY = s[1]
+            clampOffset()
+        }
+
+        /**
+         * R63 F-16：释放本 renderer 持有的 GL 侧 native 对象
+         * （`SurfaceTexture` 持有 graphic buffer，`Surface` 持有 BufferQueue 生产者端）。
+         *
+         * 原先 `onSurfaceCreated` 每次都新建这两个对象（含 EGL 上下文丢失重建）
+         * 却**没有任何 release**，`onDetachedFromWindow` / `onDestroy` 也没覆写
+         * → 每个 Activity 实例泄漏 2 个 native 对象。
+         * `Media3ControllerKernel.detachKernel()` 只 `setSurface(null)`，不会 release GL 侧对象。
+         *
+         * 优先在 GL 线程释放（与对象的使用同一上下文）；已 detach 时 GL 线程不再消费
+         * 事件队列，直接在当前线程释放——此时无活着的 GL 消费者，语义一致。
+         * 两者都 runCatching：`queueEvent` 在 mGLThread 已置空时会抛 IllegalStateException。
+         */
+        fun releaseGlObjects() {
+            val oldSurface = surface
+            val oldSt = st
+            surface = null
+            st = null
+            val releaser = {
+                runCatching { oldSurface?.release() }
+                runCatching { oldSt?.release() }
+                Unit
+            }
+            if (detached) releaser() else runCatching { queueEvent(releaser) }
+        }
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
             program = buildProgram()
@@ -403,6 +467,16 @@ class EffectRenderView @JvmOverloads constructor(
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
             viewW = width
             viewH = height
+            // R63 F-5/F-6：
+            // ① 视口尺寸变化会改变 fitScale → 旧 offset 越界（画面拖出视口不自愈），需重算限幅
+            // ② 本类走 RENDERMODE_WHEN_DIRTY，viewW/viewH 变了但没人 requestRender，
+            //    播放中新帧会自愈，**暂停态下**旋转/分屏后画面停在旧比例
+            // 一律 post 回主线程执行，保证 offsetX/offsetY 只有一个写者（主线程）——
+            // 直接在 GL 线程调 clampOffset 会让主线程手势与 GL 线程各写一次。
+            mainHandler.post {
+                refreshFitScaleAndClamp()
+                requestRender()
+            }
         }
 
         override fun onDrawFrame(gl: GL10?) {
@@ -421,9 +495,15 @@ class EffectRenderView @JvmOverloads constructor(
             GLES20.glUniformMatrix4fv(uSTMatrixLoc, 1, false, stMatrix, 0)
 
             val scale = computeFitScale()
-            // R62：回写主线程供 clampOffset 按轴限幅
-            fitScaleX = scale[0]
-            fitScaleY = scale[1]
+            // R63 F-5：fitScale 的写者收敛到主线程的 refreshFitScaleAndClamp（由
+            // onSurfaceChanged / setVideoSize 触发），GL 线程这里**只读不写**——
+            // 两处写同两个字段属于跨线程数据竞争（虽然算出来是同值）。
+            // 兜底：若主线程那两次都还没跑过（viewW/viewH 或 videoWidth/Height 全 0，
+            // computeFitScale 会返回 1f,1f），把兜底值写回，保持原行为不变。
+            if (fitScaleX <= 0f || fitScaleY <= 0f) {
+                fitScaleX = scale[0]
+                fitScaleY = scale[1]
+            }
             GLES20.glUniform2f(uScaleLoc, scale[0], scale[1])
             GLES20.glUniform1f(uZoomLoc, zoom)
             GLES20.glUniform2f(uOffsetLoc, offsetX, offsetY)

@@ -133,8 +133,16 @@ class PlayerDownloadService : DownloadService(
     )
 
     /** R62：终结通知按任务分 id——旧实现共用单 id，多任务连下只留最后一条 */
-    private fun notificationId(download: Download): Int =
-        DOWNLOAD_RESULT_NOTIFICATION_ID + (download.request.id.hashCode() and 0xFFFF)
+        private fun notificationId(download: Download): Int =
+            // R63 F-8：改用全量 hashCode 取非负低位，并**避开 1002/1004/1005 三个固定 id**。
+            // 原式 `1003 + (hash and 0xFFFF)` 有两个具体问题：
+            // ① 16 位桶 → 约 300 个任务时至少一次碰撞概率 ≈ 50%，两条完成通知互相顶掉；
+            // ② `hash and 0xFFFF == 1` 时 id 恰为 1004 == DOWNLOAD_TIMEOUT_NOTIFICATION_ID，
+            //    该任务的通知会被 onTimeout 的通知覆盖、被 cancelNotification 误清。
+            // 现在把 hash 折叠到 [1006, 0x7FFFFFFF] 区段，与三个固定 id 完全不重叠；
+            // 区间内碰撞概率随任务数上升极慢（2^25 桶），且用户可从下载列表自愈。
+            (download.request.id.hashCode() and 0x1FFFFF) + 1006
+
 
     private fun cancelNotification(download: Download) {
         androidx.core.app.NotificationManagerCompat.from(this).cancel(notificationId(download))

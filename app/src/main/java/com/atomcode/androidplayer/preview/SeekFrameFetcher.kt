@@ -13,6 +13,7 @@ import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.inspector.frame.FrameExtractor
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * 进度条拖动抽帧器（R14，服务 V0.6 进度缩略图预览；R32a 升级闭环网络流）。
@@ -51,6 +52,10 @@ class SeekFrameFetcher(context: Context) {
     private companion object {
         /** 预览帧目标高度（官方性能指南：Presentation 降采样省内存提速度） */
         const val PREVIEW_HEIGHT_PX = 180
+
+        /** R63 F-13：单帧抽取最长等待。取 3s：远大于正常网络首帧耗时，
+         *  又远小于"用户以为卡死"的阈值。超时按"取不到帧"降级，不影响播放。 */
+        const val FRAME_FETCH_TIMEOUT_MS = 3_000L
     }
 
     /** 当前媒体是否支持抽帧预览（bind 成功且未 release） */
@@ -69,7 +74,11 @@ class SeekFrameFetcher(context: Context) {
             uri.startsWith("file://") ||
             uri.startsWith("http://") ||
             uri.startsWith("https://")
-        if (supported) pendingUri = uri
+        // R63 F-11：必须**无论支持与否都赋值**。原实现 `if (supported) pendingUri = uri`
+        // 在不支持时保留了上一个媒体的 uri，于是切到不支持预览的源后继续拖进度条时
+        // fetch() 拿到的是**上一部**的 uri → 新视频进度条上显示旧视频的帧，
+        // 而且是"看起来完全正常"的错帧（isReady 也仍返回 true）。
+        pendingUri = if (supported) uri else null
         return supported
     }
 
@@ -78,19 +87,31 @@ class SeekFrameFetcher(context: Context) {
         val uri = pendingUri ?: return
         val gen = ++generation
         val isNetwork = uri.startsWith("http://") || uri.startsWith("https://")
-        executor.execute {
-            // 整个任务体收口：MMR.setDataSource / FrameExtractor.get().bitmap 等都可能抛
-            // IOException/IllegalArgumentException/RuntimeException，一旦冲出 Runnable 会经
-            // 线程池未捕获异常处理器直接杀进程（拖动进度条即触发）。失败静默降级为"无预览帧"。
-            val frame = runCatching {
-                if (isNetwork) {
-                    extractViaFrameExtractor(uri, positionMs, gen)
-                } else {
-                    extractViaMmr(uri, positionMs, gen)
+        // R63 F-12：execute 加 runCatching。R62 给 scheduleRelease 加了守卫并在注释里
+        // 写明"executor.shutdown 后 bind() 仍可能被调用"——却没给 fetch 加。
+        // 触发路径：release() → shutdown() → bind(支持的源) 重新赋值 pendingUri
+        // → fetch() → executor.execute 抛 RejectedExecutionException → **主线程崩溃**。
+        // pendingUri 的空判只能挡住"release 后直接 fetch"，挡不住 release→bind→fetch。
+        runCatching {
+            executor.execute {
+                // 整个任务体收口：MMR.setDataSource / FrameExtractor.get().bitmap 等都可能抛
+                // IOException/IllegalArgumentException/RuntimeException，一旦冲出 Runnable 会经
+                // 线程池未捕获异常处理器直接杀进程（拖动进度条即触发）。失败静默降级为"无预览帧"。
+                val frame = runCatching {
+                    if (isNetwork) {
+                        extractViaFrameExtractor(uri, positionMs, gen)
+                    } else {
+                        extractViaMmr(uri, positionMs, gen)
+                    }
+                }.getOrNull()
+                // R63 F-14：代数检查**移进 lambda**。原来在 post 之前判（executor 线程），
+                // 中间若 release()（generation++）执行，lambda 仍会跑，触碰已销毁的视图
+                if (gen == generation) {
+                    mainHandler.post {
+                        // 二次校验：post 到主线程之间又可能换代（generation 是 @Volatile，主线程读安全）
+                        if (gen == generation) onFrame(frame)
+                    }
                 }
-            }.getOrNull()
-            if (gen == generation) {
-                mainHandler.post { onFrame(frame) }
             }
         }
     }
@@ -116,7 +137,13 @@ class SeekFrameFetcher(context: Context) {
                 future.cancel(true)
                 return null
             }
-            return future.get().bitmap
+            // R63 F-13：get 加超时。原实现是无参 future.get()，且上面的代数检查在 get
+            // **之前**——一旦进入阻塞的 get，后续 fetch()（generation++）虽让代数失效，
+            // 却**无法唤醒已在 get 里阻塞的线程**。网络半开/代理黑洞/DNS 挂起会让这条
+            // 单线程 executor 永久卡死，连带后面排队的 scheduleRelease 释放任务永远执行不到
+            // → MediaMetadataRetriever 与 FrameExtractor（含其内部 ExoPlayer 与网络连接）
+            // 永久泄漏。3s 超时后本层返回 null，UI 降级为无预览帧。
+            return future.get(FRAME_FETCH_TIMEOUT_MS, TimeUnit.MILLISECONDS).bitmap
         } catch (_: Exception) {
             return null
         }

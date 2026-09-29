@@ -12,12 +12,26 @@ import com.atomcode.androidplayer.offline.OfflineStore
 
 /**
  * 离线优先路由 DataSource（R13）：
- * open() 时才拿到 uri——按 DownloadIndex 查询该资源是否已完整离线：
- * - STATE_COMPLETED → 走 downloadCache（断网可播，不走播放缓存）
- * - 其余 → 走既有播放边播缓存链（PlaybackCache：SimpleCache 256MB LRU + HTTP 上游）
+ * open() 时才拿到 uri——按 **离线缓存里是否确有该 uri 的字节** 决定数据源（判据见 [OfflineRouting]）：
+ * - 有字节 → 走 downloadCache（断网可播，不走播放缓存）
+ * - 无字节 → 走既有播放边播缓存链（PlaybackCache：SimpleCache 256MB LRU + HTTP 上游）
  *
  * 官方 demo 同款"playback 路由"思路：对上层 MediaSourceFactory 完全透明，
  * 播放离线内容与播网络内容在业务层无差别。
+ *
+ * ## R63 F-10：KDoc 与实现的历史漂移（已纠正）
+ * 本段原文写的是"按 DownloadIndex 查询该资源是否已**完整离线**（`STATE_COMPLETED`）"——
+ * **实现从来不是这样**。R58 把 R55 的目录前缀打捞换成 `OfflineStore.isFragmentCached`
+ * 的分片级精确匹配后，路由**完全不查 DownloadIndex**，纯按"缓存里有没有这个 key 的字节"判定；
+ * `DownloadIndex` 的 `STATE_COMPLETED` 在**全仓零使用**（grep 无任何命中）。
+ *
+ * 这个漂移比看起来重要，因为"OFFLINE 链 = 已完整离线"是一个很容易被后续改动依赖的不变量，
+ * 而实际语义是"**尽力而为的本地优先 + 缺分片回源**"：
+ * 一个下到一半就 FAILED 的文件仍走 OFFLINE 链，CacheDataSource 读到缺口后回源，
+ * 并因 `cacheIsReadOnly=false` 把补到的网络字节写回 download_cache（同 key 同任务，
+ * 不构成跨任务污染，任务删除时也会被清）——所以**不产生数据损坏或下载丢失**，
+ * 但任何据此假设"进了 OFFLINE 链就一定完整"的改动都会踩。
+ * 故把真实语义写在这里，取代那段已不成立的 R13 设计描述。
  */
 @UnstableApi
 class OfflineFirstDataSourceFactory(private val context: Context) : DataSource.Factory {

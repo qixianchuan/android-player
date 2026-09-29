@@ -79,7 +79,16 @@ object OfflineStore {
         }
     }
 
-    /** 全量任务快照（任意状态） */
+    /**
+     * 全量任务快照（任意状态）。
+     *
+     * R63 F-17：**在调用线程同步执行**。底层 DefaultDownloadIndex 用
+     * FrameworkSQLiteOpenHelper，`getDownloads()` 是同步磁盘 I/O；调用方是 Activity 的
+     * 下载列表对话框/按钮 → 主线程 jank（StrictMode 下会报）。
+     * 修法是让 UI 侧别在主线程调（见 notes/r63 的后续项）——这里先把契约写清楚，
+     * 避免下一个调用方以为它是"轻量查询"。要彻底修需引入后台协程 + 状态回传，
+     * 属于 UI 层改造，不混在本批纯数据层对齐里。
+     */
     fun downloads(context: Context): List<Download> = try {
         downloadManager(context).downloadIndex.getDownloads().use { cursor ->
             buildList {
@@ -90,7 +99,7 @@ object OfflineStore {
         emptyList()
     }
 
-    /** 指定 id 的任务（无则 null） */
+    /** 指定 id 的任务（无则 null）。同 [downloads]：同步磁盘 I/O，勿在主线程调 */
     fun download(context: Context, id: String): Download? = try {
         downloadManager(context).downloadIndex.getDownload(id)
     } catch (_: IOException) {
@@ -112,7 +121,20 @@ object OfflineStore {
      */
     fun isFragmentCached(context: Context, uri: String): Boolean = try {
         val cache = downloadCache(context)
-        cache.getKeys().contains(uri) && cache.getCachedBytes(uri, 0L, -1L) > 0L
+        // R63 F-9：改用 SimpleCache 的点查 API，不用 getKeys()。
+        // javap 实测 1.11.0：getKeys() 的实现是
+        //     synchronized (lock) { checkInitialization(); return new HashSet<>(contentIndex.getKeys()); }
+        // ——**全量拷贝 key 集合**。而本方法被 OfflineFirstDataSourceFactory 在每次
+        // DataSource.open() 时调用：HLS 拉一个 3000 分片的列表 = 3000 次 open()
+        // = 3000 次全量 HashSet 构造，累计 O(N²) 分配；且它 synchronized，
+        // 与 DownloadManager 的写入线程争同一个 monitor（边下载边播互相拖慢）。
+        //
+        // isCached 没有单参重载（javap：只有 isCached(String, long, long)），
+        // 字节码是 `contentIndex.get(key) != null && getCachedBytesLength(pos,len) >= len`。
+        // 传 length = -1 时 getCachedBytesLength 返回全量字节数、`>= -1` 恒真，
+        // 等价于纯 O(1) 点查"key 在不在索引里"；再叠加下面的 getCachedBytes > 0
+        // 过滤掉"key 在但零字节"，语义与原来的 getKeys().contains(...) && ... 完全等价。
+        cache.isCached(uri, 0L, -1L) && cache.getCachedBytes(uri, 0L, -1L) > 0L
     } catch (_: Exception) {
         false
     }

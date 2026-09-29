@@ -455,7 +455,33 @@ B-8~B-13、C-8~C-12、F-5/F-6/F-9~F-17 等），以及 §八 的 13 项待验证
 （0 errors / 7 warnings，87 条 baseline 精确匹配）· `assembleRelease`（**4,439,336 B**）·
 `assembleRelease -Pkernel=ijk`（**18,850,259 B**）。
 
-## 十四、迭代记录
+### 第六批 · 离线与渲染长尾（已落码，2026-09-29）
+
+| 编号 | 改动 | 文件 |
+|---|---|---|
+| **F-5**（P2） | fitScale 变更后不重跑 `clampOffset` → 旋转/切源后画面被拖出视口**且永不自愈**。抽 `EffectRenderer.refreshFitScaleAndClamp()` 并把 **fitScale 的写者收敛到主线程**（原先唯一写者在 GL 线程的 `onDrawFrame`，主线程 `clampOffset` 读它是跨线程结构）。`onSurfaceChanged` 一律 post 回主线程执行，保证 `offsetX/offsetY` 只有一个写者 | `render/EffectRenderView.kt` |
+| **F-6**（P2） | `onSurfaceChanged` 补 `requestRender()`：`RENDERMODE_WHEN_DIRTY` 下视口尺寸变了没人补渲，播放中新帧自愈、**暂停态停在旧比例** | 同上 |
+| **F-15**（P2） | 滤镜态下比例按钮**静默失效但仍弹 toast**：改的是 GONE 的 `PlayerView`。改用既有的 `effectEnabled` 单一真相源拦截 + 明确文案 | `MainActivity.kt` + `strings.xml` |
+| **F-16**（P2） | `SurfaceTexture`/`Surface` **无释放路径**（含 EGL 上下文丢失重建，每次都新建），`onDetachedFromWindow` / `onDestroy` 也没覆写 → 每 Activity 实例泄漏 2 个 native 对象。加 `EffectRenderer.releaseGlObjects()`，优先 GL 线程释放、已 detach 则当前线程释放 | `render/EffectRenderView.kt` |
+| **F-11**（P2） | `bind()` 不支持时不清 `pendingUri` → 切到不支持预览的源后，**新视频进度条显示旧视频的帧**（"看起来完全正常"的错帧，`isReady` 也仍返回 true）。改 `pendingUri = if (supported) uri else null` | `preview/SeekFrameFetcher.kt` |
+| **F-12**（P2） | `fetch()` 的 `executor.execute` 无守卫 → `release() → shutdown() → bind(支持的源) → fetch()` 抛 `RejectedExecutionException` **崩主线程**。R62 给 `scheduleRelease` 加了守卫并在注释里写明这个场景，却没给 `fetch` 加 | 同上 |
+| **F-13**（P2） | `future.get()` 无超时 → 网络半开/代理黑洞让单线程 executor **永久卡死**，连带排队的释放任务永不执行（`MediaMetadataRetriever` 与 `FrameExtractor` 永久泄漏）。加 3s 超时 | 同上 |
+| **F-14**（P2） | 代数校验与 `mainHandler.post` 之间的 **TOCTOU**：executor 线程判完、lambda 稍后才跑，中间 `release()` 换代仍会触碰已销毁视图。检查移进 lambda 并二次校验 | 同上 |
+| **F-8**（P2） | `notificationId` 16 位桶：~300 任务 50% 碰撞；且 `hash and 0xFFFF == 1` 恰为 1004 == timeout id 会被误清。改折叠到 `[1006, 0x1FFFFF]`，与 1002/1004/1005 完全不重叠 | `offline/PlayerDownloadService.kt` |
+| **F-9**（P2） | `isFragmentCached` 用 `getKeys().contains(...)`，而 javap 实证 `getKeys()` 是 `new HashSet<>(contentIndex.getKeys())` —— **全量拷贝**。HLS 3000 分片 = 3000 次 `open()` = 3000 次全量拷贝（O(N²)），且 `synchronized` 与下载线程争 monitor。改 `isCached(uri, 0, -1)` 点查（javap 确认无单参重载，长度传 -1 时等价于纯 key 存在性判断） | `offline/OfflineStore.kt` |
+| **F-10**（P2） | **KDoc 与实现漂移**：`OfflineFirstDataSource` 仍写"按 DownloadIndex 的 `STATE_COMPLETED` 判完整离线"，而 R58 之后路由**完全不查 DownloadIndex**（`STATE_COMPLETED` 全仓零使用），实际是"尽力而为的本地优先 + 缺分片回源"。已把真实语义写进 KDoc 并说明为何不产生数据损坏 | `playback/OfflineFirstDataSource.kt` |
+| **F-17**（P2） | `downloads()` / `download()` 主线程同步读 SQLite：本次**只把契约写清楚**（KDoc 注明"同步磁盘 I/O，勿在主线程调"），彻底修需引入后台协程 + 状态回传，属 UI 层改造，不混在数据层对齐里 | `offline/OfflineStore.kt` |
+
+**门禁记录（本机，五道全绿，两变体分开验证）**：`assembleDebug` · `testDebugUnitTest`
+（**13 文件 133 用例 0 失败**）· `lintDebug`（**0 errors / 7 warnings**，87 条 baseline 精确匹配）·
+`assembleRelease`（**4,439,780 B**）· `assembleRelease -Pkernel=ijk`（**18,850,699 B**）。
+
+> **本批一个自查**：F-15 首版我写的是从 `binding.effectView.visibility` 反推滤镜态，
+> 既重复状态（`MainActivity` 已有 `effectEnabled` 这个单一真相源，本类 6 处其他判断都用它），
+> 又招来一条 `UseKtx` lint 警告（7 → 8 warnings）。改用 `effectEnabled` 后警告消失。
+> 这正是 §二 那个失效模式的另一个侧面：**新代码也会"自己造一个状态"而不复用既有的**。
+
+## 十五、迭代记录
 
 | 日期 | 变更 |
 |---|---|
@@ -464,5 +490,6 @@ B-8~B-13、C-8~C-12、F-5/F-6/F-9~F-17 等），以及 §八 的 13 项待验证
 | 2026-09-29 | 第二批修复落码（C-1 / C-2 / C-3 / C-4 / C-5 / E-03）+ 抽 `SessionPersistence` 纯函数 + 13 用例，测试 107→120，五道门禁全绿。**C-1 与 C-3 零改动被结构化收口兜住**；测试抓到本轮自己实现的 `isSourceChange` 漏洞 |
 | 2026-09-29 | 第三批修复落码（B-1 / B-2 / C-7 / B-3 / B-5 / B-6 / B-7），五道门禁全绿。**记下门禁操作教训**：`-Pkernel=ijk` 是全局属性，两变体必须分两次调用验证，否则 BUILD SUCCESSFUL 也不代表两道都跑了 |
 | 2026-09-29 | 第四批修复落码（C-6 / E-02 / E-04 / E-13 / E-14）+ 抽 `AbLoop` 纯函数 + 10 用例，测试 120→130，五道门禁全绿。**E-04 拒绝凭印象写镜像地址**（本机无法验证镜像布局，腾讯镜像返回 400），改为源可配置 + 失败可诊断 |
-| 2026-09-29 | R63 记账（CHANGELOG/ROADMAP/04/09/learning README/主 README/99）**+ 工程约定新增三条**：修复前自检两问（①同族入口/出口还有哪些 ②主场景下真生效了吗）· 不变量收进唯一写入口 · 声称做过的事必须能一键复现。核心产出从"报告里的一段分析"提升为**可被下一个人遵守的约定** |
+| 2026-09-29 | R63 记账（CHANGELOG/ROADMAP/04/09/learning README/主 README/99）**+ 工程约定新增三条**：修复前自检两问（①同族入口/出口还有哪些 ②主场景下真生效了吗）· 不变量收进唯一写入口 · 声称做过的事必须能一键复现 |
 | 2026-09-29 | 第五批修复落码（B-8 ~ B-13，内核层契约一致性 6 条），测试 130→133，五道门禁全绿 |
+| 2026-09-29 | 第六批修复落码（离线与渲染长尾 12 条：F-5/F-6/F-8~F-17），五道门禁全绿。**自查**：F-15 首版从 view 可见性反推滤镜态而非复用 `effectEnabled`，重复状态且引入一条 lint 警告，已改 |

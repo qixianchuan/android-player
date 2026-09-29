@@ -367,6 +367,19 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     // 视频比例切换（V0.5）：循环 resizeMode，Tip 实时反馈当前模式
     override fun onCycleResizeMode() {
+        // R63 F-15：滤镜开启时不接受比例切换。EffectRenderView 是裸 GLSurfaceView，
+        // computeFitScale() 硬编码 FIT（09 §三 的能力表已记载"滤镜管线只支持 FIT"），
+        // 而滤镜态下 binding.playerView 是 GONE——原先这里改的是一个**不可见视图的属性**，
+        // 随后还弹"已切换为填充"的 toast 误导用户。属于"宣称的功能路径不通"
+        // （R45 方法论：看宣称的功能是否真的可达）。
+        //
+        // 用既有的 effectEnabled 单一真相源（本类 6 处其他判断都用它），而不是从
+        // effectView 的可见性反推——那既重复状态，又会因 effectView 在某些路径下
+        // 可见性与 effectEnabled 不同步而判错（首次实现就是这么写的，还招来一条 UseKtx 警告）。
+        if (effectEnabled) {
+            android.widget.Toast.makeText(this, R.string.ratio_fixed_by_effect, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         val modes = intArrayOf(
             androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
             androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL,
