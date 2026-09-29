@@ -441,6 +441,11 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     private fun setState(newState: KernelState) {
         if (newState == currentState) return
         currentState = newState
+        // R63 B-12：ENDED 后停轮询（IjkPlayerKernel 早就这么做，media3/cast 原先不停）。
+        // 播完后 500ms Handler 循环继续对已完成的播放器取进度，是纯浪费。
+        // 注：断点不受影响——ENDED 时 position == duration，PlaybackPositionStore 的
+        // >95% 规则本就兜住；这是内核层的正确性问题，不是数据安全问题。
+        if (newState == KernelState.ENDED) stopPolling()
         listener?.onStateChanged(newState)
     }
 

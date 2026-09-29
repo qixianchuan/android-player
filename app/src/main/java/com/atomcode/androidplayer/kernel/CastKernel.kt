@@ -39,7 +39,13 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) listener?.onStateChanged(KernelState.PLAYING)
+            // R63 B-9：改走 emitState，不再绕过 Media3EventBridge.stateOf 直发状态。
+            // 原实现直发 PLAYING，而同一个文件的 emitState 注释恰恰宣称"映射必须与
+            // media3 内核同源"——这条自造路径同时造成与 onPlaybackStateChanged(READY)
+            // 的**重复**派发（投屏起播时 UI 收到两次 PLAYING，而 MainActivity 每次
+            // onSessionStateChanged 都会跑 pipController.update）。
+            // 回调签名没有 playbackState 参数，用 castPlayer.playbackState 读当前值。
+            emitState(castPlayer.playbackState)
         }
 
         // R62：投屏连播换项必须派发——会话层的 currentMediaId/旧项断点落盘/AB 重置
@@ -61,8 +67,24 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
     private fun emitState(playbackState: Int) {
         // R54：复用 Media3EventBridge.stateOf——原手写映射把 READY+!playWhenReady 映成
         // READY（缺 PAUSED），CastPlayer 本就是 Player 实现，映射必须与 media3 内核同源
-        listener?.onStateChanged(Media3EventBridge.stateOf(playbackState, castPlayer.playWhenReady))
+        // R63 B-9：补 PREPARING。CastKernel 走 prepare() 时原本不发 PREPARING，
+        // 而 Media3ControllerKernel.doPrepare 与 IjkPlayerKernel.doPrepare 都显式发。
+        // 同一个 KernelState.PREPARING 三家有两家有一家没有，UI 侧对"准备中"的表现不一致。
+        if (playbackState == Player.STATE_IDLE && !prepared) {
+            listener?.onStateChanged(KernelState.PREPARING)
+            return
+        }
+        val mapped = Media3EventBridge.stateOf(playbackState, castPlayer.playWhenReady)
+        listener?.onStateChanged(mapped)
+        // R63 B-12：ENDED 后停轮询（IjkPlayerKernel 早就这么做，media3/cast 不停）。
+        // 播完后 500ms Handler 循环继续对已完成的播放器取进度，是纯浪费。
+        // 注：断点不受影响——ENDED 时 position == duration，PlaybackPositionStore 的
+        // >95% 规则本就兜住；这是内核层的正确性问题，不是数据安全问题。
+        if (mapped == KernelState.ENDED) stopPolling()
     }
+
+    /** R63 B-9：是否已 prepare 过（用于区分"还没开始的 IDLE"与"播完的 IDLE"） */
+    private var prepared = false
 
     // —— KernelPlayer：生命周期 ——
 
@@ -76,14 +98,26 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
         castPlayer.prepare()
         castPlayer.play()
         startPolling() // R54
+        // R63 B-9：Cast 侧补 PREPARING。走 setMediaItem 会让 CastPlayer 回到 STATE_IDLE，
+        // 若不先置 prepared 标志，随后的 STATE_IDLE 回调会被 emitState 当成"还在准备"。
+        prepared = true
+        listener?.onStateChanged(KernelState.PREPARING)
     }
 
     override fun release() {
-        stopPolling() // R54
+        // R63 B-8：补幂等门卫，与另两内核对齐。原先二次调用会对已 release 的
+        // CastPlayer 再调一次 release()——当前会话层 release 后即置 null 所以不可达，
+        // 但作为可选扩展接口的实现，任何持有引用的未来调用方都会踩。
+        if (released) return
+        released = true
+        stopPolling() // R54；R63 B-12：ENDED 也会停，见 onStateChanged
         castPlayer.removeListener(playerListener)
         castPlayer.release()
         listener = null
     }
+
+    /** R63 B-8：释放幂等标志 */
+    private var released = false
 
     // —— KernelPlayer：控制 ——
 
@@ -170,6 +204,7 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
         state.setToPlayer(castPlayer)
         // setToPlayer 只恢复状态不触发加载；playWhenReady 已随状态恢复，prepare 即按语义起播
         castPlayer.prepare()
+        prepared = true // R63 B-9：同 prepare()，转移路径也要标已 prepare
         startPolling() // R62：转移路径不走 prepare()，不补轮询则进度条冻结/AB 失效/断点不落盘（R54 同果）
         return true
     }

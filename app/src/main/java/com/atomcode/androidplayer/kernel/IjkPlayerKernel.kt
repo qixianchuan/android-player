@@ -66,6 +66,9 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     // R50：是否曾 prepared 成功——prepared 前时长恒未知，不允许据此判直播（R47 核心语义）
     private var preparedOnce = false
 
+    // R63 B-8：释放幂等标志，与 Media3ControllerKernel 对齐（release 二次调用直接早退）
+    private var released = false
+
     private var state: KernelState = KernelState.IDLE
         set(value) {
             field = value
@@ -267,6 +270,15 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
                 } catch (_: IllegalStateException) {
                 }
             }
+            // R63 B-11：循环同理——ijk 的 "loop" 是 prepare 期读取的 option，运行期 setOption
+            // 不生效，且原实现既不记忆也不重投（对照上面 lastSpeed 的 R54 处理），是纯 no-op。
+            // 按 lastSpeed 同款模式记忆 + onPrepared 重投，让三内核的 setLooping 契约真正对齐。
+            if (lastLoop) {
+                try {
+                    p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "loop", 1)
+                } catch (_: IllegalStateException) {
+                }
+            }
             startPolling()
         }
 
@@ -277,11 +289,22 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     }
 
     override fun release() {
-        mainHandler.post {
-            releasePlayer()
-            state = KernelState.IDLE
-            listener = null
-        }
+        // R63 B-8：统一为「幂等 + 同步释放 + 不再派 IDLE」，与另两内核对齐。
+        // 原实现三处不一致：
+        // ① 派发 IDLE（state = IDLE 先于 listener = null）—— 而另两内核都不派。
+        //    更糟的是 PlayerControllerView.updatePlayPauseIcon 对 IDLE 的处理是
+        //    `state == IDLE && host.kernelRef.isPlaying` —— 旧内核迟到的 IDLE 会拿
+        //    **新**内核的 isPlaying 去决定图标方向。
+        // ② 异步 post —— 旧实例在 post 窗口内仍持有 listener = session，native 回调
+        //    （onError / onCompletion / onPrepared）到达就切源后弹一条无关的"播放失败"Toast。
+        //    本类全部 release() 调用方都在主线程（PlaybackSession.releaseKernel ←
+        //    playUrl / playPlaylist / castToCurrentStream / Activity onStop·onDestroy），
+        //    所以同步释放是安全的，顺带把那个窗口关掉。
+        // ③ 无 released 门卫 —— 与 Media3ControllerKernel 不对称。
+        if (released) return
+        released = true
+        releasePlayer()
+        listener = null
     }
 
     private fun releasePlayer() {
@@ -423,7 +446,19 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     }
 
     override fun setLooping(loop: Boolean) {
-        player?.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "loop", if (loop) 1 else 0)
+        // R63 B-11：补上身份守卫与异常防护——原实现是全文件唯一一处既无 `player !== p`
+        // 守卫、又无 try/catch 的 native 调用（play/pause/seekTo/setSpeed 全都有）。
+        // ijk 实例已被 release 后调 setOption 会命中已释放的 native 句柄。
+        // 同时记忆该值，由 onPrepared 重投（ijk 的 loop 是 prepare 期 option，运行期设无效）。
+        lastLoop = loop
+        val p = player ?: return
+        mainHandler.post {
+            if (player !== p) return@post
+            try {
+                p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "loop", if (loop) 1 else 0)
+            } catch (_: IllegalStateException) {
+            }
+        }
     }
 
     // —— KernelPlayer：查询 ——
@@ -444,7 +479,12 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
 
     override val durationMs: Long
         get() = try {
-            player?.duration ?: 0L
+            // R63 B-10：补 coerceAtLeast(0)。ijk 的 getDuration() 未就绪/直播时返回
+            // TIME_UNSET = **-1**，而 Media3ControllerKernel 与 CastKernel 都已
+            // coerceAtLeast(0L)——ijk 单方面破坏"未知即 0"的隐含契约。
+            // 当前所有消费方都有 `> 0` 守卫，暂无用户可见破坏，但未来任何新消费方
+            // 只要写成 `durationMs != 0L` 就会踩。一行改动零风险。
+            (player?.duration ?: 0L).coerceAtLeast(0L)
         } catch (_: IllegalStateException) {
             0L
         }
@@ -561,6 +601,9 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     }
 
     private var lastSpeed = 1.0f
+
+    // R63 B-11：loop option 是 prepare 期读取，须记忆并由 onPrepared 重投（同 lastSpeed）
+    private var lastLoop = false
 
     // —— 内部：ijk 离散回调 → KernelState 状态机（对照 Media3EventBridge 的 Media3 版） ——
 

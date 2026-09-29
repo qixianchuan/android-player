@@ -437,7 +437,25 @@ cache paths 已含 `~/.gradle/wrapper`）。
 **剩余未修**：报告 §五 的 38 条 P2（其中 E-06/E-08/E-09/E-10/E-11/E-12/E-15/E-16/E-17、
 B-8~B-13、C-8~C-12、F-5/F-6/F-9~F-17 等），以及 §八 的 13 项待验证（多数需真机 / Gitee 页面）。
 
-## 十三、迭代记录
+### 第五批 · 内核层契约一致性（已落码，2026-09-29）
+
+> 全部是 B 批的 P2，本质是**同一个根因**：三内核对 `KernelPlayer` 契约的履约各不相同。
+
+| 编号 | 改动 | 文件 |
+|---|---|---|
+| **B-8**（P2） | `release()` 语义三重不一致，统一为「幂等 + 同步 + 不再派 IDLE」：ijk 补 `released` 门卫并**去掉 `mainHandler.post`**（所有调用方都在主线程，同步释放顺带关掉"旧实例在 post 窗口内回调 `onError` → 切源后弹无关 Toast"的窗口）、去掉 IDLE 派发；cast 补 `released` 门卫。去掉 IDLE 的理由：`PlayerControllerView.updatePlayPauseIcon` 对 IDLE 的处理是 `state == IDLE && host.kernelRef.isPlaying`——**旧内核迟到的 IDLE 会拿新内核的 isPlaying 决定图标方向** | `kernel/IjkPlayerKernel.kt`、`CastKernel.kt` |
+| **B-9**（P2） | 状态派发三处不一致：cast 的 `onIsPlayingChanged` 改走 `emitState`（原先绕过 `Media3EventBridge.stateOf` 直发 PLAYING，而同文件注释恰恰宣称"映射必须同源"——这条自造路径还与 `onPlaybackStateChanged(READY)` 重复派发）；cast 的 `prepare` / `importTransferState` 补 `PREPARING`（原先 cast 侧从不发这个态，另两家都发） | `kernel/CastKernel.kt` |
+| **B-10**（P2） | ijk `durationMs` 补 `coerceAtLeast(0L)`：ijk `getDuration()` 未就绪返回 **-1**，而另两内核早已归零——ijk 单方面破坏"未知即 0"的隐含契约 | `kernel/IjkPlayerKernel.kt` |
+| **B-11**（P2） | ijk `setLooping` 是纯 no-op：补身份守卫 + try/catch（它是全文件**唯一**既无 `player !== p` 守卫又无 try/catch 的 native 调用），并照 `lastSpeed`（R54）的模式**记忆 + onPrepared 重投**——ijk 的 loop 是 prepare 期 option，运行期设无效且原实现不记忆 | `kernel/IjkPlayerKernel.kt` |
+| **B-12**（P2） | 轮询生命周期：media3 与 cast 补 `ENDED → stopPolling()`（ijk 早这么做）。播完后 500ms Handler 循环继续对已完成的播放器取进度。**断点不受影响**（ENDED 时 position == duration，`>95%` 规则本就兜住），这是内核层的正确性问题而非数据安全问题 | `Media3ControllerKernel.kt`、`CastKernel.kt` |
+| **B-13**（P2） | `Media3EventBridge` 链尾的 `ERROR_CODE_IO_UNSPECIFIED -> NETWORK` 是**死分支**（`isNetworkCause` 在更早处已命中）。**不重排顺序**（那会改变"真实网络异常被归为 DECODE"等既有行为），而是删掉死分支、把意图写成注释，并**新增 3 条用例把意图钉住**：带 IOException cause → NETWORK；不带 → UNKNOWN；`UNSUPPORTED` 分类在 media3 侧不可达（只有 ijk 产出）这一事实显式记录 | `kernel/Media3EventBridge.kt` + 测试 |
+
+**门禁记录（本机，五道全绿，两变体分开验证）**：`assembleDebug` · `testDebugUnitTest`
+（**13 文件 133 用例 0 失败**，`Media3EventBridgeTest` 6→9）· `lintDebug`
+（0 errors / 7 warnings，87 条 baseline 精确匹配）· `assembleRelease`（**4,439,336 B**）·
+`assembleRelease -Pkernel=ijk`（**18,850,259 B**）。
+
+## 十四、迭代记录
 
 | 日期 | 变更 |
 |---|---|
@@ -445,4 +463,6 @@ B-8~B-13、C-8~C-12、F-5/F-6/F-9~F-17 等），以及 §八 的 13 项待验证
 | 2026-09-29 | 第一批修复落码（F-1 / F-7 / F-2 / F-4 / F-3 / B-4），五道门禁全绿，lint baseline 无失配 |
 | 2026-09-29 | 第二批修复落码（C-1 / C-2 / C-3 / C-4 / C-5 / E-03）+ 抽 `SessionPersistence` 纯函数 + 13 用例，测试 107→120，五道门禁全绿。**C-1 与 C-3 零改动被结构化收口兜住**；测试抓到本轮自己实现的 `isSourceChange` 漏洞 |
 | 2026-09-29 | 第三批修复落码（B-1 / B-2 / C-7 / B-3 / B-5 / B-6 / B-7），五道门禁全绿。**记下门禁操作教训**：`-Pkernel=ijk` 是全局属性，两变体必须分两次调用验证，否则 BUILD SUCCESSFUL 也不代表两道都跑了 |
-| 2026-09-29 | 第四批修复落码（C-6 / E-02 / E-04 / E-13 / E-14）+ 抽 `AbLoop` 纯函数 + 10 用例，测试 120→130，五道门禁全绿。**E-04 拒绝凭印象写镜像地址**（本机无法验证镜像布局，腾讯镜像返回 400），改为源可配置 + 失败可诊断；累计已修 **4 P0 + 15 P1 + 2 P2** |
+| 2026-09-29 | 第四批修复落码（C-6 / E-02 / E-04 / E-13 / E-14）+ 抽 `AbLoop` 纯函数 + 10 用例，测试 120→130，五道门禁全绿。**E-04 拒绝凭印象写镜像地址**（本机无法验证镜像布局，腾讯镜像返回 400），改为源可配置 + 失败可诊断 |
+| 2026-09-29 | R63 记账（CHANGELOG/ROADMAP/04/09/learning README/主 README/99）**+ 工程约定新增三条**：修复前自检两问（①同族入口/出口还有哪些 ②主场景下真生效了吗）· 不变量收进唯一写入口 · 声称做过的事必须能一键复现。核心产出从"报告里的一段分析"提升为**可被下一个人遵守的约定** |
+| 2026-09-29 | 第五批修复落码（B-8 ~ B-13，内核层契约一致性 6 条），测试 130→133，五道门禁全绿 |
