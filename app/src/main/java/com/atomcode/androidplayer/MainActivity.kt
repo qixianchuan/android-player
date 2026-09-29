@@ -352,16 +352,27 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     // 外挂字幕选择（07 专题四）：打开系统文件选择器，支持 SRT/WebVTT
     override fun onPickSubtitle() {
-        // R63 E-11：显式设置 EXTRA_MIME_TYPES。
-        // ActivityResultContracts.OpenDocument.launch 的入参是 **type**（单个 MIME 字符串），
-        // `arrayOf(...)` 这个 Kotlin 写法会被拼成 "application/x-subrip" + 逗号分隔的串去 setType，
-        // 而系统文件选择器对未知 type 的兜底行为是**放宽成 text/*** —— 于是 .ass/.ssa 也会被带回来。
-        // 而 resolveSubtitleMime 对 .ass/.ssa **有意返回 null**（R57 的决定：本项目只支持 SRT/WebVTT），
-        // 于是"选中了字幕但 MIME 为 null"，Media3 只能靠内容探测，多字幕场景下类型判断会失准。
+        // R63 E-11 **复核后改判**：原报告的判断错了，javap 打脸（见下方长注释）。
         //
-        // EXTRA_MIME_TYPES 是"type 之外的补充列表"（type 本身仍会作为通配上限参与匹配），
-        // 设为空数组即表示"只要 type 匹配"，而 type 用 "text/*" 兜住各 ROM 的宽松识别。
-        subtitlePicker.launch(arrayOf(SUBTITLE_MIME_FILTER))
+        // 【事实】androidx.activity 1.8.0 的 `OpenDocument`：
+        //   public class OpenDocument extends ActivityResultContract<String[], Uri>
+        //   createIntent(): putExtra(EXTRA_MIME_TYPES, input); setType("*/*");
+        // 两个要点：
+        //  1. 入参**本来就是** `Array<String>`，不是"单个 type"。原来 `arrayOf(...)` 的写法是对的。
+        //  2. `setType("*/*")` 是**无条件的**——不管数组里是什么，type 恒为 `*/*`，
+        //     过滤完全由 EXTRA_MIME_TYPES 承担。所以"type 变通配导致选目录"这个担心不存在。
+        //
+        // 【原结论作废】R63 报告里"传数组会退化成逗号串 / 系统对未知 type 兜底放宽成 text/*"
+        // 两句都是当时**没查框架源码**就写的推断，与字节码不符。
+        //
+        // 【E-11 剩下的真问题】只有一条且方向相反：原列表
+        // (x-subrip / text/vtt / text/plain) **漏了 .ass/.ssa 的 MIME**。
+        // 多数 ROM 把 .ass 报成 `text/x-ssa`（也有报 text/plain 的），漏报时选不中。
+        // 注意 R57 有意让 resolveSubtitleMime 对 .ass/.ssa 返回 null（本项目只播 SRT/WebVTT），
+        // 与"选不选得到"是两件事：列表要能选到，解析再按支持度拒绝。
+        //
+        // 【教训】"框架这么写会不会退化"必须 javap 看字节码，不能靠印象写进报告再照着改。
+        subtitlePicker.launch(SUBTITLE_MIME_TYPES)
     }
 
     /** 流类型识别（R33 收口到 util/StreamTypes，纯逻辑可单测） */
@@ -1033,7 +1044,23 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // —— 由 resolveSubtitleMime 决定是否接受（它对 .ass/.ssa 返回 null，属有意为之）。
         // 注：这里刻意用行注释而不是 KDoc —— 注释正文里含 "text/*" 字面量，
         // 放进块注释时极易与相邻的 "*/" 组合出提前终止（本轮就踩过一次）。
-        private const val SUBTITLE_MIME_FILTER = "text/*"
+        /**
+ * 外挂字幕在系统文件选择器里要能选到的 MIME 列表（R63 E-11 复核后收口）。
+ *
+ * 注意这跟"本项目能不能播"是两件事：这里只管**让选得中**，
+ * 选回来之后仍由 `resolveSubtitleMime` 按 R57 的决定拒绝 .ass/.ssa（只播 SRT/WebVTT）。
+ *
+ * - `application/x-subrip` —— .srt 的事实标准（未在 IANA 注册，但各家都这么报）
+ * - `text/x-ssa` —— .ass/.ssa 的通行 MIME，**R63 补上**（原列表漏了它）
+ * - `text/vtt` —— WebVTT
+ * - `text/plain` —— 部分 ROM 把 .srt/.ass 当纯文本报
+ */
+private val SUBTITLE_MIME_TYPES = arrayOf(
+    "application/x-subrip",
+    "text/x-ssa",
+    "text/vtt",
+    "text/plain",
+)
 
         private const val REQ_PERMISSION = 1001
         private const val REQ_NOTIFICATION = 1002

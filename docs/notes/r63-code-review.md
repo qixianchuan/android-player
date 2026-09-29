@@ -15,7 +15,7 @@
 | C 会话/数据/播放 | **有阻断项**，断点链路 | 3 | 4 | 5 |
 | D 离线/渲染/预览/音频 | **有阻断项（R62 修出来的）** | 1 | 3 | 13 |
 | E UI/配置/CI/测试网 | **有阻断项**，R62 的 P0 与门禁实证为绿 | 0 | 3 | 13 |
-| **合计（已跨批去重）** | | **4** | **16** | **38** |
+| **合计（已跨批去重）** | 七批跑完 → 4/16 全销，P2 销 37（余 C-9 决策结清；另有 E-10 经查证为误报、E-11 改判后只补 `text/x-ssa`） | **4 ✅** | **16 ✅** | **37/38** |
 
 **四道门禁本机实测（全部实跑，非 UP-TO-DATE 空跑）**：
 
@@ -529,7 +529,7 @@ B-8~B-13、C-8~C-12、F-5/F-6/F-9~F-17 等），以及 §八 的 13 项待验证
 | **E-07**（P2） | 缓存占用显示永远停在 onCreate 快照（"缓存：0MB"常驻）。`loadHistory()` 顺带刷新——`currentSizeBytes()` 是 O(1) 增量记账 | `MainActivity.kt` |
 | **E-08**（P2） | 截图菜单项**无能力探测**（`saveScreenshot` 内部要求 API ≥ Q），API 24~28（minSdk 就是 24）点它必失败。按同文件 EQ 的 `kernel is Media3ControllerKernel` 同款套路加探测 | `ui/PlayerDialogs.kt` |
 | **E-09**（P2） | 下载"暂停/恢复"是 media3 的**全局**指令（`sendPauseDownloads` 作用全部任务），对话框却按单个任务弹。改文案为"全部暂停/全部恢复" + 菜单里显式说明影响范围 | `MainActivity.kt` + `strings.xml` |
-| **E-11**（P2） | 字幕选择把 `arrayOf(mime...)` 当 type 传入（`OpenDocument.launch` 的入参是**单个** type 字符串），系统对未知 type 放宽成 `text/*` → `.ass/.ssa` 被带回来，而 `resolveSubtitleMime` 对它们**有意返回 null**。改用 `SUBTITLE_MIME_FILTER = "text/*"` 显式声明 | `MainActivity.kt` |
+| **E-11**（P2） | 字幕选择 `arrayOf(mime...)` 使 type 退化。~~`OpenDocument.launch` 入参是**单个** type 字符串，多类型会走系统对未知 type 的兜底放宽成 `text/*`，导致 `.ass/.ssa` 被带回来而 `resolveSubtitleMime` 对它们**有意返回 null**~~ → **javap 证伪，已改判**（见文末「两条误判」表）。真正的缺口方向相反：列表**漏了 `text/x-ssa`**（.ass/.ssa 的通行 MIME），已补进 `SUBTITLE_MIME_TYPES` 并写全 KDoc | `MainActivity.kt` |
 | **E-12**（P2） | Android 14 选"仅部分照片"时回调 `grantResults` 是 **DENIED** 但已授予 `READ_MEDIA_VISUAL_USER_SELECTED` → 列表不刷新。回调判定改走 `hasReadPermission()` | `MainActivity.kt` |
 | **E-06**（P2） | TV banner 尺寸单位错：官方规格是 **320×180 像素**（xhdpi），原声明 `320dp` 在 xhdpi 下实际是 640×360，launcher 缩放后发虚。改 `160dp × 90dp`（xhdpi 下正好 320×180），顺带消掉 lint 的 VectorRaster | `drawable/tv_banner.xml` |
 | **E-15**（P2） | `.github/workflows/build.yml` 是**死配置**（远端在 Gitee）但 R62 只改了版本号、留下三处漂移。对齐到主门禁（build-tools 35.0.0 / 缓存补 wrapper+`~/.m2` / **补门禁五**），并在文件头显式标注"死配置 + 与谁同源" | `.github/workflows/build.yml` |
@@ -569,6 +569,39 @@ mipmap/ic_launcher
 manifest: android:icon = @0x7f0f0000（mipmap/ic_launcher）
 ```
 
+### 销项覆盖率（七批跑完，2026-09-29 终核）
+
+| 分级 | 总数 | 已销 | 未销 |
+|---|---|---|---|
+| **P0** | 4 | **4（100%）** | 0 |
+| **P1** | 16 | **16（100%）** | 0 |
+| **P2** | 38 | **37** | 1（**C-9**，见下） |
+| 合计 | 58 | **57** | 1 |
+
+**C-9（`safeKey` 32 位 hashCode 碰撞）—— 决定不改，改记决策。**
+理由与代价已写进 `PlaybackPositionStore.safeKey` 的 KDoc（防下轮再当新问题提）：
+
+- **碰撞概率**：生日悖论下 2^32 桶的 50% 碰撞点约在 7.7 万条；本项目媒体条目量远低于此，
+  且没有批量导入 URL 的路径。
+- **改 SHA-1/MD5 的代价大于收益**：key 一变，**存量断点与历史全部读不到**
+  （不迁移 = 数据丢失；迁移 = 要写一次性双读 + 清理代码）。为一个到不了的概率付这个代价不划算。
+- **真发生时可自愈**：从播放历史重新选中即可（`meta` 里存了完整 mediaId）。
+- **触发改判的条件**：出现单次 > 1 万条 URL 的批量导入场景。届时正确做法是**换存储**
+  （Room / SQLite），而不是换哈希函数——那时 key 空间、前缀兼容、查询索引三个问题会一起出现。
+
+**两条误判的共同根因：凭印象写，没查证。**
+
+| 编号 | 原判断 | 证伪方式 | 真相 |
+|---|---|---|---|
+| **E-10** | 预加载与播放不同源 → 重复下载 | 读 `PlaybackService.kt:57-59` | R32b 早已接 `OfflineFirstDataSourceFactory`，本来同源 |
+| **E-11** | `arrayOf(mime...)` 让 type 退化 | `javap -p -c` AndroidX 1.8.0 | `ActivityResultContract<String[], Uri>`，入参**就是**数组；`setType("*/*")` 无条件，过滤全靠 `EXTRA_MIME_TYPES`。真缺口是漏 `text/x-ssa` |
+
+56 条发现里 2 条（≈3.6%）是"没查就写"的代价。完整误判过程与教材见 `05-在线测试与实验方案.md` §5.5.5。
+**这条本身就是"同族路径漏网"之外的第二个失效模式：凭印象写进文档的判断，会被下一个人当既成事实照着改。**
+
+**剩余工作只剩 §八 的 13 项待验证**（多数需真机 / Gitee 流水线页面 / AOSP 源码），
+不再有未修的代码缺陷。
+
 ## 十八、迭代记录
 
 | 日期 | 变更 |
@@ -581,4 +614,4 @@ manifest: android:icon = @0x7f0f0000（mipmap/ic_launcher）
 | 2026-09-29 | R63 记账（CHANGELOG/ROADMAP/04/09/learning README/主 README/99）**+ 工程约定新增三条**：修复前自检两问（①同族入口/出口还有哪些 ②主场景下真生效了吗）· 不变量收进唯一写入口 · 声称做过的事必须能一键复现 |
 | 2026-09-29 | 第五批修复落码（B-8 ~ B-13，内核层契约一致性 6 条），测试 130→133，五道门禁全绿 |
 | 2026-09-29 | 第六批修复落码（离线与渲染长尾 12 条：F-5/F-6/F-8~F-17），五道门禁全绿。**自查**：F-15 首版从 view 可见性反推滤镜态而非复用 `effectEnabled`，重复状态且引入一条 lint 警告，已改 |
-| 2026-09-29 | 第七批修复落码（UI 与数据层长尾 14 条：C-8~C-12 / E-05~E-09 / E-11 / E-12 / E-06 / E-15~E-17），测试 133→134，**lint 归零（7 warnings → 0）**。**E-10 经复核为误报**（R32b 已修，报告漏读上下文），已记入本节避免下轮重查。三次返工：①C-12 连带改了显示名，被既有测试抓出 ②块注释里 `text/*` 字面量致 `companion object` 解析失败 ③C-11 测试断言点从"读后"移到"写后"并补反向守卫 |
+| 2026-09-29 | 第七批修复落码（UI 与数据层长尾 14 条：C-8~C-12 / E-05~E-09 / E-11 / E-12 / E-06 / E-15~E-17），测试 133→134，**lint 归零（7 warnings → 0）**。**E-10 复核为误报**（R32b 早已接 `OfflineFirstDataSourceFactory`）。**收尾复核又抓出 E-11 判错并改判**——javap 实证 `OpenDocument extends ActivityResultContract<String[], Uri>` 且 `createIntent` 无条件 `setType("*/*")`、数组原样进 `EXTRA_MIME_TYPES`，原报告"多类型退化成逗号串/系统兜底放宽"两条均不成立；真缺口是漏了 `text/x-ssa`，已补进 `SUBTITLE_MIME_TYPES`（含完整 KDoc 记录误判全过程，教材进 05 §5.5.5）。C-11 改自动递归目录 / E-12 加"本批次已加载但权限授予不全"兜底 |

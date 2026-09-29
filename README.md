@@ -9,8 +9,8 @@
   （lint 门禁转绿、5 个 P0 修复、release 包 18.0MB → 4.2MB −76%），R58 独立二审收口，
   R59 官方投屏状态转移（PlayerTransferState 全队列/速度/轨道），R60 应用内崩溃日志查看器；
   R61 候选池快查后**规划转向质量阶段**（真机回归 + 混淆开启回归优先），R62 全仓重审
-  （1 P0 + 13 P1 + 18 P2 全部销项，含 CI 门禁五 `-Pkernel=ijk`），R63 四批走查
-  （4 P0 + 16 P1 + 38 P2 → **4 P0 全销 / 15 P1 销**）；当前测试 **13 文件 134 用例**
+  （1 P0 + 13 P1 + 18 P2 全部销项，含 CI 门禁五 `-Pkernel=ijk`），R63 七批走查
+  （4 P0 + 16 P1 + 38 P2 → **4 P0 + 16 P1 全销 / P2 销 37**）；当前测试 **13 文件 134 用例**，lint **0 errors / 0 warnings**
   > 注意：文档里的 `V1.1~V2.0`（如"V1.8 遗留收口"）是**路线图版本段**，与应用版本号
   > （`versionName` / git tag）不是一回事，别混用——R51 走查时就在这里写错过一次。
 ## 功能现状
@@ -50,7 +50,7 @@ docs/
 │   ├── r43-compose-decision.md   # Compose 迁移决策=暂缓 + 复评条件
 │   ├── r45-code-review.md        # R45 全仓走查（4 类修复 + 未修复项）
 │   ├── r62-full-review.md       # R62 全仓重审 5 批（1 P0 + 13 P1 + 18 P2 逐项销账）
-│   ├── r63-code-review.md      # R63 四批走查（4 P0 + 16 P1 + 38 P2，4 P0 全销）+ 同族路径漏网失效模式
+│   ├── r63-code-review.md      # R63 七批销项（4 P0+16 P1 全销 / P2 销 37）+ 同族路径漏网失效模式
 │   ├── v0.5-pitfalls.md / v0.8-search-notes.md / release.md
 └── learning/           # 学习与规划主线
     ├── README.md               # 学习总览：方法论 + 循环工作模式 + 索引

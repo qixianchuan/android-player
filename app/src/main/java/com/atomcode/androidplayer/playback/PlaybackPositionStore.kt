@@ -91,8 +91,19 @@ class PlaybackPositionStore(context: Context) {
 
     /**
      * mediaId 可能是任意字符串（content Uri / http URL），直接做 prefs key 不可靠，
-     * 用其哈希的十六进制形式。哈希碰撞在本场景（同设备少量记录）可接受。
+     * 用其哈希的十六进制形式（前缀 pos_ 避免与收藏等其他键冲突）。
+     *
+     * R63 C-9 决策：**维持 32 位 hashCode，不改**。理由与代价记在这里，避免下轮再当新问题提：
+     * - **碰撞概率**：生日悖论下 2^32 桶的 50% 碰撞点约在 7.7 万条。本项目的媒体条目量
+     *   （本地库 + 播放历史）远低于此，也没有批量导入 URL 的路径。
+     * - **改用 SHA-1/MD5 的代价大于收益**：key 一变，**存量断点与历史全部读不到**
+     *   （不迁移就是数据丢失，迁移则要写一次性双读 + 清理代码）。
+     * - **真发生时用户可自愈**：从播放历史重新选中视频即可（meta 里存了完整 mediaId）。
+     * - 若将来出现批量导入（触发条件：单次 > 1 万条 URL），正确做法是**换存储**
+     *   （Room / SQLite）而不是换哈希函数 —— 那时 key 空间、前缀兼容、查询索引
+     *   三个问题会一起出现，只换一个函数解决不了。
      */
+
     private fun safeKey(mediaId: String): String = "pos_" + Integer.toHexString(mediaId.hashCode())
 
     companion object {
