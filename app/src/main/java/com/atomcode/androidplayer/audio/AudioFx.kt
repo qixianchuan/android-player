@@ -68,7 +68,7 @@ object AudioFx {
     /**
      * R62：UI 侧安全入口——缓存的引擎可能已被 native 端死亡（checkStatus 在
      * numberOfBands/bandLevelRange 查询时抛 RuntimeException 崩主线程）。自检失败时
-     * 静默丢弃旧引擎并重建一次；仍失败返回 null 供调用方降级提示。
+     * 静默丢弃旧引擎并重建一次；仍失败返回 null 供调用方降级。
      */
     fun safeEngine(context: Context): Equalizer? {
         val cached = engine(context) ?: return null
@@ -76,11 +76,48 @@ object AudioFx {
             cached.numberOfBands // 轻量自检（内部 checkStatus，死引擎在此抛）
             cached
         } catch (_: RuntimeException) {
-            synchronized(this) {
-                runCatching { cached.release() }
-                engine = null
-            }
+            dropEngine(cached)
             engine(context)
+        }
+    }
+
+    /** 丢弃已死的缓存引擎（只清"确实是我们手里这一个"，避免误清别人重建好的）。 */
+    private fun dropEngine(dead: Equalizer) {
+        synchronized(this) {
+            if (engine !== dead) return
+            runCatching { dead.release() }
+            engine = null
+        }
+    }
+
+    /**
+     * R63 F-3：**所有** Equalizer native 调用的唯一入口，调用方不再直接碰引擎。
+     *
+     * 为什么要这一层：R62 的 [safeEngine] 自检只覆盖 `numberOfBands` 一次，而自检通过
+     * **不代表后续调用安全**——引擎仍可能在自检之后死掉（AudioFlinger 重启、音频路由切换、
+     * PlaybackService 释放导致 audioSessionId 失效）。javap 实测 android-36：
+     * `getBandLevel` / `getBandLevelRange` / `getCenterFreq` / `getNumberOfBands` / `setBandLevel`
+     * 的 throws 子句完全相同（IllegalArgumentException/IllegalStateException/UnsupportedOperationException），
+     * `AudioEffect.getEnabled` / `setEnabled` 抛 IllegalStateException——
+     * 即**每一个入口都可能抛**，R62 之后 PlayerDialogs 里仍有 6 处裸调用（其中 1 处在
+     * 打开面板的第一个循环体内，是"打开面板第一秒就崩"的最短路径）。
+     *
+     * 失败语义与 [safeEngine] 一致：丢弃死引擎并用新引擎重试**一次**（getter/setter 都幂等，
+     * 重试安全）；仍失败返回 null，由调用方降级（静默忽略或提示"不支持"）。
+     */
+    fun <T> safeCall(context: Context, block: (Equalizer) -> T): T? {
+        val first = safeEngine(context) ?: return null
+        return try {
+            block(first)
+        } catch (_: RuntimeException) {
+            dropEngine(first)
+            val fresh = engine(context) ?: return null
+            try {
+                block(fresh)
+            } catch (_: RuntimeException) {
+                dropEngine(fresh)
+                null
+            }
         }
     }
 }

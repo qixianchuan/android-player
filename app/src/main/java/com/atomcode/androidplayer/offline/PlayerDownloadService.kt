@@ -107,9 +107,17 @@ class PlayerDownloadService : DownloadService(
 
     // R62：补上官方 PlatformScheduler（media3 1.11 无 SystemJobScheduler——javap 实证
     // scheduler 包只有 PlatformScheduler/Scheduler/Requirements*）——配合 sendAddDownloads
-    // 改 foreground=true 后，未完成任务在服务被系统停掉后能由 Job 重新驱动（旧实现返回
-    // null，后台停滞只能用户重进 App 手动重试；DownloadIndex 续传能力基类已具备，
-    // 缺的只是重启来源）
+    // 改 foreground=true，使系统在"需求未满足"时于后台驱动下载。
+    //
+    // R63 F-7 实证纠正（本段原注释把收益夸大了）：
+    // PlatformScheduler **不是"服务被杀后重启"的后备电源**。javap -c
+    // DownloadService$DownloadManagerHelper.updateScheduler() 的三条分支：
+    //     if (scheduler == null) return !isWaitingForRequirements;
+    //     if (!isWaitingForRequirements) { cancelScheduler(); return true; }
+    //     ... scheduler.schedule(...)
+    // 即 Job **只在 isWaitingForRequirements()==true（等网络/等存储）时才创建**；
+    // 联网正常下载走 cancelScheduler() 分支，系统里根本没有 Job，
+    // 对该主场景 R62 前后行为完全相同。若将来要"被杀后续传"，需改用 WorkManager。
     override fun getScheduler(): Scheduler = PlatformScheduler(this, SCHEDULER_JOB_ID)
 
     override fun getForegroundNotification(

@@ -372,21 +372,32 @@ class PlayerDialogs(
     /** 字幕样式面板（R21）：大小滑杆 + 颜色三选 + 背景开关，实时应用并持久化 */
     /** 均衡器（R19）：Equalizer 挂应用级 audioSessionId，逐频段 SeekBar */
     private fun showEqualizerDialog() {
-        // R62：改走 safeEngine（带死引擎自检重建）；快照查询包 runCatching——
-        // native 引擎已死时 bandLevelRange/numberOfBands 会抛 RuntimeException 崩主线程
-        val eq = AudioFx.safeEngine(activity)
-        val snapshot = eq?.let { e ->
-            runCatching {
-                val range = e.bandLevelRange // [min, max] milliBel，通常 -1500~1500
-                val numBands = e.numberOfBands.toInt()
-                Triple(e, range, numBands)
-            }.getOrNull()
-        }
-        if (snapshot == null) {
+        // R63 F-3：全部 native 调用收口到 AudioFx.safeCall——R62 的 runCatching 只包住
+        // bandLevelRange/numberOfBands 两处，其后 6 处（getEnabled/setEnabled/getCenterFreq/
+        // getBandLevel×2/setBandLevel）全是裸调用。javap 实测这些方法与自检方法抛同一批异常，
+        // 自检通过不代表后续安全（引擎可在自检后死于 AudioFlinger 重启/路由切换/session 失效），
+        // 而 getCenterFreq 就在打开面板的第一个循环体内 → "打开面板第一秒就崩"。
+        val range = AudioFx.safeCall(activity) { it.bandLevelRange } // [min, max] milliBel，通常 -1500~1500
+        val numBands = AudioFx.safeCall(activity) { it.numberOfBands.toInt() }
+        if (range == null || numBands == null) {
             toast(R.string.eq_unsupported)
             return
         }
-        val (eqSafe, range, numBands) = snapshot
+        val num = numBands
+
+        // 逐频段快照：任一频段读失败即整体放弃（引擎已死，后面再建 UI 也是错的）
+        data class Band(val index: Short, val freqMilliHz: Int, val levelMilliBel: Short)
+        val bands = ArrayList<Band>(num)
+        for (i in 0 until num) {
+            val idx = i.toShort()
+            val freq = AudioFx.safeCall(activity) { it.getCenterFreq(idx) } ?: run {
+                toast(R.string.eq_unsupported); return
+            }
+            val level = AudioFx.safeCall(activity) { it.getBandLevel(idx) } ?: run {
+                toast(R.string.eq_unsupported); return
+            }
+            bands.add(Band(idx, freq.toInt(), level))
+        }
 
         val container = android.widget.LinearLayout(activity).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -395,30 +406,33 @@ class PlayerDialogs(
 
         val enableSwitch = android.widget.Switch(activity).apply {
             text = activity.getString(R.string.eq_enable)
-            isChecked = eqSafe.enabled
-            setOnCheckedChangeListener { _, checked -> eqSafe.enabled = checked }
+            isChecked = AudioFx.safeCall(activity) { it.enabled } ?: false
+            setOnCheckedChangeListener { _, checked ->
+                // 失败静默忽略：引擎已死，用户无从处置，不该因此崩主线程
+                AudioFx.safeCall(activity) { eq -> eq.enabled = checked }
+            }
         }
         container.addView(enableSwitch)
 
-        for (band in 0 until numBands) {
-            val freqMilliHz = eqSafe.getCenterFreq(band.toShort())
-            val freqLabel = if (freqMilliHz >= 1_000_000) {
-                "${freqMilliHz / 1_000_000}kHz"
+        for (band in bands) {
+            val freqLabel = if (band.freqMilliHz >= 1_000_000) {
+                "${band.freqMilliHz / 1_000_000}kHz"
             } else {
-                "${freqMilliHz / 1000}Hz"
+                "${band.freqMilliHz / 1000}Hz"
             }
             val levelLabel = android.widget.TextView(activity).apply {
                 textSize = 12f
-                text = "$freqLabel  ${eqSafe.getBandLevel(band.toShort()).toInt() / 100}dB"
+                text = "$freqLabel  ${band.levelMilliBel.toInt() / 100}dB"
             }
             val seek = SeekBar(activity).apply {
                 max = range[1].toInt() - range[0].toInt()
-                progress = eqSafe.getBandLevel(band.toShort()).toInt() - range[0].toInt()
+                progress = (band.levelMilliBel.toInt() - range[0].toInt())
+                    .coerceIn(0, max)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
                         if (!fromUser) return
                         val level = (progress + range[0]).toShort()
-                        eqSafe.setBandLevel(band.toShort(), level)
+                        AudioFx.safeCall(activity) { eq -> eq.setBandLevel(band.index, level) }
                         levelLabel.text = "$freqLabel  ${level.toInt() / 100}dB"
                     }
 

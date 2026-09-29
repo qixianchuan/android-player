@@ -325,13 +325,27 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         val p = player ?: return
         mainHandler.post {
             if (player !== p) return@post // 同上：旧实例已 release，丢弃
-            if (state == KernelState.PLAYING) {
+            // R63 B-4：门卫从"只收 PLAYING"改为"native 可能正在跑的两个态"。
+            //
+            // 根因：ijk 的 MEDIA_INFO_BUFFERING_START/END 是**纯信息事件**——它们只改 state，
+            // 从不调 p.pause()/p.start()（本文件 :502-508 实证），所以 BUFFERING 期间
+            // **native 仍在出声**。旧门卫用 "state == PLAYING" 当 "native 在跑" 的代理，
+            // 于是 BUFFERING 期的合法暂停被静默吞掉：声音继续，而
+            // pendingPlayWhenReady 已被置 false → BUFFERING_END 把 state 映成 READY →
+            // 控制器按"非 PLAYING"显示播放图标 → **UI 与实际出声反向**，比单纯吞操作更糟。
+            //
+            // 为什么用白名单而不是黑名单：native 可能处于运行态的集合就是
+            // {PLAYING, BUFFERING}，白名单把这条不变量显式写出来，新增状态时会被迫表态。
+            if (state == KernelState.PLAYING || state == KernelState.BUFFERING) {
                 try {
                     p.pause()
                     state = KernelState.PAUSED
                 } catch (_: IllegalStateException) {
                 }
             }
+            // 其余态（IDLE/PREPARING/READY/PAUSED/ENDED）不调 native：
+            // 要么没有实例，要么 native 本来就没在跑——pendingPlayWhenReady=false 已兜住
+            // "稍后不要自动起播"（onPrepared / BUFFERING_END 都读它）。
         }
     }
 

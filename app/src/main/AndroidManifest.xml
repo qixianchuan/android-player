@@ -81,11 +81,32 @@
             </intent-filter>
         </service>
 
-        <!-- 离线下载服务（R13）：任务经 sendXxxDownload 指令投递，前台通知展示进度 -->
+        <!-- 离线下载服务（R13）：任务经 sendXxxDownload 指令投递，前台通知展示进度
+             R63 F-1（P0）：补 <intent-filter>。R62 接入 PlatformScheduler 后，
+             PlatformScheduler$PlatformSchedulerService.onStartJob 发的是
+             **隐式** Intent——javap 实测 media3 1.11.0 字节码：
+                 new Intent(service_action) → Intent.setPackage(...) → Util.startForegroundService
+             全程无 setClass()/setComponent()，只能靠 action 匹配解析。而本标签原为自闭合、
+             无 filter，导致无网下载等网络恢复（或 setPersisted(true) 的 Job 跨重启恢复）时
+             PackageManager 解析不到目标 service → 未捕获异常 → 崩进程。
+             action 取值由 javap -c DownloadService 的常量池逐条抄出，未凭记忆书写。
+             exported="false" 可保留：JobService 与本服务同 UID，隐式 Intent 仍可解析。 -->
         <service
             android:name=".offline.PlayerDownloadService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="dataSync">
+            <intent-filter>
+                <action android:name="androidx.media3.exoplayer.downloadService.action.INIT" />
+                <action android:name="androidx.media3.exoplayer.downloadService.action.ADD_DOWNLOAD" />
+                <action android:name="androidx.media3.exoplayer.downloadService.action.RESTART" />
+                <action android:name="androidx.media3.exoplayer.downloadService.action.PAUSE_DOWNLOADS" />
+                <action android:name="androidx.media3.exoplayer.downloadService.action.RESUME_DOWNLOADS" />
+                <action android:name="androidx.media3.exoplayer.downloadService.action.REMOVE_DOWNLOAD" />
+                <action android:name="androidx.media3.exoplayer.downloadService.action.REMOVE_ALL_DOWNLOADS" />
+                <action android:name="androidx.media3.exoplayer.downloadService.action.SET_STOP_REASON" />
+                <action android:name="androidx.media3.exoplayer.downloadService.action.SET_REQUIREMENTS" />
+            </intent-filter>
+        </service>
 
         <!-- R62：PlatformScheduler 的 JobService 入口（getScheduler 启用后系统按此回调
              重启未完成任务）——media3 AAR manifest 不带声明，javadoc 要求应用侧自加 -->

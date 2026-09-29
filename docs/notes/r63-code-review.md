@@ -320,8 +320,34 @@ R62 那处判断与修法都正确。
   `computeFitScale`+限幅公式（表驱动，钉死 C3/F-5）· `SessionPersistence`（8 用例，钉死第二批全部）。
   全部落在既有"纯 JUnit 无 Android 依赖"轨道上，不引新基建，预计 +25~30 用例。
 
-## 十、迭代记录
+## 十、修复进度
+
+> 门禁口径：`assembleDebug` + `testDebugUnitTest` + `lintDebug` + `assembleRelease` + `assembleRelease -Pkernel=ijk`（五道，全绿方可提交）。
+
+### 第一批 · 止崩溃（已落码，2026-09-29）
+
+| 编号 | 改动 | 文件 |
+|---|---|---|
+| **F-1**（P0） | 补 `<intent-filter>`（9 个 action，**取值由 `javap -c DownloadService` 常量池逐条抄出**，未凭记忆——实际是 9 个，R63 初稿凭印象估的 11 个含 `PAUSE_ALL_DOWNLOADS` 等不存在的 action，已纠正）。`exported="false"` 保留：JobService 与本服务同 UID，隐式 Intent 仍可解析 | `AndroidManifest.xml` |
+| **F-7**（P2） | 纠正 `getScheduler()` 的注释：原文把收益写成"服务被杀后能由 Job 重新驱动"，与 §三 的 `updateScheduler` 字节码实证矛盾。改为写清 PlatformScheduler **只覆盖"等网络/等存储"**，主场景 no-op；若要"被杀后续传"需改用 WorkManager | `offline/PlayerDownloadService.kt` |
+| **F-2**（P1） | `queueEvent(...)` 调用本身纳入 `runCatching`（R62 只包了内部 lambda），并加 `detached` 标志 + `onDetachedFromWindow` 覆写；detach 后释放任务改在主线程直接执行（此时已无活着的 GL 消费者，语义一致） | `render/EffectRenderView.kt` |
+| **F-4**（P1） | **重排顺序**：接管与释放收进**同一个 `mainHandler.post`**，先用程序顺序在主线程同步完成接管，再把释放投递到 GL 线程——修掉 R62"post 入队早于 queueEvent 执行，顺序天然成立"的错误推理（跨线程无 happens-before） | `render/EffectRenderView.kt` |
+| **F-3**（P1） | 新增 `AudioFx.safeCall<T>()` 作为**所有** Equalizer native 调用的唯一入口（失败丢死引擎 + 用新引擎重试一次，getter/setter 幂等故重试安全）；`PlayerDialogs` 6 处裸调用全部收口，频段快照先批量取、取不到即整体放弃 | `audio/AudioFx.kt`、`ui/PlayerDialogs.kt` |
+| **B-4**（P1） | `pause()` 门卫从"只收 PLAYING"改为"native 可能正在跑的 {PLAYING, BUFFERING}"。用白名单而非黑名单，把"native 运行态集合"这条不变量显式写出来，新增状态时会被迫表态 | `kernel/IjkPlayerKernel.kt` |
+
+**门禁记录（本机，五道全绿）**：`assembleDebug` · `testDebugUnitTest`（11 文件 107 用例 0 失败）
+· `lintDebug`（**0 errors / 7 warnings，40 errors + 47 warnings filtered = 87 条 baseline 仍精确匹配、无失配**）
+· `assembleRelease` · `assembleRelease -Pkernel=ijk`。
+合并后 manifest 实证含 9 个 `downloadService.action.*`（含 `RESTART`）。
+
+**本批未做**（留后续批次，避免一个 commit 混两件事）：
+- `Equalizer.release()` 的调用时机（F-3 的延伸；当前 `AudioFx` 仍无 release 调用点，引擎在会话释放后继续挂在死 audioSession 上）
+- F-5/F-6/F-16（`EffectRenderView` 相邻的 fitScale 重算、不 requestRender、native 对象未释放）
+- 门禁五的 ijk 产物仍只在字节码层面验证过（V-03 真机项未销）
+
+## 十一、迭代记录
 
 | 日期 | 变更 |
 |---|---|
 | 2026-09-29 | R63 初稿：四批走查 + A 批单位迁移专项，4 P0 + 16 P1 + 38 P2（已跨批去重）；核心产出是 §二 的"同族路径漏网"失效模式与两个必答检查问题；R62 修复逐项复核 30 条 = **修对 14 / 不彻底 14 / 引入问题 2** |
+| 2026-09-29 | 第一批修复落码（F-1 / F-7 / F-2 / F-4 / F-3 / B-4），五道门禁全绿，lint baseline 无失配 |

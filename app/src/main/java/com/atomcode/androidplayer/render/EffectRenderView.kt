@@ -79,6 +79,18 @@ class EffectRenderView @JvmOverloads constructor(
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /**
+     * R63 F-2：视图已 detach。
+     *
+     * GLSurfaceView 在 `onDetachedFromWindow` 里把内部 `mGLThread` 置 null，此后调用
+     * `queueEvent(...)` 会抛 `IllegalStateException("GLSurfaceView has not been created yet")`。
+     * 而主 Looper 在 Activity `onDestroy` 返回后**仍会处理已入队消息**，所以
+     * "onSurfaceCreated 重入时 post 了一个释放任务 → 紧接着用户返回"这条时序必然崩。
+     * 置位后释放任务改为直接在主线程释放（此时已无活着的 GL 消费者，语义一致）。
+     */
+    @Volatile
+    private var detached = false
+
     /** 内核接线动作：GL Surface 就绪后（主线程）把 Surface 交给内核 */
     @Volatile
     private var attachAction: ((Surface) -> Unit)? = null
@@ -157,6 +169,15 @@ class EffectRenderView @JvmOverloads constructor(
     /** 停止向内核供给 Surface（保留 GL 资源与 SurfaceTexture，便于再次开启） */
     fun deactivate() {
         attachAction = null
+    }
+
+    /**
+     * R63 F-2：置位 [detached]（GLSurfaceView 同名回调会置空其内部 GL 线程）。
+     * 必须调 super——父类在这里停 GL 线程并清 mGLThread。
+     */
+    override fun onDetachedFromWindow() {
+        detached = true
+        super.onDetachedFromWindow()
     }
 
     /** R62：WHEN_DIRTY 下重绘只由新帧驱动——暂停/末帧时解码器不再产帧，
@@ -330,30 +351,52 @@ class EffectRenderView @JvmOverloads constructor(
             st = newSt
             surface = Surface(newSt)
 
-            // 新对象已就位。R62：旧对象的释放推迟到新 Surface 被内核接管之后——
+            // 新对象已就位。旧对象的释放必须发生在"新 Surface 已被内核接管"之后——
             // 旧实现在此直接 release，而换挂动作排在下一轮主线程消息：中间窗口解码器
             // 输出 Surface 已死（BufferQueue abandoned → 一次播放错误/黑屏，不是透明恢复）。
-            // 接管动作由下方的 mainHandler.post 完成，它的入队早于 queueEvent 执行，
-            // 顺序天然成立；attachAction 为 null（滤镜已关）时无人接管，保持立即释放。
+            //
+            // R63 F-4 纠正 R62 的两处错误：
+            // ① R62 注释称"接管动作的 post 入队早于 queueEvent 执行，顺序天然成立"——**不成立**。
+            //    mainHandler 队列与 GLSurfaceView 的 GL 线程事件队列是两个独立队列，
+            //    跨线程没有 happens-before；且 GL 线程此刻正空等在事件队列上，
+            //    收到 release 任务后几乎立即执行，实际时序反而**更容易**让旧 Surface 先死。
+            //    改法：两个动作收进**同一个 mainHandler.post**，先用程序顺序在主线程同步完成
+            //    接管，再把释放投递到 GL 线程——不依赖线程调度。
+            // ② R62 把 runCatching 包在 queueEvent 的 lambda **内部**，而会抛异常的
+            //    queueEvent(...) 调用本身在**外面**：GLSurfaceView.mGLThread 在
+            //    onDetachedFromWindow 被置 null，此后调用 queueEvent 抛
+            //    IllegalStateException("GLSurfaceView has not been created yet")。
+            //    主 Looper 在 onDestroy 返回后仍会处理已入队消息 → 该路径必然崩。
+            //    R62 之前此处是裸 release，没有 queueEvent 调用，所以这是新引入的崩溃路径。
             if (attachAction == null) {
-                oldSurface?.release()
-                oldSt?.release()
+                // 滤镜已关，无人接管，保持立即释放（此时不在 GL 线程上下文，但 release 无 GL 调用）
+                runCatching { oldSurface?.release() }
+                runCatching { oldSt?.release() }
             } else {
+                // 必须在 post 真正执行时再读 attachAction，不能把 action 捕获进来——
+                // 否则 post 与执行之间若调用了 [deactivate]（用户关滤镜），捕获的旧 action 会把
+                // 内核重新挂回本视图的 Surface，而主界面此时显示的是 PlayerView → 黑屏。
+                // R51 的这条纪律在重排顺序后依然成立。
                 mainHandler.post {
-                    queueEvent {
+                    // ① 先接管（主线程同步完成，程序顺序保证内核已持有新 Surface）
+                    val s = surface
+                    if (s != null) runCatching { attachAction?.invoke(s) }
+                    // ② 再在 GL 线程释放旧对象；queueEvent 调用本身也要兜住
+                    //    （detached 后 GLSurfaceView 已置空 mGLThread，会抛 ISE）
+                    if (!detached) {
+                        runCatching {
+                            queueEvent {
+                                runCatching { oldSurface?.release() }
+                                runCatching { oldSt?.release() }
+                            }
+                        }
+                    } else {
+                        // 已 detach：GL 线程不再消费事件，释放无处投递，直接在此释放
+                        // （与"滤镜已关"分支同语义——都没有活着的 GL 消费者）
                         runCatching { oldSurface?.release() }
                         runCatching { oldSt?.release() }
                     }
                 }
-            }
-
-            // R51：**必须在 post 真正执行时再读 attachAction**，不能把 action 捕获进来——
-            // 否则 post 与执行之间若调用了 [deactivate]（用户关滤镜），捕获的旧 action 会把
-            // 内核重新挂回本视图的 Surface，而主界面此时显示的是 PlayerView → 黑屏。
-            // attachKernel 本来就是"执行时再读"的写法，这里与之对齐。
-            val s = surface
-            if (s != null && attachAction != null) {
-                mainHandler.post { attachAction?.invoke(s) }
             }
         }
 
