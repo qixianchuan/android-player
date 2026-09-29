@@ -25,15 +25,41 @@ stages:
           - |
             set -e
             SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
+            SDK_REPO_BASE="${ANDROID_SDK_REPO_BASE:-https://dl.google.com/android/repository}"
+            CLT_ZIP="$SDK_REPO_BASE/commandlinetools-linux-11076708_latest.zip"
+            # R62 修订：[ -d ... ] && mv 作为 set -e 下最后一条命令，条件为假时
+            # 整条返回 1 会把脚本判为失败。补显式 true 兜底。
             if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-              curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/clt.zip
-              mkdir -p "$SDK_ROOT/cmdline-tools"
-              unzip -q -o /tmp/clt.zip -d "$SDK_ROOT/cmdline-tools"
-              [ -d "$SDK_ROOT/cmdline-tools/cmdline-tools" ] && mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+              echo "[sdk] 未发现 sdkmanager，尝试从 $CLT_ZIP 安装"
+              if curl -fsSL --connect-timeout 15 --max-time 300 "$CLT_ZIP" -o /tmp/clt.zip; then
+                mkdir -p "$SDK_ROOT/cmdline-tools"
+                unzip -q -o /tmp/clt.zip -d "$SDK_ROOT/cmdline-tools"
+                if [ -d "$SDK_ROOT/cmdline-tools/cmdline-tools" ]; then
+                  mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+                fi
+              else
+                echo "[sdk] WARN 无法下载 commandline-tools（$SDK_REPO_BASE 不可达？）"
+              fi
             fi
-            yes 2>/dev/null | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
-            echo "sdk.dir=$SDK_ROOT" > local.properties
+            if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+              yes 2>/dev/null | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+              "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+                "platforms;android-36" "build-tools;35.0.0" "platform-tools" || \
+                echo "[sdk] WARN sdkmanager 安装组件失败（源不可达？），继续走下面的就位校验"
+            else
+              echo "[sdk] WARN 无 sdkmanager，跳过组件安装（依赖 runner 预置 SDK）"
+            fi
+            # R63（E-04/E-13）：供给尽力而为，门禁的严格性落在"能不能构建"而非"网络通不通"；
+            # build-tools 对齐 AGP 8.9.1 实际需求 35.0.0（不是 36.0.0）。详见 MasterPipeline 同段注释。
+            if [ -d "$SDK_ROOT/platforms/android-36" ] && \
+               [ -d "$SDK_ROOT/build-tools/35.0.0" ]; then
+              echo "[sdk] OK platform + build-tools 就位：$SDK_ROOT"
+              echo "sdk.dir=$SDK_ROOT" > local.properties
+            else
+              echo "[sdk] FAIL SDK 不完整：缺 platforms/android-36 或 build-tools/35.0.0 于 $SDK_ROOT"
+              echo "[sdk] 排查：① runner 镜像需预置 ANDROID_HOME；② 或设 ANDROID_SDK_REPO_BASE 指向可达源"
+              exit 1
+            fi
           - ./gradlew assembleDebug --no-daemon --stacktrace
           - ./gradlew testDebugUnitTest --no-daemon
           # R45：lint 门禁（abortOnError + baseline）此前只在本地跑
@@ -42,8 +68,10 @@ stages:
           - ./gradlew assembleRelease --no-daemon --stacktrace
         caches:
           # R62：key 补 wrapper 版本因子；paths 补 ~/.m2（Robolectric android-all jar）
+          # R63 E-14：再补 ~/.gradle/wrapper（约 130MB 的 8.11.1 发行包，缺则每次重下）
           - key: gradle-cache-{{ checksum "gradle/libs.versions.toml" }}-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}
             paths:
               - ~/.gradle/caches
               - ~/.m2/repository
+              - ~/.gradle/wrapper
             policy: pull-push

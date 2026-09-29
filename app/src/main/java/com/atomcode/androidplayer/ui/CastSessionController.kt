@@ -73,4 +73,16 @@ class CastSessionController(
             com.google.android.gms.cast.framework.CastSession::class.java,
         )
     }
+
+    /**
+     * R63 E-02：当前是否有活跃 Cast 会话（供 Activity 主动对账）。
+     *
+     * 官方 [com.google.android.gms.cast.framework.SessionManager] **不会为已结束的会话补发回调**，
+     * 而 MainActivity.onStop 已经 [detachListener] —— 投屏期间按 Home、随后在电视端结束会话，
+     * 回到前台时既收不到 `onSessionEnded`、重新 attach 也不会有任何事件，
+     * `castMode` 就永久停在 true（黑屏 + 内核对着死会话）。
+     * 官方模式要求注册/注销严格配对，所以补事件不是正确解法；正确解法是
+     * **回前台时主动对账一次**。
+     */
+    fun hasActiveSession(): Boolean = castContext?.sessionManager?.currentCastSession != null
 }

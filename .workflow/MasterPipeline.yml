@@ -22,18 +22,60 @@ stages:
           # R62（E11）：gradle 镜像不带 Android SDK——没有 sdk.dir 时 AGP 直接失败，
           # 主干门禁历史上是否真绿过并无证据。显式供给 SDK 并写 local.properties。
           # 镜像已有 sdk（ANDROID_HOME）时只补组件；sdkmanager 幂等，重复安装无副作用。
+          #
+          # R63（E-04/E-13）两处纠正：
+          # ① 供给**尽力而为、不致命**，随后用一段显式校验来守门。原写法是 `set -e` +
+          #    一条直连 dl.google.com 的 curl：Gitee Go runner 在国内，不可达时
+          #    `set -e` 让**第一道命令就红**，主门禁变成"每次必红"——比 E11 修复前更糟，
+          #    而且失败信息毫无指向性（看不出是网络不通还是别的问题）。
+          #    现改为：尽力装 → 再显式检查 platform 与 build-tools 是否就位 →
+          #    不就位才失败，且失败信息直接写明「runner 需预置 ANDROID_HOME」与
+          #    「或配置可达的 SDK 源」。门禁对"能不能构建"仍然严格，只是不再静默必红。
+          #    SDK 源可用环境变量 ANDROID_SDK_REPO_BASE 覆盖（默认 dl.google.com）。
+          # ② 组件版本纠正：`build-tools;36.0.0` 装错——AGP 8.9.1 的默认 buildTools 是
+          #    **35.0.0**（本机 lint model 的 bootClassPath 实测：
+          #    `...platforms\android-36\android.jar;...\build-tools\35.0.0\core-lambda-stubs.jar`），
+          #    36.0.0 用不上，而 35.0.0 靠 AGP 自动下载（依赖许可已接受 + 源可达）。
           - |
             set -e
             SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
+            SDK_REPO_BASE="${ANDROID_SDK_REPO_BASE:-https://dl.google.com/android/repository}"
+            CLT_ZIP="$SDK_REPO_BASE/commandlinetools-linux-11076708_latest.zip"
+            # R62 修订：[ -d ... ] && mv 作为 set -e 下的最后一条命令，
+            # 条件为假时整条返回 1 会把脚本判为失败。补显式 true 兜底。
             if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-              curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/clt.zip
-              mkdir -p "$SDK_ROOT/cmdline-tools"
-              unzip -q -o /tmp/clt.zip -d "$SDK_ROOT/cmdline-tools"
-              [ -d "$SDK_ROOT/cmdline-tools/cmdline-tools" ] && mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+              echo "[sdk] 未发现 sdkmanager，尝试从 $CLT_ZIP 安装"
+              if curl -fsSL --connect-timeout 15 --max-time 300 "$CLT_ZIP" -o /tmp/clt.zip; then
+                mkdir -p "$SDK_ROOT/cmdline-tools"
+                unzip -q -o /tmp/clt.zip -d "$SDK_ROOT/cmdline-tools"
+                if [ -d "$SDK_ROOT/cmdline-tools/cmdline-tools" ]; then
+                  mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+                fi
+              else
+                echo "[sdk] WARN 无法下载 commandline-tools（$SDK_REPO_BASE 不可达？）"
+              fi
             fi
-            yes 2>/dev/null | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
-            echo "sdk.dir=$SDK_ROOT" > local.properties
+            if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+              yes 2>/dev/null | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+              # 组件版本对齐 AGP 8.9.1 实际需求（platforms 36 来自 compileSdk=36）
+              "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+                "platforms;android-36" "build-tools;35.0.0" "platform-tools" || \
+                echo "[sdk] WARN sdkmanager 安装组件失败（源不可达？），继续走下面的就位校验"
+            else
+              echo "[sdk] WARN 无 sdkmanager，跳过组件安装（依赖 runner 预置 SDK）"
+            fi
+            # ---- 显式就位校验：门禁的严格性落在"能不能构建"上，而不是"网络通不通"上 ----
+            if [ -d "$SDK_ROOT/platforms/android-36" ] && \
+               [ -d "$SDK_ROOT/build-tools/35.0.0" ]; then
+              echo "[sdk] OK platform + build-tools 就位：$SDK_ROOT"
+              echo "sdk.dir=$SDK_ROOT" > local.properties
+            else
+              echo "[sdk] FAIL SDK 不完整：缺 platforms/android-36 或 build-tools/35.0.0 于 $SDK_ROOT"
+              echo "[sdk] 排查：① runner 镜像需预置 ANDROID_HOME（含 platform 36 + build-tools 35.0.0）"
+              echo "[sdk]       ② 或把 ANDROID_SDK_REPO_BASE 指向 runner 可达的 Android SDK 源后重跑"
+              echo "[sdk]       ③ AGP 8.9.1 需要的 build-tools 是 35.0.0，不是 36.0.0"
+              exit 1
+            fi
           # 门禁一：debug 构建通过（含 Kotlin 编译与资源链接）
           - ./gradlew assembleDebug --no-daemon --stacktrace
           # 门禁二：单元测试全绿（JUnit 纯逻辑 + Robolectric）
@@ -52,8 +94,11 @@ stages:
         caches:
           # R62：key 补 wrapper 版本因子（升 Gradle 后旧缓存不再误命中）；
           # paths 补 ~/.m2——Robolectric 的 android-all jar 落在那里，不缓存则每次重新下载
+          # R63 E-14：再补 ~/.gradle/wrapper——gradle-wrapper.properties 指向腾讯镜像的
+          # 8.11.1 发行包（约 130MB），缺这一项则每次 CI 全量重下
           - key: gradle-cache-{{ checksum "gradle/libs.versions.toml" }}-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}
             paths:
               - ~/.gradle/caches
               - ~/.m2/repository
+              - ~/.gradle/wrapper
             policy: pull-push

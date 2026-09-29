@@ -63,8 +63,22 @@ class PlaybackSession(
     var subtitleMimeType: String? = null
 
     // R18 AB 循环：a/b 为循环区间（ms），null = 未设置；判定挂 500ms 进度轮询
+    // R63 C-6：a/b 的 setter 收口 [AbLoop.shouldRemainEnabled] —— 此前 `a < b` 只在
+    // UI 的 toggleLoop() 里校验一次，"开启后改 A/B 点"造出的非法区间没人管，
+    // 进度判据 `positionMs >= b` 恒真 → 播放被每 500ms seekTo(a) 永久钉死。
+    // 把不变量收进状态的唯一写入口，任何改点的路径都自动维持它。
     var loopPointA: Long? = null
+        set(value) {
+            field = value
+            loopEnabled = AbLoop.shouldRemainEnabled(loopEnabled, field, loopPointB)
+        }
+
     var loopPointB: Long? = null
+        set(value) {
+            field = value
+            loopEnabled = AbLoop.shouldRemainEnabled(loopEnabled, loopPointA, field)
+        }
+
     var loopEnabled = false
 
     // ---------- 播放入口 ----------
@@ -280,10 +294,9 @@ class PlaybackSession(
         // SharedPreferences 落盘。位置读数仍走 choosePersistPosition（pos=0 不写）。
         maybePersistPeriodically(positionMs)
         // R18：A-B 循环判定（轮询粒度 500ms，B 点最多越界半秒，预览场景可接受）
-        val a = loopPointA
-        val b = loopPointB
-        if (loopEnabled && a != null && b != null && positionMs >= b) {
-            kernel?.seekTo(a)
+        // R63 C-6：判定收口 [AbLoop.shouldTriggerSeek]（内含 `a < b` 兜底）
+        if (AbLoop.shouldTriggerSeek(loopEnabled, loopPointA, loopPointB, positionMs)) {
+            kernel?.seekTo(loopPointA!!)
         }
         host.onSessionProgress(positionMs, bufferedPercentage)
     }

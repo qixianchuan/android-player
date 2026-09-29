@@ -573,7 +573,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     /** 会话建立：本地内核暂停并断开，切换到 CastKernel（第三内核）重投当前网络流（R35 收口 session.castToCurrentStream） */
     private fun enterCast() {
-        if (castMode) return
+        if (castMode) {
+            // R63 E-02：卡死态自愈。此前是裸 `if (castMode) return` —— 当 castMode 为 true
+            // 但会话早已在后台死掉时（见 onStart 的对账），用户重新选设备本应重建投屏，
+            // 却被这一行直接 return 掉：播放器区全黑、播放/暂停/进度全打到死会话，
+            // **只能杀进程**。这里在卡死态先自愈再继续。
+            if (!castController.hasActiveSession()) exitCast() else return
+        }
         val uri = session.currentMediaId
         if (uri == null || !uri.startsWith("http")) {
             // 接收端拿不到手机本地 content:// 文件
@@ -945,6 +951,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         super.onStart()
         // R15：Cast 会话监听（官方 onStart 注册 / onStop 注销模式，R38 收口 castController）
         castController.attachListener()
+        // R63 E-02：Cast 会话状态**主动对账**。
+        // 官方 SessionManager 不会为"已结束的会话"补发回调，而 onStop 已经
+        // detachListener() 了 —— 期间会话结束就永远收不到 onSessionEnded。
+        // 结果：回前台时 castMode 仍为 true、playerView 仍 GONE、内核仍是对着
+        // 已死会话的 CastKernel，而 enterCast 的早退又堵死了自愈 → 黑屏且只能杀进程。
+        // 这里在 attach 之后立刻查一次 currentCastSession 对账。
+        if (castMode && !castController.hasActiveSession()) exitCast()
         // R56：后台返回重连——onStop 释放过内核时按断点重建，消除 Home 返回黑屏/控制失效
         //（小窗/Cast 模式内核未释放，session 内幂等短路）
         session.resumeIfNeeded()

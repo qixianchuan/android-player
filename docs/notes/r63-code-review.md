@@ -410,7 +410,34 @@ R62 那处判断与修法都正确。
 **本批未做**：C-6（AB 循环 `a >= b` 钉死播放）、E-02（Cast 会话后台结束 → `castMode` 永久 true）、
 E-04（CI 走 `dl.google.com` 很可能自身就是红的）、以及 §五 的 38 条 P2。
 
-## 十二、迭代记录
+### 第四批 · Cast 自愈 + AB 不变量 + CI 供给（已落码，2026-09-29）
+
+| 编号 | 改动 | 文件 |
+|---|---|---|
+| **C-6**（P1） | AB 循环不变量收进状态**唯一写入口**：抽 `session/AbLoop` 纯函数，`loopPointA`/`loopPointB` 的 setter 走 `shouldRemainEnabled` 重新合法化，`onProgressChanged` 的判定走 `shouldTriggerSeek`（内含 `a < b` 兜底）。此前 `a < b` **只在 `toggleLoop()` 那一刻校验一次**，"开启后改 A/B 点"造出的非法区间无人管 → `positionMs >= b` 恒真 → 每 500ms `seekTo(a)` **播放被永久钉死** | `session/AbLoop.kt` + `session/PlaybackSession.kt` |
+| **E-02**（P1） | Cast 会话状态**主动对账**：`CastSessionController.hasActiveSession()`（查 `currentCastSession`），`onStart` 在 `attachListener()` 之后立刻对账 —— `castMode` 为 true 但无会话则 `exitCast()`；同时 `enterCast()` 的裸 `if (castMode) return` 改为卡死态先自愈。官方 `SessionManager` **不为已结束的会话补发回调**，而 `onStop` 已 detachListener，所以"投屏中按 Home → 电视端结束会话 → 回 App"此前是**黑屏且只能杀进程** | `ui/CastSessionController.kt` + `MainActivity.kt` |
+| **E-04**（P1） | CI SDK 供给改为**尽力而为 + 显式就位校验**：原写法 `set -e` + 一条直连 `dl.google.com` 的 `curl`，Gitee Go runner 在国内不可达时**第一道命令就红**、主门禁每次必红、且失败信息毫无指向性。现改为：尽力装（失败只 WARN）→ 显式检查 `platforms/android-36` 与 `build-tools/35.0.0` 是否就位 → 不就位才失败，且**失败信息直接写明三条排查路径**。SDK 源可用 `ANDROID_SDK_REPO_BASE` 覆盖 | `.workflow/MasterPipeline.yml`、`BranchPipeline.yml` |
+| **E-13**（P2） | 组件版本纠正：CI 装 `build-tools;36.0.0` 而 **AGP 8.9.1 实际用 35.0.0**（本机 lint model 的 `bootClassPath` 实测含 `build-tools\35.0.0\core-lambda-stubs.jar`），36.0.0 用不上、35.0.0 靠 AGP 自动下载 | 同上 |
+| **E-14**（P2） | 缓存 paths 补 `~/.gradle/wrapper`（8.11.1 发行包约 130MB，缺则每次 CI 全量重下） | 同上 |
+| — | 新增 `AbLoopTest` **10 用例**（含两条承重的"零长/反向区间不触发 seek"——播放被钉死正是这两条造成的，且此前零覆盖） | `app/src/test/.../session/` |
+
+**E-04 的处理方式说明**：报告里我建议"改用国内 Android SDK 镜像"，但**没有采纳**——
+我无法从本机验证任何镜像的目录布局（`mirrors.cloud.tencent.com/AndroidSDK/` 返回 400，不可列目录），
+凭印象往 CI 里写地址正是本轮一直在守的纪律所禁止的。改为**把源做成可配置 + 让失败可诊断**：
+门禁的严格性从"网络通不通"移到"能不能构建"，而 V-01（runner 实际可达性）仍是待验证项，
+第一次跑流水线就会给出明确答案。
+
+**门禁记录（本机，五道全绿，两变体分开验证）**：`assembleDebug` · `testDebugUnitTest`
+（**13 文件 130 用例 0 失败**，新增 10）· `lintDebug`（0 errors / 7 warnings，87 条 baseline 精确匹配）
+· `assembleRelease`（**4,439,336 B**）· `assembleRelease -Pkernel=ijk`（**18,850,259 B**）。
+两个 `.workflow/*.yml` 用 PyYAML 实测解析通过，块标量缩进完好、字段值逐项核对
+（`ANDROID_SDK_REPO_BASE` / `build-tools;35.0.0` 存在、`build-tools;36.0.0` 已消失、
+cache paths 已含 `~/.gradle/wrapper`）。
+
+**剩余未修**：报告 §五 的 38 条 P2（其中 E-06/E-08/E-09/E-10/E-11/E-12/E-15/E-16/E-17、
+B-8~B-13、C-8~C-12、F-5/F-6/F-9~F-17 等），以及 §八 的 13 项待验证（多数需真机 / Gitee 页面）。
+
+## 十三、迭代记录
 
 | 日期 | 变更 |
 |---|---|
@@ -418,3 +445,4 @@ E-04（CI 走 `dl.google.com` 很可能自身就是红的）、以及 §五 的 
 | 2026-09-29 | 第一批修复落码（F-1 / F-7 / F-2 / F-4 / F-3 / B-4），五道门禁全绿，lint baseline 无失配 |
 | 2026-09-29 | 第二批修复落码（C-1 / C-2 / C-3 / C-4 / C-5 / E-03）+ 抽 `SessionPersistence` 纯函数 + 13 用例，测试 107→120，五道门禁全绿。**C-1 与 C-3 零改动被结构化收口兜住**；测试抓到本轮自己实现的 `isSourceChange` 漏洞 |
 | 2026-09-29 | 第三批修复落码（B-1 / B-2 / C-7 / B-3 / B-5 / B-6 / B-7），五道门禁全绿。**记下门禁操作教训**：`-Pkernel=ijk` 是全局属性，两变体必须分两次调用验证，否则 BUILD SUCCESSFUL 也不代表两道都跑了 |
+| 2026-09-29 | 第四批修复落码（C-6 / E-02 / E-04 / E-13 / E-14）+ 抽 `AbLoop` 纯函数 + 10 用例，测试 120→130，五道门禁全绿。**E-04 拒绝凭印象写镜像地址**（本机无法验证镜像布局，腾讯镜像返回 400），改为源可配置 + 失败可诊断；累计已修 **4 P0 + 15 P1 + 2 P2** |
