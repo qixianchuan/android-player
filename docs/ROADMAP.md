@@ -3,7 +3,7 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态：**v1.2**（tag v1.2=R45；R46~R62 质量与收口阶段推进中，R62 全仓重审 1 P0 + 13 P1 + 18 P2 已全部销项；R36 真机冒烟推迟中）
+> 当前状态：**v1.2**（tag v1.2=R45；R46~R63；R62 全仓重审已销项，R63 四批走查 4 P0 + 16 P1 + 38 P2 → **4 P0 全销 / 15 P1 销**，余 38 条 P2 与 13 项待验证；R36 真机冒烟推迟中）
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -230,6 +230,24 @@
 - **本机构建**（safe-delete 钩子环境）命令模板与坑：见 [docs/learning/09](learning/09-架构总览与模块地图.md) §四
 - **文档维护**：轮次记录进 04 进度表；工程决策与坑进 docs/notes/（同步其索引 README）；
   架构与模块变化进 09；README/CHANGELOG 随版本节点同步
+- **修复前自检两问（R63 新增，来自本轮最核心的发现）**：
+  R62 的 32 条修复**单条大多是对的**（30 条复核 = 修对 14 / 不彻底 14 / 引入问题 2），
+  却反复栽在同一件事上——*识别出一个根因，只在它最先被发现的那条代码路径上修掉，
+  同族路径留着*。它能连续通过 R62 四批自审，是因为每批只看自己那层，
+  而同族路径常跨层或同函数不同行。所以任何一条修复提交前必答：
+  1. **同族入口/出口还有哪些？逐个列出来**（例：根因是"换内核前必落盘"，
+     那就列全 `playUrl` / `playPlaylist` / `castToCurrentStream` / `exitCast` / `release`）
+  2. **这个修复在主场景下真的生效了吗？**（R62 的 `PlatformScheduler` 装上了，
+     但 `updateScheduler` 字节码显示它只在"等网络"时建 Job —— 联网主场景下前后行为完全相同）
+  > 更彻底的解法是**结构性收口**而不是逐点打补丁：R63 把落盘收进 `releaseKernel` 本身，
+  > 于是两个 P0 零改动被兜住。判断标准见下条。
+- **不变量要收进唯一写入口**：R63 C-6 的 AB 区间 `a < b` 此前只在 `toggleLoop()` 校验一次，
+  "开启后改 A/B 点"就能造出 `a > b` 导致播放被每 500ms `seekTo` 钉死。
+  修法不是"再补一个校验"，而是把不变量放进 setter —— 任何写入口都自动维持它。
+- **声称做过的事必须能一键复现**（R63 拦下两次）：
+  ① 文档里的"实测"要给出取值命令（09 那次行数高估 15~23% 且来源不可复现）；
+  ② 门禁要真跑过 —— `-Pkernel=ijk` 是全局 Gradle 属性，一次调用里写两个 `assembleRelease`
+  会把两变体都构建成 ijk 而日志照样 `BUILD SUCCESSFUL`，必须分两次调用并交叉验证产物
 - [x] 独立二审收口（R58）：R55 目录前缀打捞存在跨任务缓存污染（孤儿字节），改分片级精确路由（notes/r58-second-review.md）
 - [x] R59：PlayerTransferState 官方化落地（Cast 断点续投升级为全状态转移，R32 遗留销项）
 - [x] R60：应用内崩溃日志查看器（列表/详情/分享/清除，遗留 #5 本地闭环销项）
@@ -241,3 +259,21 @@
   抽 `OfflineRouting` 补 8 用例（离线路由由零覆盖转为有网）。**修复中另抓出 review 漏网承重回归**：
   media3 1.11 把 `PreloadStatus` 全链 µs→ms，`NEIGHBOR_CACHE_US` 按 ms 解释 = 邻项全量预下载。
   测试 83 → **107 用例**，五道门禁全绿（详见 notes/r62-full-review.md）
+- [x] **R63 全仓走查 + 四批销项**（2026-09-29）：四批走查 41 主源文件 + App 配置 + CI + 测试网，
+  另加 A 批"单位迁移地雷"专项；发现 4 P0 + 16 P1 + 38 P2，**四批修复后 4 P0 全销、15 P1 销**，
+  测试 107 → **130**。详见 notes/r63-code-review.md
+  - **核心产出是失效模式而非单条 bug**：R62 的 32 条修复单条大多是对的（复核 30 条 = 修对 14 /
+    不彻底 14 / 引入问题 2），但反复出现「**同族路径漏网**」——根因只在最先被发现的那条路径上修掉。
+    **工程约定新增两个必答问题**：①同族入口/出口还有哪些，逐个列出来；
+    ②这个修复在主场景下真的生效了吗（R62 的 PlatformScheduler 就是在主场景下静默 no-op 的）
+  - 4 个 P0：断点链路三连（`playUrl` 入口不落盘 / Cast index 越界错写 mediaId / `exitCast` 不落盘）
+    + **一个 R62 修出来的新崩溃**（PlatformScheduler 发隐式 Intent 而 service 无 `<intent-filter>`，
+    javap 实证字节码 `new Intent(action) + setPackage()` 无 `setClass()`）
+  - 结构性修法：把「换内核前必落盘」收进 `PlaybackSession.releaseKernel` 本身，
+    于是 `playUrl` 入口与 `exitCast` 出口两个 P0 **零改动被兜住**
+  - 抽两个纯函数对象 `SessionPersistence` / `AbLoop`（R33 方法论），新增 23 用例；
+    **其中一条当场抓到本轮自己实现的 `isSourceChange` 漏洞**
+  - **门禁操作教训**：`-Pkernel=ijk` 是全局 Gradle 属性，一次调用里写两个 `assembleRelease`
+    会把两变体都构建成 ijk 且日志照样绿 —— 必须分两次调用验证
+- [ ] **P2 长尾**（R63 报告 §五 38 条，按组处理：内核 release 语义 / 离线与渲染 / UI 与 CI / 数据层）
+- [ ] **13 项待验证**（R63 报告 §八，多数需真机或 Gitee 流水线页面）

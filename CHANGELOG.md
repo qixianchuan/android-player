@@ -2,6 +2,52 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## R63 全仓走查 + 四批销项（2026-09-29）
+
+> 走查发现 4 P0 + 16 P1 + 38 P2，**四批修复后 4 P0 全销、15 P1 销**；测试 107 → 130；
+> 核心产出是失效模式分析（见下）与人手拦下的一次门禁假绿。详见 notes/r63-code-review.md。
+
+- **最重要的发现不是某条 bug，是 R62 的系统性失效模式「同族路径漏网」**：
+  R62 的 32 条修复**单条大多是对的**（30 条复核 = 修对 14 / 不彻底 14 / 引入问题 2），
+  但反复出现同一模式：*识别出一个根因，只在它最先被发现的那条代码路径上修掉，同族路径留着*。
+  七组对照：换内核落盘（修 `playPlaylist`，漏 `playUrl` / `exitCast`）· ijk 事件契约
+  （修计数侧，漏事件侧）· 触控锁（守了缩放/平移，漏 `ACTION_UP` 的 seek）·
+  EQ 防护（守了自检，漏 6 处裸调用）· EGL 顺序（跨线程无 happens-before，推理错误）·
+  CI 可达性（全走 `dl.google.com`，与本仓自己在回避的镜像口径矛盾）·
+  重连终态（让"放弃重连"可达，却没给终态收尾）。
+  配套两个必答问题写进报告 §二：**①同族入口/出口还有哪些，逐个列出来；
+  ②这个修复在主场景下真的生效了吗。**
+- **4 个 P0（3 个断点链路 + 1 个 R62 修出来的新崩溃）**：
+  - `playUrl()` 入口不落盘 → 切源时断点永久丢失（落盘原先只挂在 `onMediaItemChanged`，
+    而该回调要等新内核 prepare 成功才派发 —— 连接失败路径必然不落盘）
+  - `onMediaItemChanged` 越界静默 `return` → Cast 下把新项进度写到旧项的 key 上
+  - `exitCast()` 不落盘 → 投屏整段进度蒸发（R62 B3 补了进入侧，出口侧漏）
+  - **PlatformScheduler 发隐式 Intent 而 `PlayerDownloadService` 无 `<intent-filter>` → 崩进程**。
+    javap 实证 `onStartJob` 字节码 `new Intent(action) + setPackage()`（**全程无 `setClass()`**），
+    且 `updateScheduler` 证实 Job 只在"等网络/等存储"时创建 —— 无网下载等网络恢复时崩；
+    连带发现 R62 声称的"服务被杀后重驱动"在**联网主场景下压根是 no-op**
+- **P1 摘录**：ijk `setPlaylist` 不起播（整组连播永远停在首帧）· ijk 不派发
+  `onMediaItemChanged`（断点/R56 恢复/下载全失效）· ijk 出错后永久卡 BUFFERING
+  （播放键点了没反应）· ijk 换 View 不摘旧宿主（时序性黑屏）· `exitFloat` 传 null
+  让"null = 解绑"契约**全项目从未执行过** · Cast 转移恒返回 true（两端都不播且无提示）·
+  AB 循环 `a >= b` 每 500ms `seekTo` 钉死播放 · Cast 会话后台结束 → 黑屏且只能杀进程 ·
+  端到端修法是**把"换内核前必落盘"收进 `releaseKernel` 本身**，让 C-1/C-3 零改动被兜住
+- **抽两个纯函数对象**（照 R33 方法论，零 Android 依赖）：`session/SessionPersistence`
+  （落盘决策，"读不到位置就**不写**"这条不变量此前只在注释里、无测试守护）
+  与 `session/AbLoop`（AB 区间不变量）。新增 23 用例，**其中一条当场抓到本轮自己实现的漏洞**
+  （`isSourceChange("a", null)` 误判为换源）
+- **单位迁移专项（A 批，结论：干净）**：全仓扫 `Us`/`µs` 标识符与所有 media3 时间 API
+  调用点，除 R62 已修的 `PreloadPolicy` 外**无第二处**地雷
+- **门禁操作教训（人手拦下的一次假绿）**：`-Pkernel=ijk` 是**全局 Gradle 属性**，
+  `gradlew assembleRelease assembleRelease -Pkernel=ijk` 会把两个变体**都构建成 ijk**，
+  日志照样 `BUILD SUCCESSFUL` —— 看起来跑了两道门禁，实际只有一道。
+  两个变体必须**分两次调用**验证，交叉验证手段是比 APK 体积 + 读 merged_manifest 的
+  versionName（1.2.0 vs 1.2.0-ijk）。已写进 docs/learning/09 §四
+- **一条拒绝采纳的建议**：报告建议"CI 改用国内 Android SDK 镜像"，但本机无法验证任何镜像的
+  目录布局（腾讯镜像返回 400），凭印象往 CI 写地址正是本轮纪律所禁止 ——
+  改为 SDK 源可用 `ANDROID_SDK_REPO_BASE` 配置 + 失败信息直接给出三条排查路径
+- **遗留**：38 条 P2 长尾未修；13 项待验证（多数需真机 / Gitee 流水线页面）
+
 ## R62 全仓重审 + 逐项修复（2026-09-25，记账补录于 09-29）
 
 > 五批覆盖 40 个主源文件 + App 级配置 + 测试网，1 P0 + 13 P1 + 18 P2 全部落码；详情见 notes/r62-full-review.md。
