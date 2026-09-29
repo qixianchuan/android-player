@@ -22,7 +22,7 @@
 | 门禁 | 结果 |
 |---|---|
 | `assembleDebug` | ✅ SUCCESSFUL |
-| `testDebugUnitTest --rerun-tasks` | ✅ 11 文件 / **107 用例 / 0 失败** |
+| `testDebugUnitTest --rerun-tasks` | ✅ 走查时 11 文件 / **107 用例 / 0 失败**；R63 修复后 **13 文件 / 133 用例 / 0 失败** |
 | `lintDebug --rerun-tasks` | ✅ **0 errors / 7 warnings**（R51 的"HEAD 上是红的"已不复现） |
 | `assembleRelease` | ✅ `versionName 1.2.0`，APK **4,439,064 B**，**0 个 `libijk*.so`** |
 | `assembleRelease -Pkernel=ijk` | ✅ `versionName 1.2.0-ijk`，APK **18,849,991 B**，**9 个 `libijk*.so`**，`minifyReleaseWithR8` 真跑 |
@@ -244,37 +244,46 @@ R62 那处判断与修法都正确。
 | E13 OfflineRoutingTest | ⚠️ 只补一半 | 判据覆盖良好（含惰性守卫与调用次数断言）；`OfflineStore.isFragmentCached` 仍无用例 |
 | 备份凭据核实 | ✅ 修对了 | `git ls-files` / `git log --all --` 双重实证从未入库 |
 
-## 七、测试网承重性评估（11 文件 / 107 用例）
+## 七、测试网承重性评估（走查时 11 文件 / 107 用例 → R63 修复后 **13 文件 / 133 用例**）
 
-| 文件 | 用例 | 评级 | 理由 |
-|---|---|---|---|
-| `TrackSelectionMapperTest` | 16 | **承重** | 全仓最强。断言值全是字面量，`expectedType` 拒绝有用例 |
-| `CrashRedactorTest` | 15 | **承重** | 精确期望串；R62 新增的混合分隔符用例真能抓住 `[^\]+` 回归 |
-| `PlaybackPositionStoreTest` | 24 | **承重**（一处脆点） | >95%/=95%/94% 精确回读全覆盖；`@Config(sdk=[34,36])` 实测 24 个。<br>**脆点**：`Thread.sleep(5)` 造时间差，Windows `currentTimeMillis()` 粒度 15.6ms 可能不前进 → 偶发失败 |
-| `PreloadPolicyTest` | 4 | **承重** | 第 53 行**直接断字段** `durationMs == 5_000L` → µs→ms 回归必红 |
-| `ReconnectPolicyTest` | 10 | **承重** | 全部改字面量；`effectiveAttempt` 的 grace 语义被钉住 |
-| `OfflineRoutingTest` | 8 | **承重（仅判据层）** | 含"惰性守卫"与调用次数断言，比同类强；**但只覆盖抽出的纯函数** |
-| `LibraryRepositoryTest` | 7 | **承重** | 用"大小写敏感/无关两种实现结果不同"的反事实数据，有效 |
-| `Media3EventBridgeTest` | 6 | **承重** | `BehindLiveWindowException` 先于 `IOException` 的判定顺序有专门守卫（R25 真 bug） |
-| `FavoritesStoreTest` | 5 | **承重** | Robolectric 真 SharedPreferences；`seed()` 用 `commit()` 避免异步写竞态 |
-| `StreamTypesTest` | 9 | **承重** | 含 charset 参数剥离、R57 的 null-MIME 回归 |
-| `HistoryMetaCodecTest` | 3 | 半承重 | 往返+畸形够用；`encode("id","",ts)` 与 `decode("id|title|")` 未单测 |
+> 本节评级是**走查当时**（批次 A~E，HEAD = 记账 commit）的评估，数字未因后续修复而变；
+> 括号里补了 R63 各批新增的用例，便于对照。
+
+| 文件 | 走查时 | R63 后 | 评级 | 理由 |
+|---|---|---|---|---|
+| `TrackSelectionMapperTest` | 16 | 16 | **承重** | 全仓最强。断言值全是字面量，`expectedType` 拒绝有用例 |
+| `CrashRedactorTest` | 15 | 15 | **承重** | 精确期望串；R62 新增的混合分隔符用例真能抓住 `[^\]+` 回归 |
+| `PlaybackPositionStoreTest` | 24 | 24 | **承重**（一处脆点） | >95%/=95%/94% 精确回读全覆盖；`@Config(sdk=[34,36])` 实测 24 个。<br>**脆点**：`Thread.sleep(5)` 造时间差，Windows `currentTimeMillis()` 粒度 15.6ms 可能不前进 → 偶发失败 |
+| `PreloadPolicyTest` | 4 | 4 | **承重** | 直接断字段 `durationMs == 5_000L` → µs→ms 回归必红 |
+| `ReconnectPolicyTest` | 10 | 10 | **承重** | 全部改字面量；`effectiveAttempt` 的 grace 语义被钉住 |
+| `OfflineRoutingTest` | 8 | 8 | **承重（仅判据层）** | 含"惰性守卫"与调用次数断言，比同类强；**但只覆盖抽出的纯函数** |
+| `LibraryRepositoryTest` | 7 | 7 | **承重** | 用"大小写敏感/无关两种实现结果不同"的反事实数据，有效 |
+| `Media3EventBridgeTest` | 6 | **9** | **承重** | `BehindLiveWindowException` 先于 `IOException` 的判定顺序有专门守卫（R25 真 bug）。<br>R63 B-13 新增 3 条：IO_UNSPECIFIED 带 cause → NETWORK（正向）/ 不带 → UNKNOWN（承重的反向）/ `UNSUPPORTED` 在 media3 侧不可达 |
+| `FavoritesStoreTest` | 5 | 5 | **承重** | Robolectric 真 SharedPreferences；`seed()` 用 `commit()` 避免异步写竞态 |
+| `StreamTypesTest` | 9 | 9 | **承重** | 含 charset 参数剥离、R57 的 null-MIME 回归 |
+| `HistoryMetaCodecTest` | 3 | 3 | 半承重 | 往返+畸形够用；`encode("id","",ts)` 与 `decode("id\|title\|")` 未单测 |
+| `session/SessionPersistenceTest` | — | **13** | **承重** | R63 新建。核心是"读不到有效位置**不得**触碰 store"（`save` 对 pos≤0 是删除语义）；**首跑就抓到本轮自己实现的 `isSourceChange` 漏洞** |
+| `session/AbLoopTest` | — | **10** | **承重** | R63 新建。零长/反向区间不触发 seek 是两条承重用例（播放被钉死正是这两条造成的） |
 
 **R62 整改的 3 条"不承重"断言复核：全部真整改，无残留自比/同源比/常量自比较。**
 
-**"纯函数被测 ≠ 接线被测"——四处在测判据、接线无人测**：
+**"纯函数被测 ≠ 接线被测"——四处在测判据、接线无人测**（走查时的结论）：
 
-| 判据 | 接线位置 | 风险 |
-|---|---|---|
-| `ReconnectPolicy.effectiveAttempt` ✅ | `IjkPlayerKernel.kt:183/190` `reconnectBudget` 是否真跨 prepared 累加 | 接线回归仍全绿 |
-| `TrackSelectionMapper.select(expectedType=)` ✅ | `Media3ControllerKernel.kt:283` 是否真传了 `track.type` | 同上 |
-| 离线路由判据 ✅ | `OfflineStore.kt:113-118` `getKeys().contains(uri) && getCachedBytes>0` | R58 核心精确匹配仍无网 |
-| 预加载/播放链同源 ❌ | `PlaybackService.kt:58` 裸工厂（E-10） | 永远不会被发现 |
+| 判据 | 接线位置 | 风险 | R63 处置 |
+|---|---|---|---|
+| `ReconnectPolicy.effectiveAttempt` ✅ | `IjkPlayerKernel.kt:183/190` `reconnectBudget` 是否真跨 prepared 累加 | 接线回归仍全绿 | 未修（接线语义已在源码注释里写明） |
+| `TrackSelectionMapper.select(expectedType=)` ✅ | `Media3ControllerKernel.kt:283` 是否真传了 `track.type` | 同上 | 未修 |
+| 离线路由判据 ✅ | `OfflineStore.isFragmentCached`（R58 核心精确匹配） | R58 核心仍无网 | R63 F-9 改了实现（`getKeys()` → `isCached`），**仍无用例** |
+| 预加载/播放链同源 ❌ | `PlaybackService.kt:58` 裸工厂（E-10） | 永远不会被发现 | 未修（E-10 留在 P2） |
+
+> 这张表本身就是 R63 §二 失效模式的一个变体：**判据有网、接线无网**——
+> 测试层与实现层之间的那个接缝，谁都不负责。
 
 **lint baseline 87 条 ↔ lint 报"40 errors + 47 warnings filtered" = 87，无失配项**
 （用 `-Pandroid.experimental.lint.baselines.continue=true` 与 `-Plint.baselines.continue=true` 各跑一次
 `--rerun-tasks`，两次都 SUCCESSFUL、报告无"基线条目不再匹配"诊断）。
 `PlayerControllerView.kt:138` 的两条 UseKtx 不是死条目——那行有**两处** `visibility` 读写，lint 报两次。
+R63 六批修复期间该数字**始终保持 87 / 7 warnings**（中途 F-15 首版引入过 1 条 UseKtx，已修）。
 
 **无顺序依赖 / 无共享状态**：两个 Robolectric 类各用各的 prefs 文件，Robolectric 按测试方法重建 Application。
 
@@ -481,7 +490,34 @@ B-8~B-13、C-8~C-12、F-5/F-6/F-9~F-17 等），以及 §八 的 13 项待验证
 > 又招来一条 `UseKtx` lint 警告（7 → 8 warnings）。改用 `effectEnabled` 后警告消失。
 > 这正是 §二 那个失效模式的另一个侧面：**新代码也会"自己造一个状态"而不复用既有的**。
 
-## 十五、迭代记录
+## 十六、本轮的学习产出（沉淀去向）
+
+> 这一节回答"这轮走查除了修 bug，还往学习文档里沉淀了什么"。
+> 判定标准：**能不能被一个没参与本项目的人在别的 Android 媒体项目里用上。**
+> 能 → 进 `docs/learning/`；只能用于本项目 → 留在本报告与源码注释。
+
+| 知识 | 去处 | 形式 |
+|---|---|---|
+| **javap 离线查证**（查 AAR 内部语义的唯一手段，含可复制命令与 4 条踩过的坑） | 《05》**§5.5**（R63 新增） | 方法论 + 实验手段表 |
+| **框架层踩坑集** 7 小节：`PlayerView.setPlayer` 同实例早退 · `GLSurfaceView` 线程模型（跨线程无 happens-before / `queueEvent` 崩溃 / `WHEN_DIRTY` 不重绘）· `SimpleCache.getKeys` 全量拷贝 · `DownloadService` 子类必须声明 action filter + `updateScheduler` 只在等需求时建 Job · `CacheDataSource` 回源字节写回 · ijk BUFFERING 是纯信息事件 · **沉默的单位迁移** | 《07》**专题十七**（R63 新增） | 原理 + 根因 + 正确写法 + 泛化教训 |
+| **「同族路径漏网」失效模式** + 两个必答问题 + 「不变量收进唯一写入口」 + 「声称做过的事要能一键复现」 | 《learning/README》**§三 工作模式**（R63 新增）；同步进 ROADMAP §三 工程约定 | 方法论 |
+| 走查方法的两个新维度（同族路径清点 / 主场景有效性） | 同上 | 检查清单 |
+| 4 个 P0 + 16 个 P1 的**具体根因与修法** | 本报告 §三/§四 + 各源码的 `R63` 注释 | 项目专属，留 notes |
+| R62 的 30 条修复逐项复核判定 | 本报告 §六 | 项目专属 |
+| 门禁操作教训（`-Pkernel=ijk` 是全局属性） | 《09》**§四** 命令模板 | 工程配置 |
+
+### 一个判定上的自我修正
+
+初稿里我打算把「R62 修复复核结论」也当成学习产出写进 07。写的时候发现不对：
+它讲的是**本项目某几个具体 commit 的对错**，换个项目一条都用不上。
+按上面的标准它只该留在 notes。
+
+这也暴露了 R62 定下的那条老规矩（"R31 起功能性沉淀改由 docs/notes 承载"）
+**划得太宽**——它把"功能实现细节"正确地推给了 notes，但没区分
+「**功能实现细节**」与「**框架/平台层通用知识**」。专题十七就是这条缺口的补丁：
+它不属于任何功能，因此也不该被"功能性沉淀"这条规矩扫进 notes。
+
+## 十七、迭代记录
 
 | 日期 | 变更 |
 |---|---|
