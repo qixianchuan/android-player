@@ -33,8 +33,15 @@ android {
         applicationId = "com.atomcode.androidplayer"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.2.0"
+        // v1.3（R45~R63 累计 60 个提交）：
+        // versionCode 2 → 3。**此前 versionCode 从 V0.1 初始提交起一直是 2，60 个提交未动**，
+        // 后果是应用商店/系统拒绝同 versionCode 覆盖安装（无法更新），
+        // 而 versionName 却随 CHANGELOG 段落一路写到 v1.2.1 —— 三个层面口径脱节。
+        // 故 v1.3 一并对齐三者：versionCode / versionName / git tag / CHANGELOG 段。
+        // 约定：每个带 tag 的版本必须同时抬 versionCode（否则覆盖安装不了），
+        // 功能轮里**不**改版本号，升级只在打 tag 的那一轮做（R62 注释里那条规矩的补齐）。
+        versionCode = 3
+        versionName = "1.3.0"
         // R51：内核开关经 BuildConfig 注入（KernelFactory 读它）——与下面的 jniLibs 排除同源
         buildConfigField("boolean", "USE_MEDIA3_KERNEL", useMedia3Kernel.toString())
         // R62：内核名也注入——崩溃日志/产物后缀用它标识构建来源，双内核包同号时不再混淆
