@@ -51,12 +51,45 @@ private class OfflineFirstDataSource(context: Context) : DataSource {
 
     private val onlineFactory: DataSource.Factory = PlaybackCache.cacheDataSourceFactory(context)
 
-    private val pendingListeners = mutableListOf<TransferListener>()
+    /** 当前路由到的底层数据源，每次 [open] 重建、[close] 置空 */
     private var delegate: DataSource? = null
 
+    /**
+     * 已注册 listener 的注册表（**实例级**、跨 open/close 存活）。
+     * 语义与依据见 [TransferListenerRegistry] 及下方 R63 C-10 改判说明。
+     */
+    private val listenerRegistry = TransferListenerRegistry()
+
+    /**
+     * R63 C-10 **改判（V-11 javap 实证后推翻原修法）**
+     *
+     * 原报告断言"`DataSource` 契约里 listener 是**本次 open 期间**的订阅，不是实例级订阅"，
+     * 并据此在每次 `open()` 挂载后 `pendingListeners.clear()`。**这个前提是错的**，
+     * 字节码证据（`media3-datasource-1.11.0`，`javap -p -c BaseDataSource`）：
+     *
+     * - `addTransferListener` 里有 `listeners.contains()` **去重**——去重这件事只在
+     *   "listener 会在同一实例上被反复 add"的前提下才有意义，即 listener 是实例级。
+     * - 字段 `listeners` 的全部引用点只有 6 处：构造、`addTransferListener`、
+     *   `transferInitializing` / `transferStarted` / `bytesTransferred` / `transferEnded`。
+     *   **`close()` 里一次都没有** —— close 不清 listener，等于官方明说它跨 open 存活。
+     *
+     * 于是原修法不是"修对"，而是**把 bug 换了个方向还更隐蔽**：
+     * 第二次 `open()` 时 `pendingListeners` 已空 → 新 delegate 挂不上任何 listener →
+     * seek / retry / 换源重开之后 `onBytesTransferred` **静默不再回调**，
+     * 缓冲统计与进度估算失真，且**不报错、不崩、不掉日志**（最难查的一类）。
+     *
+     * 正确修法就是照抄框架语义：**listener 记在实例上，每次 open 新建 delegate 后全量重挂**。
+     * 上游 `CacheDataSource` / `DefaultHttpDataSource` 都是 `BaseDataSource` 子类，
+     * 其 `addTransferListener` 自带去重，所以重挂**不会**造成回调翻倍——
+     * 原报告担心的"回调翻倍"恰恰被上游的 `contains()` 挡住了。
+     *
+     * 顺带把 V-11 一并答了：全 Media3 里**唯一**跨对象调用 `DataSource.getUri()` 的地方是
+     * `CacheDataSource.openNextSource`，字节码先判 `isReadingFromUpstream()`、
+     * 在 `upstreamDataSource.open()` **之后**才调 —— 所以本类在 open 前
+     * `getUri()` 返回 null 是安全的，**V-11 不构成缺陷**。
+     */
     override fun addTransferListener(transferListener: TransferListener) {
-        // DataSource 约定：open 前调用；delegate 尚未创建，暂存待路由后补挂
-        pendingListeners.add(transferListener)
+        listenerRegistry.add(transferListener)
     }
 
     override fun open(dataSpec: DataSpec): Long {
@@ -76,30 +109,32 @@ private class OfflineFirstDataSource(context: Context) : DataSource {
             OfflineRouting.Chain.ONLINE -> onlineFactory.createDataSource()
             OfflineRouting.Chain.LOCAL -> DefaultDataSource.Factory(appContext).createDataSource()
         }
-            pendingListeners.forEach { ds.addTransferListener(it) }
-            // R63 C-10：挂载后立即清空。DataSource 契约里 listener 是"**本次 open 期间**"
-            // 的订阅，不是实例级订阅；而本列表原先只增不清，于是同一实例被重复 open
-            // （Media3 对 seek/retry 允许这样做）时，**累积的全部 listener** 会被挂到新 delegate
-            // 两次、三 次 → onBytesTransferred 回调翻倍，进度与缓冲统计失真。
-            pendingListeners.clear()
-            delegate = ds
-            return ds.open(dataSpec)
-        }
-
+        // 每次 open 换 delegate，故全量重挂（上游 addTransferListener 自带去重，安全）
+        listenerRegistry.attachTo(ds)
+        delegate = ds
+        return ds.open(dataSpec)
+    }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
         delegate?.read(buffer, offset, length) ?: androidx.media3.common.C.RESULT_END_OF_INPUT
 
+    /**
+     * 返回底层 delegate 当前的 uri。**open 之前返回 null 是安全的**（R63 V-11 实证）：
+     * Media3 全仓唯一跨对象调用 `DataSource.getUri()` 的地方是
+     * `CacheDataSource.openNextSource`，它在 `isReadingFromUpstream()` 为真、
+     * 即上游已 `open()` 之后才取。
+     */
     override fun getUri(): android.net.Uri? = delegate?.uri
 
     override fun getResponseHeaders(): MutableMap<String, MutableList<String>> =
         delegate?.responseHeaders ?: mutableMapOf()
 
+    /**
+     * 只关 delegate，**不清 [listenerRegistry]** —— listener 是实例级订阅，
+     * 与 `BaseDataSource.close()` 行为一致；清掉会让 seek/retry 重开后回调静默失效。
+     */
     override fun close() {
         delegate?.close()
         delegate = null
-        // R63 C-10：close 也要清（契约上 close 后实例不可再用，但清掉可防"重开后
-        // 把上一轮残留的 listener 挂到新 delegate"）
-        pendingListeners.clear()
     }
 }

@@ -1,6 +1,7 @@
 package com.atomcode.androidplayer.kernel
 
 import android.content.Context
+import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -50,8 +51,25 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
 
         // R62：投屏连播换项必须派发——会话层的 currentMediaId/旧项断点落盘/AB 重置
         // 只由 onMediaItemChanged 驱动，不接则进度全记到首项 mediaId 上（断点错乱）
+        //
+        // R63 V-09 代码侧断言（原本要真 Chromecast 才能验的可达性，这里先钉住越界语义）：
+        // `castPlayer.currentMediaItemIndex` 在 Cast 接收端会话被重置 / 队列清空后会返回
+        // 越界值甚至负数，而它紧接着被当成 `mediaId` 写进 `PlaybackPositionStore.safeKey()`
+        // —— 一旦越界，就会**把断点写到不存在的 mediaId 上**，等这个下标重新对应到别的视频时
+        // 读出错的断点（错乱且难复现，因为错的那一次早就过去了）。
+        // 与 V-06 的越界修复同源（那里加的是 `mediaItemCount == 0` 守卫）。
+        //
+        // 这里不吞异常而是**夹到合法区间**再派发：越界说明 Cast 端状态已不可信，
+        // 此时任何 index 都是错的，派发 -1 让会话层走"清断点"语义，好过派发一个错下标。
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            listener?.onMediaItemChanged(castPlayer.currentMediaItemIndex)
+            val raw = castPlayer.currentMediaItemIndex
+            val count = castPlayer.mediaItemCount
+            val safe = if (count > 0 && raw in 0 until count) raw else -1
+            if (safe != raw) {
+                // 留痕：V-09 靠真机确认这条分支是否真被触发过；触发即说明 Cast 越界路径真实可达
+                Log.w(TAG, "V-09: onMediaItemTransition index 越界 raw=$raw count=$count -> 派发 -1")
+            }
+            listener?.onMediaItemChanged(safe)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -230,5 +248,6 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
 
     private companion object {
         const val POLL_INTERVAL_MS = 500L
+        const val TAG = "CastKernel"
     }
 }

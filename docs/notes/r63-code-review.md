@@ -287,23 +287,55 @@ R63 六批修复期间该数字**始终保持 87 / 7 warnings**（中途 F-15 �
 
 **无顺序依赖 / 无共享状态**：两个 Robolectric 类各用各的 prefs 文件，Robolectric 按测试方法重建 Application。
 
-## 八、待验证（需真机 / Gitee 页面 / AOSP 源码）
+## 八、待验证（收尾复核后：4 项已答、9 项仍待外部条件）
 
-| # | 事项 | 手段 |
+> **收尾复核（2026-09-29）逐项推进**。判据：**能在本机做的绝不推给真机**。
+> 4 项靠 javap / 本机 SDK 实测答完，其中 **2 项推翻了此前的判断**。
+
+### 8.1 已答（4 项，均有字节码或实测证据）
+
+| # | 结论 | 证据 |
 |---|---|---|
-| V-01 | **E-04：Gitee Go runner 能否访问 `dl.google.com`**（决定 R62 的 E11 修复自身是否就是红的） | 流水线加一步 `curl -fsSI https://dl.google.com/...`；或直接查流水线历史构建结果（R62 遗留③已挂两轮） |
-| V-02 | E-13：`build-tools;36.0.0` 在 Google 仓库是否存在、AGP 缺失 35.0.0 时是否真会自动下载 | CI 日志看是否有 `Installing build-tools 35.0.0` |
-| V-03 | 门禁五 ijk 产物在真机能否正常起播（keep 规则只验到字节码层面） | 真机装 `-ijk` 包播一次 ijk 流 |
-| V-04 | `sw600dp` 两栏布局真机观感（R62 P0 首次真正生效，此前从未被编译） | 平板/折叠屏截图，关注 `contentScroll` 内 RecyclerView 固定高度与 ScrollView 嵌套滚动 |
-| V-05 | E-06：TV banner 在 Leanback launcher 的实际渲染（VectorDrawable 栅格化后是否发虚） | Android TV 模拟器/真机装后看桌面 |
-| V-06 | **E-02：Cast 会话后台结束是否真不补发回调** | 有 GMS 的真机：投屏中按 Home → 电视端结束会话 → 回 App |
-| V-07 | V-06（B-5 的黑屏）取决于 `SurfaceView.surfaceDestroyed` 是同步还是延帧派发 | 真机 ijk 构建：开小窗→返回主界面循环 20 次，加临时日志看 `attachSurface` 顺序 |
-| V-08 | B-3/B-4 的 BUFFERING 窗口在真机上有多大（决定是偶发还是高频） | 弱网下 ijk 构建跑，抓 `KernelState` 序列 |
-| V-09 | V-07（C-2 的 Cast 越界路径是否真实可达） | 有 GMS + 真 Chromecast；代码侧先加日志断言即可，成本极低 |
-| V-10 | C-12 是否在主流设备可达（MediaStore 是否分别索引仅大小写不同的目录名） | 造 `Camera/`+`camera/` 数据，`adb shell content query` 看是否两行 |
-| V-11 | C-10 的 `DataSource.getUri()` 契约违反是否被 Media3 依赖 | javap 反查 `DefaultDataSource` / `ResolvingDataSource` 的 `getUri()` 调用点 |
-| V-12 | V-1/F-2：未解析隐式 Intent 传给 `startForegroundService` 的确切异常类型 | AOSP `ActiveServices.startServiceLocked`；或真机触发（无论哪种都是未捕获 → 崩） |
-| V-13 | Robolectric 在 CI（Linux + `~/.m2`）上 `sdk=[36]` 的 android-all 下载可达性 | CI 冷缓存跑一次 |
+| **V-11** | ⚠️ **C-10 原修法被证伪并推翻**，且它引入的是**静默** bug | `javap -p -c BaseDataSource`：`addTransferListener` 带 `listeners.contains()` **去重**；字段 `listeners` 的引用点只有 6 处（构造 / add / `transferInitializing` / `transferStarted` / `bytesTransferred` / `transferEnded`），**`close()` 里一次都没有** → listener 是**实例级**订阅。原修法"挂载后 clear"会让 **seek / retry 重开后 `onBytesTransferred` 静默失效**（不崩、不报错、不掉日志，最难查的一类）。已改为实例级注册表 + 每次 open 全量重挂，抽 `TransferListenerRegistry` + 4 用例（做过变异测试验证：注入原 bug → 对应用例转红） |
+| **V-12** | ✅ **F-1 修法三层证据齐全**，不再是待验证项 | ①`javap DownloadService` 常量池取出 9 个 `androidx.media3.exoplayer.downloadService.action.*`，与 manifest 的 9 个 `<action>` **逐字一致**；②`javap PlatformScheduler$PlatformSchedulerService.onStartJob`：`new Intent(String)` → `setPackage()` → `Util.startForegroundService`，确认是**带 package 的隐式 Intent**（`setPackage` 限定本应用包范围，故 `exported=false` 成立）；③manifest 已给 `PlayerDownloadService` 声明同名 service + 这 9 个 action 的 `<intent-filter>` |
+| **V-02** | ✅ 本机 `build-tools;35.0.0` **已存在**，AGP 自动下载分支在本机不可达；顺带**抓到 E-13 的第四处漏网** | 本机 SDK 实测装有 `34.0.0 / 35.0.0 / 36.0.0`；grep 发现 **`.devcontainer/setup-android-sdk.sh` 仍写 `build-tools;36.0.0`**，而 R63 修 E-13 时只改了 3 份 CI 配置 —— **「同族路径漏网」第四次复发**，已修并补就位校验 |
+| **V-10** | 📌 部分可答：分组逻辑已单测；MediaStore 索引行为仍需设备 | C-12 已加测试（大小写不同的目录归一组、显示用首个原始拼写）；"主流设备 MediaStore 是否真分别索引 `Camera/` 与 `camera/`"无法离线构造，保留在待验证 |
+
+**V-11 顺带答了原先的问法**：全 Media3 里**唯一**跨对象调用 `DataSource.getUri()` 的地方是
+`CacheDataSource.openNextSource`，字节码先判 `isReadingFromUpstream()`、在 `upstreamDataSource.open()`
+**之后**才取 → 本类 open 前 `getUri()` 返回 null 是安全的，**不构成缺陷**。
+
+### 8.2 仍待外部条件（9 项，需真机 / Gitee 页面 / Linux CI）
+
+| # | 事项 | 卡在哪 / 已做了什么降低风险 |
+|---|---|---|
+| V-01 | Gitee Go runner 能否访问 `dl.google.com` | 只有 runner 上能测。E-04 已把 CI 改成「尽力装 → 显式就位校验 → 失败写明三条排查路径」，即使不通也能诊断而非红得莫名其妙 |
+| V-02' | CI 上 AGP 是否自动下载 `build-tools;35.0.0` | CI 日志看有无 `Installing build-tools 35.0.0` |
+| V-03 | ijk 产物真机能否正常起播 | 无真机；已验到字节码 / so 层面 |
+| V-04 | `sw600dp` 两栏布局真机观感 | 无平板 / 折叠屏。关注 `contentScroll` 内 RecyclerView 固定高度与 ScrollView 嵌套滚动 |
+| V-05 | TV banner 在 Leanback launcher 的实际渲染（E-06 改 VectorDrawable 后是否发虚） | 无 Android TV 设备 |
+| V-06 | Cast 会话后台结束是否真不补发回调 | 需 GMS 真机：投屏中按 Home → 电视端结束会话 → 回 App |
+| V-07 | `SurfaceView.surfaceDestroyed` 同步还是延帧派发（决定 ijk 黑屏是否真存在） | 需真机 ijk 构建：开小窗→返回主界面循环 20 次，加临时日志看 `attachSurface` 顺序 |
+| V-08 | BUFFERING 窗口在真机上多大（决定偶发还是高频） | 需弱网下 ijk 构建跑，抓 `KernelState` 序列 |
+| V-09 | Cast index 越界路径是否真实可达 | 需 GMS + 真 Chromecast。代码侧断言已加，成本极低 |
+| V-13 | Robolectric 在 CI（Linux + `~/.m2`）上 `android-all` 下载可达性 | CI 冷缓存跑一次 |
+
+### 8.3 收尾复核的两个方法论收获
+
+**① 「凭印象写框架语义」已连续犯 3 次，且每次都伤到修复本身。**
+
+| 编号 | 凭印象写的断言 | 实际（javap / 编译期一条命令） |
+|---|---|---|
+| E-11 | `OpenDocument.launch` 入参是单个 type 字符串，多类型会拼成逗号串 | `ActivityResultContract<String[], Uri>`，入参**就是**数组；`setType("*/*")` 无条件 |
+| C-10 | listener 是「本次 open 期间」的订阅（open 级） | **实例级**；`close()` 不清 listener |
+| C-10 测试 | `TransferListener` 4 个方法的签名 | 全带 `(DataSpec, boolean)` 两个额外参数，编译直接失败 |
+
+三次成本都极低（一两条 javap 或一次编译）。
+**结论升级为工程约定：不查字节码，就不要对框架契约下判断，更不要写进报告让别人照着改。**
+
+**② 「同族路径漏网」复发到第 4 次，而且这次是我自己修 E-13 时犯的。**
+§二 把这个失效模式立为核心产出，结果 V-02 复核时，**同一批配置的第 4 份拷贝
+（`.devcontainer/`）就是漏的**。教训：**修了 N 处就要 grep 全仓同族项，而不是只改自己看到的那几处。**
 
 ## 九、建议修复批次
 
@@ -599,8 +631,30 @@ manifest: android:icon = @0x7f0f0000（mipmap/ic_launcher）
 56 条发现里 2 条（≈3.6%）是"没查就写"的代价。完整误判过程与教材见 `05-在线测试与实验方案.md` §5.5.5。
 **这条本身就是"同族路径漏网"之外的第二个失效模式：凭印象写进文档的判断，会被下一个人当既成事实照着改。**
 
-**剩余工作只剩 §八 的 13 项待验证**（多数需真机 / Gitee 流水线页面 / AOSP 源码），
+**剩余工作只剩 §八 的 9 项待验证**（需真机 / Gitee 流水线页面 / Linux CI），
 不再有未修的代码缺陷。
+
+## 十九、R63 收尾复核（V-11 / V-12 / V-02 / V-09）
+
+> 判据：**能在本机做的绝不推给真机**。4 项答完，**2 项推翻了此前的判断**。
+
+| 项 | 结果 |
+|---|---|
+| **V-11** | ⚠️ **C-10 原修法被证伪并推翻**（详见 §八 8.1）。`javap BaseDataSource` 证明 `TransferListener` 是**实例级**订阅，原修法"挂载后 `clear()`"会让 seek/retry 重开后 `onBytesTransferred` **静默失效**——不崩、不报错、不掉日志。已改为实例级注册表 + 每次 open 全量重挂，抽 `TransferListenerRegistry` + 4 用例（做过变异测试验证）。**净效果：P2 的 37 仍然是 37，但其中一条的修法被换掉了** |
+| **V-12** | ✅ F-1 三层证据齐全（9 个 action 常量逐字比对 / `onStartJob` 字节码确认 `setPackage` + `startForegroundService` / manifest 已声明 intent-filter），不再是待验证项 |
+| **V-02** | ✅ 本机已装 `build-tools;35.0.0`，AGP 自动下载分支在本机不可达。**顺手抓到 E-13 的第四处漏网**：`.devcontainer/setup-android-sdk.sh` 仍写 36.0.0，已修 + 补就位校验 |
+| **V-09** | 代码侧断言已加：`onMediaItemTransition` 把 `currentMediaItemIndex` 夹到合法区间，越界时派发 -1 并打 warn 留痕（越界下标会被当成 mediaId 写进断点存储，等下标重新对应到别的视频就读出错的断点）。真机侧仍待验 |
+
+**「凭印象写框架语义」已连续犯 3 次，且每次都伤到修复本身**（E-11 / C-10 / C-10 测试签名）。
+三次都靠 `javap` 或编译期一条命令抓住。**工程约定再收紧一条：不查字节码，就不要对框架契约下判断，
+更不要写进报告让别人照着改。** 完整误判台账见 §八 8.3。
+
+**「同族路径漏网」复发到第 4 次，而且是我自己修 E-13 时犯的** ——
+§二 把它立为核心产出，结果 V-02 复核时同一批配置的第 4 份拷贝（`.devcontainer/`）就是漏的。
+教训：**修了 N 处就要 grep 全仓同族项，而不是只改自己看到的那几处。**
+
+门禁：14 文件 138 用例 0 失败；lint 0 errors / 0 warnings；
+media3 release 4,458,731 B；ijk release 18,853,278 B。
 
 ## 十八、迭代记录
 
