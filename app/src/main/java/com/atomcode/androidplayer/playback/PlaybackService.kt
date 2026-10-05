@@ -58,6 +58,19 @@ class PlaybackService : MediaSessionService() {
                 androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this)
                     .setDataSourceFactory(OfflineFirstDataSourceFactory(this))
             )
+            // R64 修复（P0，队列播放全灭）：必须给预加载管理器配 Cache。
+            // PreloadPolicy 的 ±1 邻项档返回 specifiedRangeCached（字节码 stage=-1），该档在
+            // DefaultPreloadManager 内部走 PreCacheHelper 分支，而 preCacheHelperFactory
+            // 只在 Builder.setCache 被调用时才创建——缺省即 NPE
+            // "DefaultPreloadManager wasn't configured with a Cache"。
+            // 本地点击=整文件夹入队（onLocalVideoClick），队列≥2 项必有一个 ±1 邻居 →
+            // syncPreloadQueue 在 onTimelineChanged 里抛 NPE → 会话操作整体失败 →
+            // 播放永远停在 IDLE（无异常弹窗、无错误回调，静默）。该缺陷自 R32b 接入
+            // DefaultPreloadManager 起存在，63 轮从未上机所以从未暴露（首日"能播"是因为
+            // 当时 Movies 目录只有 1 个视频、无邻居；R64 模拟器 logcat 实证 NPE 栈）。
+            // 接 PlaybackCache 单例（与播放链同源，R32b 注释宣称的"预加载与播放两条路径
+            // 行为相同"至此才真正成立）；SimpleCache 单目录单实例约束不破坏（同一实例）。
+            .setCache(PlaybackCache.get(this))
         val player = builder.buildExoPlayer()
         player.setSeekBackIncrementMs(10_000)
         player.setSeekForwardIncrementMs(10_000)

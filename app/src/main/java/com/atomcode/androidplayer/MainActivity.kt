@@ -258,6 +258,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // R64：orientationLocked 的唯一读点（prefs 依赖 base context，构造期不可用，见属性处注释）
+        orientationLocked = prefs.getBoolean("orientation_locked", false)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -318,7 +320,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     // 方向锁（V0.2 收尾，SharedPreferences 持久化）
     private val prefs by lazy { getSharedPreferences("player_prefs", MODE_PRIVATE) }
-    private var orientationLocked = prefs.getBoolean("orientation_locked", false)
+    // R64 修复（P0，启动即崩）：原为 `private var orientationLocked = prefs.getBoolean(...)`，
+    // 属性初始化器在**构造期**强制触发 prefs 的 lazy——而 Activity 实例化时 attachBaseContext
+    // 尚未执行，base context 为 null → getSharedPreferences NPE → MainActivity 无法实例化。
+    // 该行 2026-09-11（V0.2 收尾，507934fb）入库，编译/单测/走查都覆盖不到构造期，
+    // R36 真机冒烟又一直推迟，故 63 轮未暴露（R64 首次上模拟器即崩，logcat 实证）。
+    // 读点唯一化：只允许 onCreate 开头读一次，写入口仍只有 onToggleOrientationLock。
+    private var orientationLocked = false
 
     override val isOrientationLocked: Boolean
         get() = orientationLocked

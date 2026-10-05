@@ -275,5 +275,16 @@
     **其中一条当场抓到本轮自己实现的 `isSourceChange` 漏洞**
   - **门禁操作教训**：`-Pkernel=ijk` 是全局 Gradle 属性，一次调用里写两个 `assembleRelease`
     会把两变体都构建成 ijk 且日志照样绿 —— 必须分两次调用验证
-- [ ] **P2 长尾**（R63 报告 §五 38 条，按组处理：内核 release 语义 / 离线与渲染 / UI 与 CI / 数据层）
-- [ ] **13 项待验证**（R63 报告 §八，多数需真机或 Gitee 流水线页面）
+- [x] **P2 长尾**（R63 §五 38 条：37 条已落码 + C-9 决策记录结清 + E-10 复核为误报，R64 记账勾销）
+- [ ] **待验证**（R64 复核：V-01/V-02'/V-13 需 Gitee 流水线页面，V-06/V-09 需 GMS 真机+Chromecast 仍开放；
+  **V-03 ijk 起播 ✅、V-04 平板两栏 ✅**（R64 模拟器实测）；V-05 TV banner 需 TV 镜像、
+  V-07/V-08 需 ijk 弱网场景，R65 可用模拟器继续；另有 R64 新候选：平板右栏溢出（P2）、
+  onStop 落盘读数（候选 P1），见 notes/r64-emulator-regression.md §三）
+- [x] **R64 模拟器回归（首次上机）**（2026-10-05）：兑现 R36 起挂账的真机冒烟缺口。**63 轮从未上过机，
+  一轮抓出 2 P0 + 1 P1**：①MainActivity 构造期读 prefs 启动即崩（V0.2 收尾入库；唯一读点收进 onCreate
+  + 裸构造回归测试并做变异验证）②DefaultPreloadManager 漏配 Cache——±1 邻项预缓存档必经
+  PreCacheHelper，队列 ≥2 项即 NPE 静默灭掉一切播放（setCache(PlaybackCache) 修复；修复后连播/断点/
+  媒体通知/点通知回 App 全部实测通过）③竖屏固定区块把 localList 挤成 0 高（R30 insets 欠账兑现；
+  播放器 0.56→0.40）。V-03 ijk x86_64 起播 ✅、release 混淆冒烟 ✅。测试 138→**139**，五道门禁全绿。
+  模拟器环境结论（SurfaceView 黑帧=合成缺陷、swiftshader 解码挂起、强杀数据回滚）与两个候选缺陷
+  见 notes/r64-emulator-regression.md

@@ -7,6 +7,7 @@
 
 | 你要做什么 | 先看这篇 | 内容 |
 |---|---|---|
+| **第一次上机/模拟器 / 查"为什么 App 一启动就崩"** | [r64-emulator-regression.md](r64-emulator-regression.md) | R64：模拟器回归首轮——**63 轮从未上过机**，一轮抓出 2 P0（构造期读 prefs 启动即崩 / DefaultPreloadManager 无 Cache 队列播放全灭）+ 1 P1（竖屏本地列表被挤成 0 高）；附模拟器环境结论（SurfaceView 黑帧合成缺陷、swiftshader 解码挂起、强杀数据回滚） |
 | **接手遗留项 / 看哪些坑已收口** | [r50-legacy-closure.md](r50-legacy-closure.md) | R50：崩溃脱敏 / 音轨粒度细化 / 直播判定时序边界三项收口；`setAverageBitrate` javap 结论 |
 | **审查新提交 / 接手别人的改动** | [r57-p2-sweep.md](r57-p2-sweep.md) | R57：P2 清扫五项——字幕 MIME 乱码/带参漏兜底、EQ 优先级、AB 跨项残留、jcenter 镜像 content 限定（includeGroup 精确匹配坑）|
 | | [r56-lifecycle-resume.md](r56-lifecycle-resume.md) | R56：后台返回重连——onStop 释放后 onStart 黑屏（resumeIfNeeded 幂等重建，断点续播） |

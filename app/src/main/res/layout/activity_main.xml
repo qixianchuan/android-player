@@ -12,7 +12,14 @@
         android:layout_height="0dp"
         android:focusable="true"
         app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintHeight_percent="0.56">
+        app:layout_constraintHeight_percent="0.40">
+        <!-- R64 修复（P1）：原 0.56。insets 适配（R30）后根布局上下共让出约 254dp 给系统栏，
+             竖屏固定区块（sourceBar/urlBar/history 100dp/localHeader/cacheBar）总和本就贴着
+             屏幕上限，0.56 把 localList（0dp，夹在 localHeader 与 cacheBar 之间）挤成 0 高
+             —— 本地视频列表在手机上整段不可见（R64 模拟器 1080x2400 实测 dump：
+             localHeader 底 2181 与 cacheBar 顶 2148 重叠）。0.40 释放约 344dp 还给列表；
+             16:9 横屏视频满宽只需约 608dp 高，竖屏视频走全屏/比例切换。 -->
+
 
         <androidx.media3.ui.PlayerView
             android:id="@+id/playerView"

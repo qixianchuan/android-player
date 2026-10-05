@@ -2,6 +2,21 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R64，2026-10-05）
+
+> 模拟器回归轮（首次上机）。功能轮不改版本号，随下个 tag 一并抬 versionCode。
+
+- **修复 2 P0**：①MainActivity 构造期读 SharedPreferences 启动即崩（2026-09-11 V0.2 收尾入库，
+  63 轮从未上过机所以未暴露；唯一读点收进 onCreate，并新增裸构造回归测试）
+  ②DefaultPreloadManager 漏配 Cache——±1 邻项预缓存档必经 PreCacheHelper，队列 ≥2 项即 NPE
+  静默灭掉一切播放；`setCache(PlaybackCache)` 修复，"邻项预缓存秒开"特性首次真正生效
+- **修复 1 P1**：竖屏固定区块把本地视频列表挤成 0 高（R30 insets 欠账兑现），
+  播放器高度占比 0.56 → 0.40
+- 模拟器实测通过：安装/启动、本地播放、队列连播、断点周期落盘、后台媒体通知、点通知回 App、
+  ijk x86_64 起播（V-03）、release 混淆冒烟、平板 sw600dp 两栏激活且列表无遮挡（V-04）
+- 测试 138 → 139；五道门禁全绿；候选缺陷（平板右栏溢出 P2 / onStop 落盘读数 候选 P1）
+  与模拟器环境结论见 docs/notes/r64-emulator-regression.md
+
 ## v1.3（R46~R63 累计，2026-10-01，tag `v1.3`）
 
 > 继 `v1.2`（R29~R44）之后的第二个版本节点，覆盖 **60 个提交**（R45~R63）。
