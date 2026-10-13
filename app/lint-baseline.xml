@@ -271,148 +271,18 @@
             column="68"/>
     </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        val labels = list.map { d ->"
-        errorLine2="                                ~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="633"
-            column="33"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            val title = com.atomcode.androidplayer.offline.OfflineStore.titleOf(d)"
-        errorLine2="                                                           ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="634"
-            column="60"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            val title = com.atomcode.androidplayer.offline.OfflineStore.titleOf(d)"
-        errorLine2="                                                                        ~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="634"
-            column="73"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            val suffix = when (d.state) {"
-        errorLine2="                                 ~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="635"
-            column="34"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING ->"
-        errorLine2="                                                           ~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="636"
-            column="60"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                    &quot;下载中 ${d.percentDownloaded.toInt()}%&quot;"
-        errorLine2="                             ~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="637"
-            column="30"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                androidx.media3.exoplayer.offline.Download.STATE_QUEUED -> &quot;排队&quot;"
-        errorLine2="                                                           ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="638"
-            column="60"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                androidx.media3.exoplayer.offline.Download.STATE_STOPPED -> &quot;已暂停 ${d.percentDownloaded.toInt()}%&quot;"
-        errorLine2="                                                           ~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="639"
-            column="60"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                androidx.media3.exoplayer.offline.Download.STATE_STOPPED -> &quot;已暂停 ${d.percentDownloaded.toInt()}%&quot;"
-        errorLine2="                                                                                     ~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="639"
-            column="86"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                androidx.media3.exoplayer.offline.Download.STATE_COMPLETED -> &quot;已完成&quot;"
-        errorLine2="                                                           ~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="640"
-            column="60"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                androidx.media3.exoplayer.offline.Download.STATE_FAILED -> &quot;失败&quot;"
-        errorLine2="                                                           ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="641"
-            column="60"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                androidx.media3.exoplayer.offline.Download.STATE_REMOVING -> &quot;删除中&quot;"
-        errorLine2="                                                           ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="642"
-            column="60"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                androidx.media3.exoplayer.offline.Download.STATE_RESTARTING -> &quot;等待恢复&quot;"
-        errorLine2="                                                           ~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="643"
-            column="60"/>
-    </issue>
 
     <issue
         id="UnsafeOptInUsageError"

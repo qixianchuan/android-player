@@ -51,8 +51,16 @@ class FloatWindowController(private val activity: Activity) {
             }
             MotionEvent.ACTION_MOVE -> {
                 val params = root.layoutParams as WindowManager.LayoutParams
-                params.x = startX + (downRawX - event.rawX).toInt() // END 锚点：左拖 x 增大
-                params.y = startY + (event.rawY - downRawY).toInt()
+                // 2026-10-13 走查 U-5：边界钳制。原实现无 clamp，持续单侧拖动可把
+                // 320x180dp 小窗完全移出可视区，之后无法触达（只能回应用走 exitFloat）。
+                // END 锚点下 x 从右缘起算（左拖 x 增大），钳到 [0, 屏宽-窗宽]。
+                val dm = activity.resources.displayMetrics
+                val winW = if (root.width > 0) root.width else params.width
+                val winH = if (root.height > 0) root.height else params.height
+                params.x = (startX + (downRawX - event.rawX).toInt())
+                    .coerceIn(0, (dm.widthPixels - winW).coerceAtLeast(0))
+                params.y = (startY + (event.rawY - downRawY).toInt())
+                    .coerceIn(0, (dm.heightPixels - winH).coerceAtLeast(0))
                 (root.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager)
                     .updateViewLayout(root, params)
             }

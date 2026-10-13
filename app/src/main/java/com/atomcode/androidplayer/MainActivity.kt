@@ -676,11 +676,37 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     /** 下载管理：全量任务快照 → 点选弹出对应操作（状态相关：暂停/恢复/播放/删除） */
     private fun showDownloadsDialog() {
-        val list = com.atomcode.androidplayer.offline.OfflineStore.downloads(this)
-        if (list.isEmpty()) {
-            android.widget.Toast.makeText(this, R.string.download_none, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
+        // 2026-10-13 走查 D-3（R63 F-17 挂账销项）：OfflineStore.downloads() 是
+        // **同步磁盘 I/O**（DefaultDownloadIndex → FrameworkSQLiteOpenHelper），
+        // 原实现直接在按钮点击（主线程）里跑——任务多时对话框弹出前主线程 jank。
+        // 移后台线程查询，回来后构建对话框；Activity 已销毁则丢弃（isDestroyed 守卫）。
+        // store 内部自行转 applicationContext，传入它不会泄漏 Activity。
+        val loading = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.downloads_manage)
+            .setMessage(R.string.downloads_loading)
+            .setCancelable(true)
+            .show()
+        Thread {
+            val list = com.atomcode.androidplayer.offline.OfflineStore.downloads(this)
+            mainHandler.post {
+                if (isDestroyed) return@post
+                loading.dismiss()
+                if (list.isEmpty()) {
+                    android.widget.Toast.makeText(
+                        this, R.string.download_none, android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                    return@post
+                }
+                showDownloadsListDialog(list)
+            }
+        }.start()
+    }
+
+    /** 下载列表对话框本体（查询结果回来后构建，见 showDownloadsDialog） */
+    @SuppressLint("UnsafeOptInUsageError")
+    private fun showDownloadsListDialog(
+        list: List<androidx.media3.exoplayer.offline.Download>,
+    ) {
         val labels = list.map { d ->
             val title = com.atomcode.androidplayer.offline.OfflineStore.titleOf(d)
             val suffix = when (d.state) {
@@ -805,6 +831,16 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     /** 排序模式循环顺序（点"排序"按钮循环切换）；模型与比较逻辑在 LibraryRepository.SortMode */
     private var sortMode = LibraryRepository.SortMode.NAME
 
+    /**
+     * R22 搜索防抖（2026-10-13 走查 U-4）：300ms。
+     *
+     * 原实现 afterTextChanged 每字符触发一次 loadLocalVideos——
+     * ContentResolver 查询 + cursor 全量遍历 + 分组排序全在主线程，
+     * 大媒体库（数千条）连续输入时可见卡顿。防抖后连续输入只扫一次。
+     */
+    private val searchDebounce = android.os.Handler(android.os.Looper.getMainLooper())
+    private val searchRunnable = Runnable { loadLocalVideos() }
+
     private fun setupLocalVideos() {
         binding.btnRefreshLocal.setOnClickListener {
             if (!hasReadPermission()) {
@@ -844,12 +880,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         binding.btnFavorites.setOnClickListener { dialogs.showFavoritesDialog() }
         // R21：应用持久化的字幕样式
         applySubtitleStyle()
-        // R22 本地库搜索
+        // R22 本地库搜索（2026-10-13 走查 U-4：加 300ms 防抖，见 searchDebounce）
         binding.etSearchLocal.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) {
-                loadLocalVideos()
+                searchDebounce.removeCallbacks(searchRunnable)
+                searchDebounce.postDelayed(searchRunnable, SEARCH_DEBOUNCE_MS)
             }
         })
     }
@@ -964,7 +1001,15 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (k.isPlaying) k.pause() else k.play()
             KeyEvent.KEYCODE_MEDIA_PLAY -> k.play()
             KeyEvent.KEYCODE_MEDIA_PAUSE -> k.pause()
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> k.seekTo(k.currentPositionMs + 10_000L)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                // 2026-10-13 走查 U-3：补 duration 上界钳制（与双击快进的 coerceAtMost 对齐）。
+                // Media3 内部会钳无实际危害，但 ijk 的 seekTo 超尾会走 onCompletion——
+                // 连播队列里按媒体键快进可能直接切到下一集，与双击快进行为分叉。
+                // 直播态（duration<=0）不钳：ijk 侧天然无效 seek。
+                val dur = k.durationMs
+                val target = k.currentPositionMs + 10_000L
+                k.seekTo(if (dur > 0) target.coerceAtMost(dur) else target)
+            }
             KeyEvent.KEYCODE_MEDIA_REWIND -> k.seekTo((k.currentPositionMs - 10_000L).coerceAtLeast(0L))
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (k.isPlaying) k.pause() else k.play()
             else -> return super.onKeyDown(keyCode, event)
@@ -985,6 +1030,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // 小窗存活期间 Activity 被销毁（如用户划掉任务）：移除悬浮窗，
         // Media3 播放交 Service 继续（音频+通知）；ijk 无 Service 随之停止
         floatController.destroy()
+        // 2026-10-13 走查 U-4：撤掉未执行的防抖扫描，避免销毁后仍触发一次全量 MediaStore 查询
+        searchDebounce.removeCallbacks(searchRunnable)
         // 兜底释放（正常路径 onStop 已释放，幂等）
         releaseKernel()
     }
@@ -1037,6 +1084,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
 
     companion object {
+        /** 搜索防抖窗口（ms，2026-10-13 走查 U-4）：短于"用户以为卡死"的阈值，又足够合并连续击键 */
+        private const val SEARCH_DEBOUNCE_MS = 300L
+
         // docs/learning/05 §A 公开测试流
         private const val SAMPLE_MP4 =
             "https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"

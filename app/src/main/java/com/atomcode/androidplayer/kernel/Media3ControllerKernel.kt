@@ -440,12 +440,18 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
 
     private fun setState(newState: KernelState) {
         if (newState == currentState) return
+        val previous = currentState
         currentState = newState
         // R63 B-12：ENDED 后停轮询（IjkPlayerKernel 早就这么做，media3/cast 原先不停）。
-        // 播完后 500ms Handler 循环继续对已完成的播放器取进度，是纯浪费。
         // 注：断点不受影响——ENDED 时 position == duration，PlaybackPositionStore 的
         // >95% 规则本就兜住；这是内核层的正确性问题，不是数据安全问题。
         if (newState == KernelState.ENDED) stopPolling()
+        // 2026-10-13 走查 K-3：**恢复路径**。只停不恢复会让"播完 → 重播/拖进度条"后
+        // 进度条/时间码/AB/断点全部静默冻结（视频实际在播）——ijk 内核对 ENDED 的
+        // play()/seekTo() 有显式重启（IjkPlayerKernel.kt:364-373/421-424），此处对齐。
+        // 模拟器实证（2026-10-13，testsrc 20s）：播完→重播→tick 恢复（pos 0→19498），
+        // UI 时间码 00:19→00:02→00:06 持续推进，按钮图标恢复"暂停"。
+        if (PollingPolicy.shouldRestartAfterEnded(previous, newState)) startPolling()
         listener?.onStateChanged(newState)
     }
 

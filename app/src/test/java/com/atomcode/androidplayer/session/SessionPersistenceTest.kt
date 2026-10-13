@@ -96,8 +96,10 @@ class SessionPersistenceTest {
 
     @Test
     fun `first tick does not persist because clock starts at zero`() {
-        // elapsedRealtime() 开机后很快，now - 0 可能 < interval；
-        // 保守起见首帧不写，等下一个周期。这是有意的（宁可晚 10s 也不要开机即写）。
+        // 守护的是"时钟接近零"的边界行为（now - last < interval 时不写）。
+        // 注意与生产行为的区别（2026-10-13 走查 T-1 纠正原注释）：生产首 tick 时
+        // lastPersistedAtMs=0 而 elapsedRealtime() 是开机至今（通常远大于 10s），
+        // 因此**会**提前落盘一次——无害（早写更安全），之后才按 10s 节流。
         assertFalse(
             SessionPersistence.shouldPeriodicPersist(
                 nowMs = 1_000, lastPersistedAtMs = 0, lastPersistedPosMs = -1, currentPosMs = 5_000,

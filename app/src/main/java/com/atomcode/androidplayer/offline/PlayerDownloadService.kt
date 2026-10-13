@@ -184,9 +184,11 @@ class PlayerDownloadService : DownloadService(
 
     companion object {
         private const val DOWNLOAD_CHANNEL_ID = "offline_downloads"
-        private const val DOWNLOAD_RESULT_NOTIFICATION_ID = 1003
         private const val DOWNLOAD_TIMEOUT_NOTIFICATION_ID = 1004
         // R62：PlatformScheduler 的 Job 槽位（整型，与系统其它 JobScheduler 任务区分即可）
         private const val SCHEDULER_JOB_ID = 1005
+        // 2026-10-13 走查 D-2：删除死常量 DOWNLOAD_RESULT_NOTIFICATION_ID(1003)——
+        // R63 F-8 改哈希分段取 id 后它再无使用方。删除后"避开三个固定 id"的注释
+        // 与事实精确对齐（1002 前台 / 1004 超时 / 1005 Job）。
     }
 }

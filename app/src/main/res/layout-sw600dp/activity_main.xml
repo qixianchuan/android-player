@@ -7,6 +7,16 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
+    <!-- R64 挂账 P2（2026-10-13 走查修复）：右栏水平溢出。
+         原状：playerContainer 占 55%，600dp 屏（Nexus 7 2013，sw600dp 断点边界）
+         右栏仅 262dp，cacheInfo + 收藏/下载管理/清空缓存三个按钮横放必然溢出
+         （R64 uiautomator 实证：按钮文字竖排截断、清空缓存裁出屏幕）；
+         sourceBar 四按钮同样被压（MP4→"M P4"）。
+         修法（两路叠加，均为"给右栏让位/减行长"，不改变两栏结构）：
+         ① playerContainer 55% → 45%：右栏 262dp → 322dp，sourceBar/urlBar/localHeader
+            在默认字体标度全部放得下（对齐 R64 F-3 竖屏 0.56→0.40 的同一修法先例）；
+         ② cacheBar 改两行：cacheInfo 独立一行 + 三个按钮一行（228dp < 322dp），
+            给系统字体放大（无障碍）留出余量——单行在 1.3x 字体标度下仍会溢出。 -->
     <FrameLayout
         android:id="@+id/playerContainer"
         android:layout_width="0dp"
@@ -15,7 +25,7 @@
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintWidth_percent="0.55">
+        app:layout_constraintWidth_percent="0.45">
 
         <androidx.media3.ui.PlayerView
             android:id="@+id/playerView"
@@ -205,12 +215,13 @@
         </LinearLayout>
     </ScrollView>
 
+    <!-- 2026-10-13 走查（R64 挂账 P2）：cacheBar 两行化——cacheInfo 独立一行、
+         三个按钮一行，避免右栏 322dp 内单行横放溢出（详见上方 playerContainer 注释） -->
     <LinearLayout
         android:id="@+id/cacheBar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         app:layout_constraintBottom_toBottomOf="parent"
@@ -219,37 +230,44 @@
 
         <TextView
             android:id="@+id/cacheInfo"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:textSize="12sp"
             tools:text="缓存：0MB" />
 
-        <Button
-            android:id="@+id/btnFavorites"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginEnd="8dp"
-            android:text="@string/ctrl_favorites" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btnDownloads"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:layout_marginEnd="8dp"
-            android:text="@string/downloads_manage" />
+            <Button
+                android:id="@+id/btnFavorites"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/ctrl_favorites" />
 
-        <Button
-            android:id="@+id/btnClearCache"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:text="@string/cache_clear" />
+            <Button
+                android:id="@+id/btnDownloads"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/downloads_manage" />
+
+            <Button
+                android:id="@+id/btnClearCache"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:text="@string/cache_clear" />
+        </LinearLayout>
+
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

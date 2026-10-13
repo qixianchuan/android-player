@@ -50,7 +50,9 @@ class SeekFrameFetcher(context: Context) {
     private var generation = 0
 
     private companion object {
-        /** 预览帧目标高度（官方性能指南：Presentation 降采样省内存提速度） */
+        /** 预览帧目标尺寸（官方性能指南：Presentation 降采样省内存提速度）。
+         *  2026-10-13 走查 R-2：MMR 路径原先硬编码 320x180，与这里的常量两处口径 */
+        const val PREVIEW_WIDTH_PX = 320
         const val PREVIEW_HEIGHT_PX = 180
 
         /** R63 F-13：单帧抽取最长等待。取 3s：远大于正常网络首帧耗时，
@@ -205,10 +207,17 @@ class SeekFrameFetcher(context: Context) {
     private fun extractFrame(r: MediaMetadataRetriever, positionMs: Long): Bitmap? {
         val timeUs = positionMs * 1000
         val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            r.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 180)
+            r.getScaledFrameAtTime(
+                timeUs,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                PREVIEW_WIDTH_PX,
+                PREVIEW_HEIGHT_PX,
+            )
         } else {
             r.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?.let { Bitmap.createScaledBitmap(it, 320, 180, true) }
+                ?.let {
+                    Bitmap.createScaledBitmap(it, PREVIEW_WIDTH_PX, PREVIEW_HEIGHT_PX, true)
+                }
         }
         return bmp
     }

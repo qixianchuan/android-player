@@ -34,6 +34,7 @@
     <string name="tools_frame_back">后退一帧</string>
     <string name="tools_frame_fwd">前进一帧</string>
     <string name="tools_frame_hint">逐帧：已自动暂停，再点继续步进</string>
+    <string name="tools_frame_live">直播流不支持逐帧步进</string>
     <string name="tools_screenshot">截图保存到相册</string>
     <string name="tools_screenshot_saved">截图已保存</string>
     <string name="tools_screenshot_failed">截图失败（需 Android 10+，且非投屏/小窗模式）</string>
@@ -60,6 +61,7 @@
     <string name="crash_delete">删除该记录</string>
     <string name="crash_clear_all">清除全部记录</string>
     <string name="downloads_manage">下载管理</string>
+    <string name="downloads_loading">正在读取下载任务…</string>
     <string name="download_channel_name">离线下载</string>
     <string name="download_channel_desc">离线视频下载进度与结果</string>
     <string name="download_running">下载中</string>

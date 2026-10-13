@@ -366,12 +366,12 @@ class EffectRenderView @JvmOverloads constructor(
             val oldSt = st
             surface = null
             st = null
-            val releaser = {
-                runCatching { oldSurface?.release() }
-                runCatching { oldSt?.release() }
-                Unit
-            }
-            if (detached) releaser() else runCatching { queueEvent(releaser) }
+            // 2026-10-13 走查 R-1：唯一调用点 onDetachedFromWindow 在调用前已把 detached
+            // 置 true（GLSurfaceView 此时已置空 mGLThread，queueEvent 必抛 ISE）——
+            // 原实现的 else 分支（queueEvent 投递）不可达，直接在当前线程释放。
+            // Surface/SurfaceTexture.release 无 GL 调用，主线程执行语义一致。
+            runCatching { oldSurface?.release() }
+            runCatching { oldSt?.release() }
         }
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {

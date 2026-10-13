@@ -111,7 +111,11 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         if (playlistIndex < 0 || n >= playlist.size) return false
         playlistIndex = n
         mainHandler.post { doPrepare(playlist[n]) }
-        listener?.onMediaItemChanged(n)
+        // 2026-10-13 走查 K-2：派发统一收口 mainHandler（与 setPlaylist 内派发同线程）。
+        // 原实现直接在调用线程派发——当前唯一调用方 PlaybackSession 均主线程调用，
+        // 无现实风险，但 PlaylistSelectable 的线程契约不应留两处口径。
+        // post 顺序保证 doPrepare（内核事实先建立）之后再派发，与 setPlaylist 一致。
+        mainHandler.post { listener?.onMediaItemChanged(n) }
         return true
     }
 
@@ -120,7 +124,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         if (playlistIndex < 0 || pIdx < 0) return false
         playlistIndex = pIdx
         mainHandler.post { doPrepare(playlist[pIdx]) }
-        listener?.onMediaItemChanged(pIdx)
+        mainHandler.post { listener?.onMediaItemChanged(pIdx) } // K-2：同上，统一主线程派发
         return true
     }
 
@@ -134,7 +138,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         if (index !in playlist.indices) return
         playlistIndex = index
         mainHandler.post { doPrepare(playlist[index]) }
-        listener?.onMediaItemChanged(index)
+        mainHandler.post { listener?.onMediaItemChanged(index) } // K-2：同上，统一主线程派发
     }
 
     private fun doPrepare(source: KernelMediaSource, keepLiveFlag: Boolean = false) {
@@ -180,6 +184,11 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         try {
             p.setDataSource(appContext, Uri.parse(source.uri))
         } catch (e: Exception) {
+            // 2026-10-13 走查 K-1：失败即释放。原实现早退时把已创建的实例继续挂在
+            // player 字段上（直到下一次 doPrepare/release 才 releasePlayer），期间
+            // isPlaying/currentPositionMs/durationMs 等查询都打在这个"没有数据源"的
+            // 实例上（有 try/catch 兜底不崩，但语义上是拿坏实例应答查询）。
+            releasePlayer()
             emitError(KernelError.Category.UNSUPPORTED, null, e.message)
             state = KernelState.IDLE
             return

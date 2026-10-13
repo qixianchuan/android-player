@@ -10,6 +10,13 @@ package com.atomcode.androidplayer.kernel
 interface KernelPlayer {
 
     // —— 生命周期 ——
+
+    /**
+     * 准备播放指定媒体源。**不得自动起播**——起播一律由随后的 [play] 驱动
+     * （ijk 侧 prepare 后等 play()；Media3 侧现状是自动起播，属历史行为，
+     * 2026-10-13 走查 K-4 记录：调用方 PlaybackSession 恒为 prepare+play 成对调用，
+     * 行为一致，但契约以此处为准）。
+     */
     fun prepare(source: KernelMediaSource)
     fun release()
 

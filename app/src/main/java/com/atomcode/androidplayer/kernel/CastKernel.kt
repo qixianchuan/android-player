@@ -93,6 +93,12 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
             return
         }
         val mapped = Media3EventBridge.stateOf(playbackState, castPlayer.playWhenReady)
+        // 2026-10-13 走查 K-3：ENDED 停轮询的**恢复路径**（与 Media3ControllerKernel.setState
+        // 同源，判据收口 PollingPolicy）。CastKernel 原先只停不恢复——投屏播完后
+        // seek/重播会让 CastPlayer 回到 BUFFERING/READY/PLAYING，但轮询不重启，
+        // 进度条/AB/断点在重播段落全部静默冻结。
+        if (PollingPolicy.shouldRestartAfterEnded(lastEmittedState, mapped)) startPolling()
+        lastEmittedState = mapped
         listener?.onStateChanged(mapped)
         // R63 B-12：ENDED 后停轮询（IjkPlayerKernel 早就这么做，media3/cast 不停）。
         // 播完后 500ms Handler 循环继续对已完成的播放器取进度，是纯浪费。
@@ -100,6 +106,9 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
         // >95% 规则本就兜住；这是内核层的正确性问题，不是数据安全问题。
         if (mapped == KernelState.ENDED) stopPolling()
     }
+
+    /** 2026-10-13 走查 K-3：上一次派发出去的状态（ENDED 恢复判据的 previous） */
+    private var lastEmittedState: KernelState = KernelState.IDLE
 
     /** R63 B-9：是否已 prepare 过（用于区分"还没开始的 IDLE"与"播完的 IDLE"） */
     private var prepared = false

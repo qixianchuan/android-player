@@ -257,6 +257,14 @@ class PlayerDialogs(
     /** 逐帧步进：按 25fps 近似（40ms），步进前自动暂停 */
     private fun stepFrame(direction: Int) {
         val k = session.kernel ?: return
+        // 2026-10-13 走查 U-2：直播态门卫。原实现无此判断——直播 durationMs==0 时
+        // 下面的 coerceIn 上界被压成 0，target 恒为 0 → seekTo(0)：
+        // Media3 直播窗口内跳到窗口起点（画面回跳），ijk 近似无效 seek。
+        // 与 handleScroll 的 `duration <= 0 return` 直播门卫同族，此处漏防。
+        if (k.durationMs <= 0L) {
+            toast(R.string.tools_frame_live)
+            return
+        }
         k.pause()
         val step = 40L * direction
         val target = (k.currentPositionMs + step).coerceIn(0L, (k.durationMs - 1).coerceAtLeast(0L))
