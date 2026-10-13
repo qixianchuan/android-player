@@ -7,6 +7,7 @@
 
 | 你要做什么 | 先看这篇 | 内容 |
 |---|---|---|
+| **判断"要不要再走查一轮" / 查契约与实现谁说了算** | [r66-code-review.md](r66-code-review.md) | R66：R64/R65 增量定点复核（不走全量）——**3 项全低危**，无 P0/P1。抓到**契约文本与实现矛盾**（`prepare()` 契约写「不得自动起播」但 Media3/Cast 都自带 play）+ release 幂等漏补（R63 B-8 声称三家统一实际只补两家）+ 下载查询线程无界。**「同族路径漏网」第四、五例，且首次漏在契约文本而非代码路径**；结论：当前不需要再走一轮全量 |
 | **刚做完一轮走查/修复 / 复验时被"假象"误导过** | [r65-code-review.md](r65-code-review.md) | R65：第三次全仓走查（五批）——**1 P2 + 15 P3 全销**，无 P0/P1。P2 是「ENDED 停轮询只停不恢复」的**同族路径漏网第三例**（结构性收口 `PollingPolicy`）+ 模拟器端到端实证；两条验证方法教训（**多 Activity 实例叠加 + dumpsys 取旧会话可伪造"UI 冻结"假象**；Gradle `UP-TO-DATE` 会让产物早于源码）|
 | **第一次上机/模拟器 / 查"为什么 App 一启动就崩"** | [r64-emulator-regression.md](r64-emulator-regression.md) | R64：模拟器回归首轮——**63 轮从未上过机**，一轮抓出 2 P0（构造期读 prefs 启动即崩 / DefaultPreloadManager 无 Cache 队列播放全灭）+ 1 P1（竖屏本地列表被挤成 0 高）；附模拟器环境结论（SurfaceView 黑帧合成缺陷、swiftshader 解码挂起、强杀数据回滚） |
 | **接手遗留项 / 看哪些坑已收口** | [r50-legacy-closure.md](r50-legacy-closure.md) | R50：崩溃脱敏 / 音轨粒度细化 / 直播判定时序边界三项收口；`setAverageBitrate` javap 结论 |

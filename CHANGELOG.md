@@ -2,10 +2,37 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R66，2026-10-13）
+
+> R64/R65 增量定点复核（不走全量——R65 已收敛到 1 P2 + 15 P3，边际收益递减）。
+> 结论 **3 项、全低危**（1 P3 + 2 P4，**无 P0/P1**），全部修复。
+> 功能轮不改版本号，随下个 tag 一并抬 versionCode。
+
+- **纠 KernelPlayer.prepare() 契约矛盾（P3）**：契约写「不得自动起播」，但 Media3 与 Cast
+  两个内核的 `prepare()` 都自带 `play()`，只有 ijk 等 `play()` —— R65 K-4 记录了矛盾却没修，
+  把契约写成了实现不遵守的样子。当前不可观测（3 个调用点中 2 个 prepare+play 成对，
+  第 3 个 fallback 恒为 CastKernel），改为如实记录三内核真实语义并警告
+  「prepare 后必须补 play」不成立。属「同族路径漏网」第四例——前三个漏在代码路径，
+  这个漏在契约文本上
+- **补 Media3ControllerKernel.release() 幂等门卫（P4）**：R63 B-8 声明三家统一为幂等释放，
+  实际只补了 ijk / Cast —— 又漏一族。当前不可达（会话层 release 后即置 null），
+  属不变量修复；`MediaController.release()` 对已释放实例的二次调用语义未定义，不该依赖
+- **下载列表查询改用单线程 executor（P4）**：R65 D-3 移出主线程时用了裸 `Thread{}.start()`，
+  每点一次按钮建一个无界线程，且与仓内已有两处正确参照（D-1 单线程 executor、
+  R62 `SeekFrameFetcher` 的 shutdown + runCatching）不一致 —— 同族路径漏网第五例。
+  改为 `downloadExecutor` 并在 onDestroy `shutdown()`（不 `shutdownNow`，
+  中断在跑的 SQLite 查询比留下残余任务更糟）
+- **R65 的 15 项 P3 逐项复核后维持原判**，无一需回退或补强；R64 三项修复无同族遗留
+  （全仓无第二处构造期 prefs 读点）
+- 三项均无有效单测面（契约文本非代码；release 幂等性在无门卫时也无副作用，测试两头都绿；
+  executor 是平台调用），按 mutation-verify 惯例**不加永远绿的测试**
+- 测试 **145 / 0**（不变）；lint **0 / 0**（基线 74 条不变）；源码 45 文件 / 7574 行
+
 ## 未发版（R65，2026-10-13）
 
 > 第三次全仓走查（五批）。功能轮不改版本号，随下个 tag 一并抬 versionCode。
 
+- **走查结论**
 - **走查结论**：1 P2 + 15 P3，**无 P0/P1**（代码已相当干净），16 项全部修复；
   分五批按架构层走 — kernel / playback·session·data·offline / UI / render·preview·audio /
   tests·build，高危结论用五问回校。详见 docs/notes/r65-code-review.md
