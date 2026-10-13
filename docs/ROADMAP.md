@@ -248,6 +248,18 @@
   ① 文档里的"实测"要给出取值命令（09 那次行数高估 15~23% 且来源不可复现）；
   ② 门禁要真跑过 —— `-Pkernel=ijk` 是全局 Gradle 属性，一次调用里写两个 `assembleRelease`
   会把两变体都构建成 ijk 而日志照样 `BUILD SUCCESSFUL`，必须分两次调用并交叉验证产物
+- **先确认"观测对象是你以为的那个"**（R65 新增，三次被假象误导后立约）：
+  验证一步比修复更容易骗自己，这三条坑都真实发生过：
+  1. **多 Activity 实例叠加**：反复 `am start` 会叠多个 `MainActivity`，播放由实例 N 的会话
+     驱动而 uiautomator 读的是上层实例 N+1 的界面 → 可伪造出"视频在播但 UI 冻结"。
+     交互验证前先 `am force-stop` 再单次启动。
+  2. **`dumpsys` 的"第一条"可能是旧会话**：`dumpsys media_session` 里历史 `PlaybackState`
+     与当前会话混排，`grep -m1` 取到旧条目 → 状态判读全错。按 `ownerPid` / 当前前台实例过滤。
+  3. **Gradle `UP-TO-DATE` 可能让产物早于源码**（插桩进出后尤其明显）：
+     关键门禁（release / ijk 变体）用 `--rerun-tasks` 或分两次独立调用复验，
+     并核对产物体积与时间戳（R65 实测 4.46MB / 18.85MB 与 R64 记录一致）。
+  > 配套习惯：插桩日志要**打到链路每一层**（kernel → session → host → View），
+  > 否则"哪一跳断了"只能靠猜。R65 正是靠三层日志把 K-3 的排查范围缩到真实断点之外。
 - [x] 独立二审收口（R58）：R55 目录前缀打捞存在跨任务缓存污染（孤儿字节），改分片级精确路由（notes/r58-second-review.md）
 - [x] R59：PlayerTransferState 官方化落地（Cast 断点续投升级为全状态转移，R32 遗留销项）
 - [x] R60：应用内崩溃日志查看器（列表/详情/分享/清除，遗留 #5 本地闭环销项）
@@ -288,3 +300,21 @@
   播放器 0.56→0.40）。V-03 ijk x86_64 起播 ✅、release 混淆冒烟 ✅。测试 138→**139**，五道门禁全绿。
   模拟器环境结论（SurfaceView 黑帧=合成缺陷、swiftshader 解码挂起、强杀数据回滚）与两个候选缺陷
   见 notes/r64-emulator-regression.md
+- [x] **R65 全仓走查（五批）+ 16 项修复**（2026-10-13）：第三次全仓走查，分五批按架构层走
+  （kernel / playback·session·data·offline / UI / render·preview·audio / tests·build），
+  结论 **1 P2 + 15 P3、无 P0/P1**（代码已相当干净），16 项全部修复。详见 notes/r65-code-review.md
+  - **P2 = K-3**：Media3/Cast 内核「ENDED 停轮询」只停不恢复 —— 播完点重播/拖进度条后
+    视频正常播放但进度条/时间码冻结、AB 失效、断点停更（R63 B-12 引入；ijk 侧 R62 早有
+    显式恢复）→ **「同族路径漏网」第三例**。修法取结构性收口：抽纯函数
+    `PollingPolicy.shouldRestartAfterEnded` + 两内核 `setState/emitState` 接入
+  - **K-3 模拟器端到端实证**：全链路插桩日志（kernel→session→host）证明
+    `restart polling after ENDED` 且 tick 持续推进；截图时间码 00:19 → 00:02 → 00:06、
+    按钮恢复「暂停」（插桩验证后已移除）
+  - **R64 挂账1（平板右栏溢出 P2）销项**：playerContainer 0.55→0.45 + cacheBar 两行化，
+    uiautomator 实测 0 越界；**R63 F-17（下载列表主线程 I/O）销项**；
+    R64 挂账2（onStop 落盘读数，候选 P1）维持挂账并给出插桩复现方案
+  - 测试 139 → **145**（新增 `PollingPolicyTest`）；lint **0/0**，基线 87 → 74 条
+    （清掉 13 条因重构失配的死条目）；五道门禁全绿（4.46MB / 18.85MB）
+  - **工程约定新增一条**（§三）：先确认"观测对象是你以为的那个" ——
+    多 Activity 实例叠加 / `dumpsys` 取到旧会话 / Gradle `UP-TO-DATE` 产物早于源码
+    三个假象在本轮排查中各误导过一次

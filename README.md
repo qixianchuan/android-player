@@ -4,16 +4,20 @@
 
 - **技术栈**：Kotlin + Android View 体系
 - **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，`-Pkernel=ijk` 切换）+ Cast（投屏第三内核）
-- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R64**——R64 模拟器回归首次上机，
+- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R65**——R64 模拟器回归首次上机，
   抓出并修复"63 轮从未上过机"暴露的 2 P0（启动即崩 / PreloadManager 无 Cache 队列播放全灭）
-  + 1 P1（竖屏本地列表 0 高），ijk 起播与 release 混淆冒烟实测通过；R45 全仓走查修掉清晰度切换/——R45 全仓走查修掉清晰度切换/
+  + 1 P1（竖屏本地列表 0 高），ijk 起播与 release 混淆冒烟实测通过；R65 第三次全仓走查（五批）
+  1 P2 + 15 P3 全销（含 R64 挂账"平板右栏溢出"），P2 为 Media3/Cast 内核
+  「ENDED 停轮询只停不恢复」致重播后进度冻结（同族路径漏网第三例，结构性收口 `PollingPolicy`），
+  已做**模拟器端到端实证**；R45 全仓走查修掉清晰度切换/
   通知权限等真问题，R46~R50 补架构地图、显式直播门卫、崩溃脱敏与音轨粒度，R51~R57 走查销项序列
   （lint 门禁转绿、5 个 P0 修复、release 包 18.0MB → 4.2MB −76%），R58 独立二审收口，
   R59 官方投屏状态转移（PlayerTransferState 全队列/速度/轨道），R60 应用内崩溃日志查看器；
   R61 候选池快查后**规划转向质量阶段**（真机回归 + 混淆开启回归优先），R62 全仓重审
   （1 P0 + 13 P1 + 18 P2 全部销项，含 CI 门禁五 `-Pkernel=ijk`），R63 七批走查
   （4 P0 + 16 P1 + 38 P2 → **4 P0 + 16 P1 全销 / P2 销 37**），R64 模拟器回归补上"首次上机"
-  （见 docs/notes/r64-emulator-regression.md）；当前测试 **14 文件 139 用例**，lint **0 errors / 0 warnings**
+  （见 docs/notes/r64-emulator-regression.md），R65 走查修复见 docs/notes/r65-code-review.md；
+  当前测试 **16 文件 145 用例**，lint **0 errors / 0 warnings**
   > v1.3 一并修掉 `versionCode` 停滞 60 个提交的问题（2 → 3）：同 versionCode 无法覆盖安装，
   > 而版本号已随文档走到 v1.2.1。现 versionCode / versionName / tag / CHANGELOG 四者对齐。
   > 注意：文档里的 `V1.1~V2.0`（如"V1.8 遗留收口"）是**路线图版本段**，与应用版本号

@@ -2,6 +2,34 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R65，2026-10-13）
+
+> 第三次全仓走查（五批）。功能轮不改版本号，随下个 tag 一并抬 versionCode。
+
+- **走查结论**：1 P2 + 15 P3，**无 P0/P1**（代码已相当干净），16 项全部修复；
+  分五批按架构层走 — kernel / playback·session·data·offline / UI / render·preview·audio /
+  tests·build，高危结论用五问回校。详见 docs/notes/r65-code-review.md
+- **修 K-3（P2）**：Media3/Cast 内核「ENDED 停轮询」只停不恢复 —— 播完点重播/拖进度条后
+  视频正常播放但**进度条/时间码冻结、AB 失效、断点停更**（R63 B-12 引入；ijk 侧 R62 早有
+  显式恢复，属「同族路径漏网」第三例）。修法为结构性收口：新增纯函数
+  `PollingPolicy.shouldRestartAfterEnded` + 两内核 `setState/emitState` 接入，
+  避免再次逐点打补丁
+- **K-3 模拟器端到端实证**：播完→重播，全链路插桩日志显示
+  `restart polling after ENDED` 且 tick 从 0 持续推进至 19498ms；截图时间码
+  00:19 → 00:02 → 00:06、按钮恢复「暂停」（插桩代码验证后已移除）
+- **修 R64 挂账1（P2）**：平板 sw600dp 右栏水平溢出 —— playerContainer 0.55→0.45 +
+  cacheBar 两行化（给系统字体放大留余量）；uiautomator 实测 0 越界、按钮不再竖排换行
+- **其余 14 项 P3**：直播态逐帧 seekTo(0) 回跳 / TV 媒体键无 duration 钳制（ijk 超尾误切集）/
+  搜索无防抖 / 悬浮窗可拖出屏幕 / 日志主线程写盘 / 死常量 1003 /
+  **下载列表主线程 I/O（R63 F-17 挂账销项）** / ijk 失败实例未释放 / ijk 派发线程不一致 /
+  prepare 契约未写明 / GL 释放死分支 / 预览尺寸常量口径 / 测试注释与 README 数字
+- **验证方法教训（本轮主要产出）**：①反复 `am start` 叠多个 Activity 实例会让
+  "播放中"与"读到的 UI"不是同一个实例，配合 `dumpsys` 取到旧会话可伪造出"UI 冻结"假象 ——
+  交互验证前先 `am force-stop` 单次启动；②关键门禁（release / ijk 变体）Gradle 可能报
+  `UP-TO-DATE` 而产物早于源码，须 `--rerun-tasks` 复验并核对产物体积
+- 测试 139 → **145**（新增 PollingPolicyTest 6 用例）；lint **0/0**（基线 87 → 74 条，
+  清掉 13 条因 `showDownloadsDialog` 重构而失配的死条目）；五道门禁全绿
+
 ## 未发版（R64，2026-10-05）
 
 > 模拟器回归轮（首次上机）。功能轮不改版本号，随下个 tag 一并抬 versionCode。
