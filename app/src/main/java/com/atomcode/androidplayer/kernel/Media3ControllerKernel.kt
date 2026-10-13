@@ -365,6 +365,11 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     }
 
     override fun release() {
+        // 2026-10-13 R66：补幂等门卫。R63 B-8 声明把三家 release 统一为「幂等 + 同步释放 +
+        // 不再派 IDLE」，实际只给 IjkPlayerKernel / CastKernel 补了 `if (released) return`，
+        // 漏了本类——「同族路径漏网」第四例。当前会话层 release 后即置 null 故不可达，
+        // 但 MediaController.release() 对已 release 实例的二次调用语义未定义，不该依赖。
+        if (released) return
         stopPolling()
         released = true
         pendingReady.clear()

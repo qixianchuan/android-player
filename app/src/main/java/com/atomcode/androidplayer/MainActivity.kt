@@ -71,6 +71,18 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     // R18 截图回调线程桥
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    /**
+     * 下载列表查询的后台线程池（单线程，2026-10-13 R66）。
+     *
+     * 与 D-1（日志写盘移守护线程）、D-3（下载列表查询移后台）同族：主线程 I/O 一律移出。
+     * D-3 用的是裸 `Thread {}.start()`——每点一次按钮建一个无界线程；本仓唯一有界的
+     * 参考实现是 D-1 的单线程 executor。此处对齐：单线程保证查询顺序且池可回收，
+     * daemon 线程不阻止进程退出，[onDestroy] 收尾（否则 Activity 重建会逐个泄漏线程）。
+     */
+    private val downloadExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "downloads-query").apply { isDaemon = true }
+    }
+
     // R15 Cast 投屏（R38：会话监听/能力探测收口 CastSessionController）；castMode 下渲染在接收端
     private val castController by lazy {
         CastSessionController(this, object : CastSessionController.Host {
@@ -686,20 +698,22 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             .setMessage(R.string.downloads_loading)
             .setCancelable(true)
             .show()
-        Thread {
-            val list = com.atomcode.androidplayer.offline.OfflineStore.downloads(this)
-            mainHandler.post {
-                if (isDestroyed) return@post
-                loading.dismiss()
-                if (list.isEmpty()) {
-                    android.widget.Toast.makeText(
-                        this, R.string.download_none, android.widget.Toast.LENGTH_SHORT,
-                    ).show()
-                    return@post
+        runCatching {
+            downloadExecutor.execute {
+                val list = com.atomcode.androidplayer.offline.OfflineStore.downloads(this)
+                mainHandler.post {
+                    if (isDestroyed) return@post
+                    loading.dismiss()
+                    if (list.isEmpty()) {
+                        android.widget.Toast.makeText(
+                            this, R.string.download_none, android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                        return@post
+                    }
+                    showDownloadsListDialog(list)
                 }
-                showDownloadsListDialog(list)
             }
-        }.start()
+        } // runCatching：onDestroy 已 shutdown 时 submit 会抛 RejectedExecutionException
     }
 
     /** 下载列表对话框本体（查询结果回来后构建，见 showDownloadsDialog） */
@@ -1032,6 +1046,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         floatController.destroy()
         // 2026-10-13 走查 U-4：撤掉未执行的防抖扫描，避免销毁后仍触发一次全量 MediaStore 查询
         searchDebounce.removeCallbacks(searchRunnable)
+        // R66：回收下载查询线程池（不 shutdownNow——中断在跑的 SQLite 查询比留下
+        // 队列内残余任务更糟；残余任务回主线程后由 isDestroyed 守卫丢弃）
+        downloadExecutor.shutdown()
         // 兜底释放（正常路径 onStop 已释放，幂等）
         releaseKernel()
     }

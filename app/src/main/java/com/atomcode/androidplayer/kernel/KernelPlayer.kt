@@ -12,10 +12,23 @@ interface KernelPlayer {
     // —— 生命周期 ——
 
     /**
-     * 准备播放指定媒体源。**不得自动起播**——起播一律由随后的 [play] 驱动
-     * （ijk 侧 prepare 后等 play()；Media3 侧现状是自动起播，属历史行为，
-     * 2026-10-13 走查 K-4 记录：调用方 PlaybackSession 恒为 prepare+play 成对调用，
-     * 行为一致，但契约以此处为准）。
+     * 准备播放指定媒体源。
+     *
+     * ## 起播语义三内核不一致（2026-10-13 R66 纠偏）
+     * - Media3：`doPrepare(..., playWhenReady = true)` 内部自带 `c.play()`——prepare 即起播；
+     * - Cast：`prepare()` 末尾直接 `castPlayer.play()`——同上；
+     * - ijk：`doPrepare` 只 `prepareAsync()`，等随后的 [play] 才起播（`pendingPlayWhenReady`
+     *   兜住"稍后不要自动起播"）。
+     *
+     * R65 走查 K-4 曾在此写「**不得自动起播**」并把 Media3 的自动起播记为"历史行为"，
+     * 但那是**契约文本与实现矛盾**：两个内核根本不受这条约束。当前不可观测，因为
+     * 全仓 3 个调用点里 2 个是 prepare+play 成对，第 3 个（`castToCurrentStream` 的
+     * fallback 分支，只 prepare 不 play）拿到的恒为 CastKernel，恰好也自带 play()。
+     * 属「同族路径漏网」第四例——前三个都在代码路径上，这个漏在契约文本上。
+     *
+     * **不要把本文档读成"prepare 后必须补 play"**：ijk 已满足，另两个自己起了；
+     * 反过来"prepare 后不调 play 就不会播"也不成立。若要统一（如支持"预加载但不播"），
+     * 应先在接口上显式区分 prepare 与 preload，而不是依赖调用方记得补 play()。
      */
     fun prepare(source: KernelMediaSource)
     fun release()
