@@ -4,7 +4,11 @@
 
 - **技术栈**：Kotlin + Android View 体系
 - **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，`-Pkernel=ijk` 切换）+ Cast（投屏第三内核）
-- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R66**——R64 模拟器回归首次上机，
+- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R67**——R67 是接手后的**独立一轮全仓 code review**（不预设 R66 的
+  "不需要再走全量"结论，按层逐文件重读，把「注释与实现是否一致」当一等判据），
+  8 项（4 P2 + 4 P3，**无 P0/P1**）全部修复：核心是 **Cast 状态派发重复 + 倒退**
+  （三家内核只有 Media3 判重 → 抽 `StateDispatchPolicy` 纯函数结构性收口，同族路径漏网第六例），
+  其余多为注释与实现矛盾；R64 模拟器回归首次上机，
   抓出并修复"63 轮从未上过机"暴露的 2 P0（启动即崩 / PreloadManager 无 Cache 队列播放全灭）
   + 1 P1（竖屏本地列表 0 高），ijk 起播与 release 混淆冒烟实测通过；R65 第三次全仓走查（五批）
   1 P2 + 15 P3 全销（含 R64 挂账"平板右栏溢出"），P2 为 Media3/Cast 内核
@@ -19,8 +23,8 @@
   （1 P0 + 13 P1 + 18 P2 全部销项，含 CI 门禁五 `-Pkernel=ijk`），R63 七批走查
   （4 P0 + 16 P1 + 38 P2 → **4 P0 + 16 P1 全销 / P2 销 37**），R64 模拟器回归补上"首次上机"
   （见 docs/notes/r64-emulator-regression.md），R65 走查修复见 docs/notes/r65-code-review.md，
-  R66 增量复核见 docs/notes/r66-code-review.md；
-  当前测试 **16 文件 145 用例**，lint **0 errors / 0 warnings**
+  R66 增量复核见 docs/notes/r66-code-review.md，R67 独立复核见 docs/notes/r67-code-review.md；
+  当前测试 **17 文件 152 用例**，lint **0 errors / 0 warnings**
   > v1.3 一并修掉 `versionCode` 停滞 60 个提交的问题（2 → 3）：同 versionCode 无法覆盖安装，
   > 而版本号已随文档走到 v1.2.1。现 versionCode / versionName / tag / CHANGELOG 四者对齐。
   > 注意：文档里的 `V1.1~V2.0`（如"V1.8 遗留收口"）是**路线图版本段**，与应用版本号

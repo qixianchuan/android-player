@@ -89,7 +89,7 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
         // 而 Media3ControllerKernel.doPrepare 与 IjkPlayerKernel.doPrepare 都显式发。
         // 同一个 KernelState.PREPARING 三家有两家有一家没有，UI 侧对"准备中"的表现不一致。
         if (playbackState == Player.STATE_IDLE && !prepared) {
-            listener?.onStateChanged(KernelState.PREPARING)
+            dispatchState(KernelState.PREPARING)
             return
         }
         val mapped = Media3EventBridge.stateOf(playbackState, castPlayer.playWhenReady)
@@ -98,13 +98,34 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
         // seek/重播会让 CastPlayer 回到 BUFFERING/READY/PLAYING，但轮询不重启，
         // 进度条/AB/断点在重播段落全部静默冻结。
         if (PollingPolicy.shouldRestartAfterEnded(lastEmittedState, mapped)) startPolling()
-        lastEmittedState = mapped
-        listener?.onStateChanged(mapped)
+        dispatchState(mapped)
         // R63 B-12：ENDED 后停轮询（IjkPlayerKernel 早就这么做，media3/cast 不停）。
         // 播完后 500ms Handler 循环继续对已完成的播放器取进度，是纯浪费。
         // 注：断点不受影响——ENDED 时 position == duration，PlaybackPositionStore 的
         // >95% 规则本就兜住；这是内核层的正确性问题，不是数据安全问题。
         if (mapped == KernelState.ENDED) stopPolling()
+    }
+
+    /**
+     * 状态派发收口（2026-11-08 R67）：**同状态去重**。
+     *
+     * 三家内核此前不对称——Media3ControllerKernel.setState 首行就是
+     * `if (newState == currentState) return`，而 CastKernel 每次回调都无条件派发，
+     * ijk 的 `state` setter 同样不判重。Cast 侧后果最直接：`prepare()` 走
+     * setMediaItem → prepare → play，这条链上 CastPlayer 会连发多个状态回调，
+     * 最后一个非 IDLE 状态与末尾那句显式 PREPARING 撞在一起时会派发两次相同状态。
+     * R63 B-9 修的正是这一类（"投屏起播时 UI 收到两次 PLAYING"），当时只把
+     * onIsPlayingChanged 改走 emitState，**没有加去重**，所以同族问题仍然可达。
+     *
+     * 去重安全：全部消费方（PlaybackSession.onStateChanged → host.onSessionStateChanged
+     * → PiP 参数刷新 / 播放键图标）都是幂等的，重复派发没有信息量，只会放大副作用。
+     * 注意 [lastEmittedState] 同时是 K-3 的 ENDED 恢复判据的 previous，所以必须在
+     * 这里维护——只在此处更新可保证"派发过的状态"与"判据看到的历史"同源。
+     */
+    private fun dispatchState(state: KernelState) {
+        if (!StateDispatchPolicy.shouldDispatch(lastEmittedState, state)) return
+        lastEmittedState = state
+        listener?.onStateChanged(state)
     }
 
     /** 2026-10-13 走查 K-3：上一次派发出去的状态（ENDED 恢复判据的 previous） */
@@ -116,6 +137,19 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
     // —— KernelPlayer：生命周期 ——
 
     override fun prepare(source: KernelMediaSource) {
+        // 2026-11-08 R67：`prepared` 必须**先**置位，再动 CastPlayer。
+        // R63 B-9 的注释原文就写着"若不**先**置 prepared 标志，随后的 STATE_IDLE 回调会被
+        // emitState 当成'还在准备'"，但实现把赋值放在了 setMediaItem/prepare/play **之后** ——
+        // 即守卫在它自称要覆盖的那个窗口（play 调用期间）内根本没生效，属"注释与实现矛盾"
+        // 的同族（R66 第四例漏在契约文本，本条漏在同一个方法内）。
+        // 移到最前面后：窗口内 prepared==true → emitState(STATE_IDLE) 走正常映射而非
+        // 补 PREPARING；末尾那句显式 dispatchState(PREPARING) 才是 PREPARING 的来源
+        // （与 Media3ControllerKernel.doPrepare / IjkPlayerKernel.doPrepare 的"一次显式派发"对齐）。
+        prepared = true
+        // 记录进链前的状态：若 setMediaItem/prepare/play 期间 CastPlayer 已经把状态推出去
+        // （典型是 IDLE → PREPARING，也可能直接跳到 PLAYING），末尾就不能再补一次 PREPARING。
+        // 去重层只挡"连续相同状态"，**挡不住倒退**，所以这里必须显式判一次。
+        val stateBeforeChain = lastEmittedState
         val item = MediaItem.fromUri(source.uri)
         if (source.startPositionMs > 0L) {
             castPlayer.setMediaItem(item, source.startPositionMs)
@@ -125,10 +159,12 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
         castPlayer.prepare()
         castPlayer.play()
         startPolling() // R54
-        // R63 B-9：Cast 侧补 PREPARING。走 setMediaItem 会让 CastPlayer 回到 STATE_IDLE，
-        // 若不先置 prepared 标志，随后的 STATE_IDLE 回调会被 emitState 当成"还在准备"。
-        prepared = true
-        listener?.onStateChanged(KernelState.PREPARING)
+        // 链上回调一次都没派发（CastPlayer 在会话/接收端未就绪等场景下确实可能静默）→
+        // 由这里补上 PREPARING，与 Media3ControllerKernel.doPrepare 的显式 setState(PREPARING) 对齐。
+        // 判据收口 StateDispatchPolicy.shouldSupplementPreparing（含"为什么不能只靠去重"的论证）。
+        if (StateDispatchPolicy.shouldSupplementPreparing(stateBeforeChain, lastEmittedState)) {
+            dispatchState(KernelState.PREPARING)
+        }
     }
 
     override fun release() {

@@ -143,10 +143,20 @@ class PlaybackService : MediaSessionService() {
         mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // 07 专题一：划掉最近任务即停（默认行为是播放中保活）
+        // 07 专题一：划掉最近任务时**播放中保活、非播放态即停**。
+        //
+        // 2026-11-08 R67：本方法的类 KDoc 与这里原先的注释都写"改为即停
+        // （pauseAllPlayersAndStopSelf）"，但实现只调了 stopSelf()——**注释与实现矛盾**
+        // （同族：R66 第四例漏在契约文本、R67 K1 漏在同一方法内的顺序）。差别不只是措辞：
+        //   · stopSelf() 只停服务，不经过 MediaSessionService 的"暂停全部播放器"收尾，
+        //     播放器状态由随后的 onDestroy 直接 release；
+        //   · pauseAllPlayersAndStopSelf() 是官方给的这对语义的原子操作
+        //     （javap 实测 MediaSessionService.onTaskRemoved 的默认实现正是
+        //      `if (!isPlaybackOngoing || !isAnySessionPlaying) pauseAllPlayersAndStopSelf()`）。
+        // 现按文档语义落地；"播放中保活"分支保持不变。
         val player = mediaSession?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
-            stopSelf()
+            pauseAllPlayersAndStopSelf()
         }
     }
 

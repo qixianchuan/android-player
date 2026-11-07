@@ -320,7 +320,17 @@ class EffectRenderView @JvmOverloads constructor(
         private var sTextureLoc = 0
 
         private val stMatrix = FloatArray(16)
+
+        // 2026-11-08 R67：**必须 @Volatile**。R63 F-5 把 computeFitScale 的调用方从"只有 GL
+        // 线程"扩到了主线程（refreshFitScaleAndClamp 经 onSurfaceChanged/setVideoSize 触发），
+        // 于是这两个字段变成 GL 线程写（onSurfaceChanged）、主线程读，却没有任何可见性保证——
+        // 同类的 videoWidth/videoHeight/rotationDegrees 在外部类里都是 @Volatile，唯独这两个不是。
+        // 缺了它，主线程可能读到陈旧的宽高 → 用旧视口算出的 fitScale 去钳 offsetX/offsetY，
+        // 旋转/分屏后画面被拖出视口且不自愈（正是 F-5 要修的症状，可能以另一种形态复现）。
+        @Volatile
         private var viewW = 0
+
+        @Volatile
         private var viewH = 0
 
         private val quadPos: FloatBuffer = floatArrayOf(

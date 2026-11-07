@@ -71,6 +71,14 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
 
     private var state: KernelState = KernelState.IDLE
         set(value) {
+            // 2026-11-08 R67：补同状态去重，与 Media3ControllerKernel.setState 及
+            // CastKernel.dispatchState 对齐（三家此前只有 media3 判重）。
+            // 为什么对 ijk 也安全：本类的赋值点已把"从 A 到 A"的伪迁移挡掉大半，
+            // 但 onInfo 的 MEDIA_INFO_BUFFERING_START/END 与 onPrepared / play() 之间存在
+            // 重复置同一状态的路径（如 BUFFERING_END 置 READY 后又 onPrepared 置 READY），
+            // 每次都会向会话层与 UI 派发一次。消费方幂等，重复无信息量。
+            // 判据收口 StateDispatchPolicy（纯函数，已入测试网）。
+            if (!StateDispatchPolicy.shouldDispatch(field, value)) return
             field = value
             listener?.onStateChanged(value)
         }
@@ -598,8 +606,11 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
 
     // —— KernelPlayer：事件 ——
 
-    override fun setListener(l: KernelListener?) {
-        listener = l
+    // 2026-11-08 R67：参数名由 `l` 改为 `listener`，与 KernelPlayer 接口一致。
+    // 原名会触发编译期告警"The corresponding parameter in the supertype 'KernelPlayer'
+    // is named 'listener'"——调用方若用**具名实参** setListener(listener = x) 会直接编译失败。
+    override fun setListener(listener: KernelListener?) {
+        this.listener = listener
     }
 
     // —— SpeedSelectable：档位与查询 ——

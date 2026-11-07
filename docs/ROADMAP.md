@@ -209,6 +209,29 @@
   Equalizer 优先级 0→15 / AB 循环跨项重置 / jcenter 镜像 `includeGroup` 精确限定 /
   README 纠偏；测试网 81 → 83（notes/r57-p2-sweep.md）
 
+### R67 接手复核（2026-11-08）
+> 接手后的独立一轮全仓 code review：不预设 R66「不需要再走全量」的结论，按层逐文件重读，
+> 并把「注释与实现是否一致」当作一等判据。结论 **8 项**（4 P2 + 4 P3，**无 P0/P1**），全部修复；
+> 测试 145 → 152；五道门禁全绿；模拟器端到端实证通过。明细见 [notes/r67-code-review.md](notes/r67-code-review.md)。
+- [x] **K-1（P2）Cast 状态派发重复 + 倒退**：三家内核只有 Media3 判重（`setState` 首行
+  `if (newState == currentState) return`），Cast/ijk 都无条件派发。Cast 的 `prepare()` 链上
+  连发多个回调 + R63 B-9 末尾补的 PREPARING → 重复派发（B-9 的「两次 PLAYING」即此类，
+  当时只改派发入口未去重）甚至倒退。**结构性收口**：抽 `kernel/StateDispatchPolicy` 纯函数
+  （`shouldDispatch` / `shouldSupplementPreparing`）+ 两内核接入。同族路径漏网第六例
+- [x] **K-2（P3）`prepared` 标志位置与自身注释矛盾**：R63 B-9 注释写「若**不先**置…」，
+  实现却放在 setMediaItem/prepare/play 之后，守卫在自称要覆盖的窗口内没生效
+- [x] **S-1（P3）`castToCurrentStream` 恒假析取项**（编译器告警 `Condition is always 'false'`）
+- [x] **S-2（P3）`PlaybackSession.release()` 无调用方**：`progressBuffer.clear()` 从未执行，
+  正是 R63 C-4 要防的「陈旧条目把看完的媒体复活成有断点」
+- [x] **D-1（P2）`onTaskRemoved` 注释与实现不符**：文档写 `pauseAllPlayersAndStopSelf`，实现只
+  `stopSelf()`。javap 实测官方默认实现即为前者，按文档语义落地
+- [x] **U-1（P2）崩溃日志查看器主线程读盘**：R66 修了下载列表与日志写盘，漏了这一条；
+  `readText()` 无上界。新增 `crashIoExecutor` + `onDestroy` 回收
+- [x] **U-2（P3）MIME 常量重复定义**：删 MainActivity 的副本，统一引 `util/StreamTypes`；
+  顺带修 R63 E-11 留下的 `SUBTITLE_MIME_TYPES` 缩进破损
+- [x] **R-1（P3）`EffectRenderView.viewW/viewH` 缺 `@Volatile`**：R63 F-5 扩到主线程读后无可见性保证
+- [x] 顺带：`IjkPlayerKernel.setListener` 参数名对齐接口（原名会让具名实参调用方编译失败）
+
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
 > **当前状态与模块地图**见 [docs/learning/09-架构总览与模块地图.md](learning/09-架构总览与模块地图.md)。

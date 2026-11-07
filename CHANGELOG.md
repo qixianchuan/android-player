@@ -2,6 +2,50 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R67，2026-11-08）
+
+> 接手后的独立一轮全仓 code review（不预设 R66「不需要再走全量」的结论，逐层重读）。
+> 结论 **8 项**（4 P2 + 4 P3，**无 P0/P1**），全部修复。功能轮不改版本号，随下个 tag 一并抬 versionCode。
+
+- **K-1（P2）Cast 状态派发重复 + 倒退，三家内核语义不对称**：Media3 的 `setState` 首行自带
+  `if (newState == currentState) return`，而 CastKernel 的 `emitState` 与 IjkPlayerKernel 的
+  `state` setter 都**不判重**。Cast 侧 `prepare()` 链上 CastPlayer 连发多个回调，配合 R63 B-9
+  末尾补的显式 PREPARING，会重复派发（B-9 记录的「投屏起播收到两次 PLAYING」正是此类，
+  当时只改派发入口、**没去重**）甚至状态倒退（链上已到 PLAYING 又补 PREPARING）。
+  **结构性收口**：新增纯函数 `kernel/StateDispatchPolicy`（`shouldDispatch` /
+  `shouldSupplementPreparing`）纳入测试网，两内核同时接入。属「同族路径漏网」第六例
+- **K-2（P3）CastKernel.prepare() 的 `prepared` 标志位置与它自己的注释矛盾**：R63 B-9 注释原文写
+  「若**不先**置 `prepared` 标志…」，实现却把赋值放在 setMediaItem/prepare/play **之后** ——
+  守卫在它自称要覆盖的窗口内根本没生效。置位移到链前，末尾补发改判「链上是否派发过」
+- **S-1（P3）`castToCurrentStream` 恒假析取项**：`transferred` 已蕴含 `exported != null`，
+  故 `!transferred || exported == null` 的第二项恒为 false（编译器告警）。语义等价改写
+- **S-2（P3）`PlaybackSession.release()` 全仓无调用方**：其 KDoc 是「全量释放 =
+  `releaseKernel()` + `progressBuffer.clear()`」，而 onDestroy 调的是只做前一半的
+  `releaseKernel()` —— 缓冲收尾从未执行，正是 R63 C-4 要防的「陈旧条目把看完的媒体复活成有断点」。
+  改调 `session.release()`（幂等）
+- **D-1（P2）`PlaybackService.onTaskRemoved` 注释与实现不符**：KDoc 与行注释都写「即停
+  （`pauseAllPlayersAndStopSelf`）」，实现只调 `stopSelf()`——绕过 MediaSessionService 的
+  「暂停全部播放器」收尾。**javap 实测**官方默认实现正是
+  `if (!isPlaybackOngoing || !isAnySessionPlaying) pauseAllPlayersAndStopSelf()`。按文档语义落地
+- **U-1（P2）崩溃日志查看器整条链路在主线程读盘**：R66 修了下载列表（D-3）与日志写盘（D-1），
+  **漏了崩溃日志**——菜单的 `crashFiles()` 与详情/分享的 `readText()`；后者无上界，栈文件可达
+  数百 KB。新增 `crashIoExecutor` 后台读 + 主线程回填（`isDestroyed` 守卫），`onDestroy` 回收。
+  目录扫描**有意**留在主线程（工具面板需同步布尔决定是否列出该项），取舍写在代码注释
+- **U-2（P3）MainActivity 重复定义 HLS/DASH MIME 常量**：`util/StreamTypes` 已是唯一来源，
+  删重复定义直接引用；顺带修掉 R63 E-11 留下的 `SUBTITLE_MIME_TYPES` 缩进破损（整块贴在 0 列）
+- **R-1（P3）`EffectRenderView.viewW/viewH` 缺 `@Volatile`**：R63 F-5 把 `computeFitScale` 的
+  调用方扩到主线程后，这两个字段变成 GL 线程写、主线程读却无可见性保证（同类的
+  `videoWidth`/`videoHeight`/`rotationDegrees` 都是 `@Volatile`）。缺了它可能用陈旧视口算 fitScale
+  去钳 offset，旋转/分屏后画面拖出视口且不自愈——正是 F-5 要修的症状的另一形态
+- 顺带纠偏：`IjkPlayerKernel.setListener` 参数名 `l` → `listener`（与接口一致；原名会让
+  具名实参调用方编译失败）
+- 测试 145 → **152**（新增 `StateDispatchPolicyTest` 7 用例）；lint **0/0**（基线 75 条不变）；
+  五道门禁全绿；模拟器实证：安装/启动/工具面板/崩溃日志后台读盘端到端通过
+- 复核确认无问题的项（避免下轮重复劳动）：全仓 5 个执行器回收路径齐全、
+  `MediaController.release()` 自带幂等门（R66 门卫冗余但正确）、`setToPlayer` 不触发加载、
+  `PollingPolicy` 三内核对称、`SeekFrameFetcher` 代数防过期完备、ijk 六处 native 调用的
+  身份守卫齐全
+
 ## 未发版（R66，2026-10-13）
 
 > R64/R65 增量定点复核（不走全量——R65 已收敛到 1 P2 + 15 P3，边际收益递减）。

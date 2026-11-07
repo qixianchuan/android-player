@@ -62,6 +62,29 @@ class PlayerDialogs(
     // R18 截图回调线程桥（PixelCopy 要求主线程 Handler）
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /**
+     * 崩溃日志读盘的单线程守护 executor（2026-11-08 R67）。
+     *
+     * 与 D-1（播放日志写盘）、R66（下载列表查询）、SeekFrameFetcher 同族：**主线程不做磁盘 I/O**。
+     * 本轮走查确认这条家族此前**没收干净**——崩溃日志查看器整条链路都在主线程：
+     * 菜单里的 crashFiles()（目录扫描 + 逐文件 length()）与详情/分享里的 readText()。
+     * 其中 readText() 才是真正无上界的那一个（栈文件可达数百 KB，一次性读进 String
+     * 再交给 TextView），点一下"崩溃日志"就能掉帧。
+     *
+     * 目录**扫描**仍留在主线程：工具面板要在弹菜单**之前**知道"有没有日志"才能决定
+     * 是否列出该项，这是一个同步布尔；而该目录由 PlayerApp 每次崩溃写一个小文件，
+     * 数量与单文件体积都很小。取舍写在这里，避免下轮当成遗漏重提。
+     * 生命周期：Activity 销毁时经 [release] 回收（否则每次重建泄漏一条线程）。
+     */
+    private val crashIoExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "crash-log-io").apply { isDaemon = true }
+    }
+
+    /** Activity onDestroy 调用：回收后台读盘线程（与 MainActivity.downloadExecutor 同款） */
+    fun release() {
+        crashIoExecutor.shutdown()
+    }
+
     // ---------- 滤镜面板（R12/V0.5） ----------
 
     /** 滤镜入口：先切到滤镜渲染，再弹参数面板 */
@@ -563,8 +586,26 @@ class PlayerDialogs(
             .show()
     }
 
+    /** 崩溃详情：**读盘在后台**（R67，见 [crashIoExecutor]），读完整再回主线程建对话框 */
     private fun showCrashDetail(f: java.io.File) {
-        val body = runCatching { f.readText() }.getOrDefault("(读取失败)")
+        val loading = androidx.appcompat.app.AlertDialog.Builder(activity)
+            .setTitle(f.name)
+            .setMessage(R.string.crash_loading)
+            .setCancelable(true)
+            .show()
+        runCatching {
+            crashIoExecutor.execute {
+                val body = runCatching { f.readText() }.getOrDefault("(读取失败)")
+                mainHandler.post {
+                    if (activity.isDestroyed) return@post
+                    loading.dismiss()
+                    buildCrashDetailDialog(f, body)
+                }
+            }
+        } // runCatching：release() 已 shutdown 时 submit 抛 RejectedExecutionException
+    }
+
+    private fun buildCrashDetailDialog(f: java.io.File, body: String) {
         val tv = android.widget.TextView(activity).apply {
             text = body
             typeface = android.graphics.Typeface.MONOSPACE
@@ -581,14 +622,22 @@ class PlayerDialogs(
             .show()
     }
 
+    /** 分享崩溃日志：同样**读盘在后台**（R67）——读的是整份文件，不能压在点击事件里 */
     private fun shareCrash(f: java.io.File) {
-        val body = runCatching { f.readText() }.getOrDefault("")
-        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(android.content.Intent.EXTRA_SUBJECT, f.name)
-            putExtra(android.content.Intent.EXTRA_TEXT, body)
+        runCatching {
+            crashIoExecutor.execute {
+                val body = runCatching { f.readText() }.getOrDefault("")
+                mainHandler.post {
+                    if (activity.isDestroyed) return@post
+                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_SUBJECT, f.name)
+                        putExtra(android.content.Intent.EXTRA_TEXT, body)
+                    }
+                    activity.startActivity(android.content.Intent.createChooser(intent, f.name))
+                }
+            }
         }
-        activity.startActivity(android.content.Intent.createChooser(intent, f.name))
     }
 
     // ---------- 内部 ----------

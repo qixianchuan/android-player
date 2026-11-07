@@ -152,9 +152,14 @@ class PlaybackSession(
         releaseKernel()
         val castKernel = CastKernel(context)
         attachKernel(castKernel, notifyUi = false)
+        // 2026-11-08 R67：原判定写作 `if (!transferred || exported == null)`，
+        // 而 `transferred` 的定义本身就蕴含 `exported != null`，于是第二个析取项**恒为 false**
+        // （编译器告警 "Condition is always 'false'"）。改成把空判放在前面 —— 语义完全一致
+        // （两条短路路径都进 fallback），但 else 分支拿到 exported 的非空智能转换，
+        // 顺带把 `exported.mediaItems` 处的可空解引用风险显式化。
         val transferred = exported != null &&
             (castKernel as? TransferStateSelectable)?.importTransferState(exported) == true
-        if (!transferred || exported == null) {
+        if (exported == null || !transferred) {
             // fallback：无可转移状态（未播放/混合队列/内核不支持）→ 断点重投当前流
             kernel?.prepare(
                 KernelMediaSource(

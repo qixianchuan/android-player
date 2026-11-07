@@ -28,6 +28,7 @@ import com.atomcode.androidplayer.kernel.PlayerViewAttachable
 import com.atomcode.androidplayer.playback.PlaybackPositionStore
 import com.atomcode.androidplayer.render.EffectRenderView
 import com.atomcode.androidplayer.session.PlaybackSession
+import com.atomcode.androidplayer.util.StreamTypes
 import com.atomcode.androidplayer.ui.CastSessionController
 import com.atomcode.androidplayer.ui.FloatWindowController
 import com.atomcode.androidplayer.ui.HistoryAdapter
@@ -96,8 +97,13 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     private val pipController by lazy { PipController(this) }
 
     // R45 拆解四：10 个对话框/面板收口 ui/PlayerDialogs；本类只提供 Host 回调与起播入口
-    private val dialogs by lazy {
-        PlayerDialogs(this, session, favoritesStore, object : PlayerDialogs.Host {
+    // 2026-11-08 R67：改可空后备字段 + 访问器，不再用裸 `by lazy`。原因是 onDestroy 里的
+    // `dialogs.release()` 若走懒初始化，会在**销毁时**才第一次构造这个对象（连同它的 Host
+    // 匿名实现）——纯浪费，且在 Activity 已开始拆除时仍去碰 binding。有了后备字段，
+    // 回收只针对"确实被创建过"的那一个，语义幂等（见 releaseDialogs()）。
+    private var dialogsRef: PlayerDialogs? = null
+    private val dialogs: PlayerDialogs
+        get() = dialogsRef ?: PlayerDialogs(this, session, favoritesStore, object : PlayerDialogs.Host {
             override val effectView: EffectRenderView get() = binding.effectView
             override val playerView: PlayerView get() = binding.playerView
             override val effectEnabled: Boolean get() = this@MainActivity.effectEnabled
@@ -108,7 +114,12 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             override fun enableEffect() = this@MainActivity.enableEffect()
             override fun disableEffect() = this@MainActivity.disableEffect()
             override fun showSubtitleStyleDialog() = this@MainActivity.showSubtitleStyleDialog()
-        })
+        }).also { dialogsRef = it }
+
+    /** 回收对话框层持有的后台线程（R67）；只对确实创建过的实例生效，可重复调用 */
+    private fun releaseDialogs() {
+        dialogsRef?.release()
+        dialogsRef = null
     }
 
     /**
@@ -220,7 +231,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     /** 字幕 MIME 推断（R33 收口到 util/StreamTypes）：系统对 .srt 常返回 text/plain，按扩展名兜底；
      *  R57：未知扩展名返回 null（不设 SubtitleConfiguration 的 MIME，Media3 按内容探测） */
     private fun resolveSubtitleMime(uri: android.net.Uri): String? =
-        com.atomcode.androidplayer.util.StreamTypes.guessSubtitleMime(
+        StreamTypes.guessSubtitleMime(
             uri.lastPathSegment,
             contentResolver.getType(uri),
         )
@@ -285,8 +296,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         }
 
         binding.btnPlayMp4.setOnClickListener { playUrl(SAMPLE_MP4) }
-        binding.btnPlayHls.setOnClickListener { playUrl(SAMPLE_HLS, MIME_HLS) }
-        binding.btnPlayDash.setOnClickListener { playUrl(SAMPLE_DASH, MIME_DASH) }
+        binding.btnPlayHls.setOnClickListener { playUrl(SAMPLE_HLS, StreamTypes.MIME_HLS) }
+        binding.btnPlayDash.setOnClickListener { playUrl(SAMPLE_DASH, StreamTypes.MIME_DASH) }
 
         // 自定义 URL 输入（V0.1 验收收尾）：MIME 按扩展名自动识别
         val urlPlay = {
@@ -397,7 +408,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     /** 流类型识别（R33 收口到 util/StreamTypes，纯逻辑可单测） */
     private fun guessMime(url: String): String? =
-        com.atomcode.androidplayer.util.StreamTypes.guessMime(url)
+        StreamTypes.guessMime(url)
 
     // 视频比例切换（V0.5）：循环 resizeMode，Tip 实时反馈当前模式
     override fun onCycleResizeMode() {
@@ -1049,8 +1060,17 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // R66：回收下载查询线程池（不 shutdownNow——中断在跑的 SQLite 查询比留下
         // 队列内残余任务更糟；残余任务回主线程后由 isDestroyed 守卫丢弃）
         downloadExecutor.shutdown()
+        // R67：崩溃日志读盘线程同款回收（PlayerDialogs 里的 crashIoExecutor）
+        releaseDialogs()
         // 兜底释放（正常路径 onStop 已释放，幂等）
-        releaseKernel()
+        // 2026-11-08 R67：改走 session.release() 而不是 releaseKernel()。
+        // PlaybackSession.release() 的 KDoc 是"全量释放（onDestroy 兜底，幂等）"=
+        // releaseKernel() + progressBuffer.clear()，但**全仓无任何调用方**——Activity 这里
+        // 调的是只做前一半的 releaseKernel()，于是 progressBuffer 里的旧项进度条目
+        // 一直留到进程结束（R63 C-4 收紧了它的语义："落盘成功后即 remove，否则陈旧条目
+        // 会把早已看完的媒体'复活'成有断点"，缓冲只增不减正是那条要防的状态）。
+        // release() 幂等，且内部第一件事就是 releaseKernel()，行为等价 + 补上收尾。
+        session.release()
     }
 
     override fun onStop() {
@@ -1111,8 +1131,10 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         private const val SAMPLE_DASH =
             "https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd"
 
-        private const val MIME_HLS = "application/x-mpegURL"
-        private const val MIME_DASH = "application/dash+xml"
+        // 2026-11-08 R67：HLS/DASH 的 MIME **不再在本类重复定义**——`util/StreamTypes`
+        // 早已是这两条字面量的唯一来源（guessMime 就是按它返回），此处再写一份等于
+        // 同一事实两处维护：改一处另一处静默漂移，且样例流按钮传的值与自动识别结果
+        // 可能不再是同一个字符串。直接用 StreamTypes 的常量。
 
         // R63 E-11：字幕选择器的 type 过滤。用 text/* 兜住各 ROM 对 .srt 的不同 MIME 归类
         // （部分 ROM 认 application/x-subrip，部分认 text/plain），并把 .ass/.ssa 一并纳入
@@ -1120,22 +1142,25 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // 注：这里刻意用行注释而不是 KDoc —— 注释正文里含 "text/*" 字面量，
         // 放进块注释时极易与相邻的 "*/" 组合出提前终止（本轮就踩过一次）。
         /**
- * 外挂字幕在系统文件选择器里要能选到的 MIME 列表（R63 E-11 复核后收口）。
- *
- * 注意这跟"本项目能不能播"是两件事：这里只管**让选得中**，
- * 选回来之后仍由 `resolveSubtitleMime` 按 R57 的决定拒绝 .ass/.ssa（只播 SRT/WebVTT）。
- *
- * - `application/x-subrip` —— .srt 的事实标准（未在 IANA 注册，但各家都这么报）
- * - `text/x-ssa` —— .ass/.ssa 的通行 MIME，**R63 补上**（原列表漏了它）
- * - `text/vtt` —— WebVTT
- * - `text/plain` —— 部分 ROM 把 .srt/.ass 当纯文本报
- */
-private val SUBTITLE_MIME_TYPES = arrayOf(
-    "application/x-subrip",
-    "text/x-ssa",
-    "text/vtt",
-    "text/plain",
-)
+         * 外挂字幕在系统文件选择器里要能选到的 MIME 列表（R63 E-11 复核后收口）。
+         *
+         * 注意这跟"本项目能不能播"是两件事：这里只管**让选得中**，
+         * 选回来之后仍由 `resolveSubtitleMime` 按 R57 的决定拒绝 .ass/.ssa（只播 SRT/WebVTT）。
+         *
+         * - `application/x-subrip` —— .srt 的事实标准（未在 IANA 注册，但各家都这么报）
+         * - `text/x-ssa` —— .ass/.ssa 的通行 MIME，**R63 补上**（原列表漏了它）
+         * - `text/vtt` —— WebVTT
+         * - `text/plain` —— 部分 ROM 把 .srt/.ass 当纯文本报
+         *
+         * 2026-11-08 R67：本块此前整体贴在 0 列（companion 内其余成员缩进 8 格），是 R63
+         * E-11 那次编辑留下的排版破损——已对齐。功能无变化。
+         */
+        private val SUBTITLE_MIME_TYPES = arrayOf(
+            "application/x-subrip",
+            "text/x-ssa",
+            "text/vtt",
+            "text/plain",
+        )
 
         private const val REQ_PERMISSION = 1001
         private const val REQ_NOTIFICATION = 1002
