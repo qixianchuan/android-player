@@ -3,7 +3,7 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态：**v1.3**（tag v1.3=R63；R46~R63；R62 全仓重审已销项，R63 七批走查 4 P0 + 16 P1 + 38 P2 → **4 P0 + 16 P1 全销、P2 销 37**，不再有未修代码缺陷；余 9 项待验证需真机/Gitee 页面；R36 真机冒烟推迟中。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
+> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R67）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
