@@ -2,6 +2,18 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R70 MainActivity 拆解，2026-12-16）
+
+> 架构提升第 2 步：本地媒体库 + 下载面板自 MainActivity 抽出。**纯重构：无行为变化、不改版本号。**
+> 明细见 [docs/notes/r70-mainactivity-split.md](docs/notes/r70-mainactivity-split.md)。
+
+- **新增 `ui/LocalLibraryController`（214 行 / 18 函数）**：本地视频库（刷新 / 排序循环 / 搜索 300ms 防抖 / `VideoAdapter` 挂载）、读取权限（按版本选权限名 + Android 14 部分授权识别 + `onRequestPermissionsResult` 主体）、播放历史 / 清空、缓存占用展示 / 清空、`lastGrouped` 收口；点播组队与队列模型（`KernelMediaSource` + 断点）仍归 Activity，经 Host `onLocalVideoSelected(video, group)` / `onHistorySelected(mediaId)` 回传
+- **新增 `ui/DownloadController`（219 行 / 6 函数）**：当前媒体发起下载 + 失败态重试（R51）、下载管理对话框（R66 后台查询 + 主线程回填 + `isDestroyed` 守卫）、状态相关操作（暂停/恢复/播放/重试/删除；R63 E-09 全局指令提示）、`downloadExecutor` / `mainHandler` 收口 + `release()`；经 Host 取 `currentMediaId` / `playUrl`，下载层不反向依赖会话层
+- **MainActivity 1168 → 844 行（−324，−27.7%；77 → 65 函数）**：生命周期/装配、字幕样式（@UnstableApi 边界）、滤镜渲染切换、小窗/Cast/PiP/对话框、TV 按键仍留在 Activity；源码 46 文件/7770 行 → **48 文件/7879 行**（净 +109 行：控制器保留原注释与 Host 样板）
+- **lint 连带处理**：3 处迁出的 `@UnstableApi` 调用（`OfflineStore.downloads` / `PlaybackCache.clearAll` / `PlaybackCache.currentSizeBytes`，各 2 条 = 6 条）按 R51 约定就地 `@SuppressLint("UnsafeOptInUsageError")`，不扩 baseline；`lint-baseline.xml` 清 6 条失配死条目 **74 → 68**（并校正此前文档"75 条"多计 1 条）；lint 0 errors / 0 warnings（21+47=68 全命中、0 unmatched）；顺带清掉两行孤儿 KDoc 与一处乱码注释
+- **验证**：五道门禁全绿 —— `assembleDebug`（APK 21,557,024 B）/ `testDebugUnitTest`（17 文件 **152 用例 0 失败**）/ `lintDebug`（0/0，baseline 68）/ `assembleRelease`（4,460,019 B）/ `assembleRelease -Pkernel=ijk`（18,854,566 B，单独调用）；**R69 模拟器冒烟 10/10**（冷启 57s，证据 `build/emulator-smoke/20261216-172843/`；抽离后共跑两轮均 10/10）
+- 台账同步：04 进度表 R70 行 + 变更记录、learning README v1.42 + 09 索引行、09 数据口径/§一/§二/§四/§六/§七/§八/迭代记录、notes README r70 行、README/ROADMAP/CHANGELOG
+
 ## 未发版（R69 模拟器冒烟脚本化，2026-12-16）
 
 > 架构提升第 1 步：把 R64/R65 的手工模拟器冒烟固化为一条命令。**纯工具/文档轮：app 源码零改动、不改版本号。**

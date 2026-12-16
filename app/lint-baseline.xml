@@ -249,27 +249,6 @@
             column="17"/>
     </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        val list = com.atomcode.androidplayer.offline.OfflineStore.downloads(this)"
-        errorLine2="                                                      ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="628"
-            column="55"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        val list = com.atomcode.androidplayer.offline.OfflineStore.downloads(this)"
-        errorLine2="                                                                   ~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="628"
-            column="68"/>
-    </issue>
 
 
 
@@ -284,49 +263,10 @@
 
 
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            com.atomcode.androidplayer.playback.PlaybackCache.clearAll()"
-        errorLine2="                                                ~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="775"
-            column="49"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            com.atomcode.androidplayer.playback.PlaybackCache.clearAll()"
-        errorLine2="                                                              ~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="775"
-            column="63"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        val mb = com.atomcode.androidplayer.playback.PlaybackCache.currentSizeBytes() / (1024.0 * 1024.0)"
-        errorLine2="                                                     ~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="797"
-            column="54"/>
-    </issue>
 
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        val mb = com.atomcode.androidplayer.playback.PlaybackCache.currentSizeBytes() / (1024.0 * 1024.0)"
-        errorLine2="                                                                   ~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="797"
-            column="68"/>
-    </issue>
+
 
     <issue
         id="UnsafeOptInUsageError"

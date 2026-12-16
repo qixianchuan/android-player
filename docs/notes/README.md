@@ -9,6 +9,7 @@
 |---|---|---|
 | **做文档轮 / 查文档自检与口径来源** | [r68-docs-round.md](r68-docs-round.md) | R68：文档提升轮——口径复测 + 台账/索引修复 + 文档自检清单（链接/数字/顺序一键复核） |
 | **改 UI 前做回归 / 跑模拟器冒烟** | [r69-emulator-smoke.md](r69-emulator-smoke.md) | R69：模拟器冒烟脚本化——`tools/emulator-smoke.ps1` 一条命令跑完冷启→布局→本地点播→HOME 后台→媒体键→无崩溃（10 项断言，约 35~60s，证据入 `build/emulator-smoke/`） |
+| **接手 MainActivity / 查拆解到哪一步了** | [r70-mainactivity-split.md](r70-mainactivity-split.md) | R70：MainActivity 拆解（架构提升第 2 步）——本地库/历史/缓存 → `ui/LocalLibraryController`(214)，下载 → `ui/DownloadController`(219)；**1168→844 行**，lint 基线 74→68，五道门禁 + R69 冒烟 10/10 |
 | **接手后独立复核 / 查"注释说的和代码做的是不是一回事"** | [r67-code-review.md](r67-code-review.md) | R67：接手后独立一轮全仓 review（不预设 R66 结论，按层逐文件重读）——**8 项（4 P2 + 4 P3，无 P0/P1）**。核心是 Cast 状态派发的**重复 + 倒退**（三家内核只有 media3 判重 → 抽 `StateDispatchPolicy` 纯函数结构性收口）；其余 4 条属**注释与实现矛盾**（CastKernel.prepared 标志位置 / onTaskRemoved 只 stopSelf / PlaybackSession.release 无调用方 / 恒假析取项）。测试 145→152；模拟器实证通过 |
 | **判断"要不要再走查一轮" / 查契约与实现谁说了算** | [r66-code-review.md](r66-code-review.md) | R66：R64/R65 增量定点复核（不走全量）——**3 项全低危**，无 P0/P1。抓到**契约文本与实现矛盾**（`prepare()` 契约写「不得自动起播」但 Media3/Cast 都自带 play）+ release 幂等漏补（R63 B-8 声称三家统一实际只补两家）+ 下载查询线程无界。**「同族路径漏网」第四、五例，且首次漏在契约文本而非代码路径**；结论：当前不需要再走一轮全量 |
 | **刚做完一轮走查/修复 / 复验时被"假象"误导过** | [r65-code-review.md](r65-code-review.md) | R65：第三次全仓走查（五批）——**1 P2 + 15 P3 全销**，无 P0/P1。P2 是「ENDED 停轮询只停不恢复」的**同族路径漏网第三例**（结构性收口 `PollingPolicy`）+ 模拟器端到端实证；两条验证方法教训（**多 Activity 实例叠加 + dumpsys 取旧会话可伪造"UI 冻结"假象**；Gradle `UP-TO-DATE` 会让产物早于源码）|

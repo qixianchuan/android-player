@@ -3,7 +3,7 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R69；R69 为模拟器冒烟脚本化，纯工具/文档、app 源码零改动）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）、R69 模拟器冒烟脚本化（`tools/emulator-smoke.ps1` S0~S9 十项断言）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
+> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R70；R70 为 MainActivity 拆解，架构提升第 2 步、纯重构、行为不变）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）、R69 模拟器冒烟脚本化（`tools/emulator-smoke.ps1` S0~S9 十项断言）、R70 MainActivity 拆解（`ui/LocalLibraryController` + `ui/DownloadController`；1168→844 行）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -248,6 +248,15 @@
 - [x] **内建环境教训**：`-gpu host`（swiftshader 解码挂起）、force-stop 单次启动（防多 Activity 假象）、按 `package=` 过滤会话、`pm clear` 会重置权限须后置 `pm grant`、`PlaybackState.position` 约 3s 才刷新一次（进度断言用 7s 轮询而非固定 sleep）
 - [x] **实测**：复用 AVD 34~35s / 冷启 57~59s，4 轮均 **PASS=10 FAIL=0**；负向自检（APK 不存在）立即 exit 1；证据归档 `build/emulator-smoke/<时间戳>/`（summary/UI dump/截图/logcat/media_session/activity）
 - [x] **边界**：仅覆盖 Media3 debug 包；ijk / release 混淆 / Cast / TV / HLS 轨道·明文·小窗·弱网 / 平板两栏仍为手工项（09 §八）
+
+### R70 MainActivity 拆解：本地库 + 下载面板收口（2026-12-16）
+> 架构提升第 2 步（承接架构评估三步路线）：R69 冒烟脚本先织好回归网，本轮按 R38/R45 的 `Host` 回调模式抽出两个内聚块。
+> **纯重构：无行为变化、不改版本号。** 明细见 [notes/r70-mainactivity-split.md](notes/r70-mainactivity-split.md)。
+- [x] **`ui/LocalLibraryController`（214 行 / 18 函数）**：本地视频库（刷新 / 排序循环 / 搜索 300ms 防抖 / `VideoAdapter`）、读取权限（R45 按版本选权限名 + R63 E-12 部分授权识别 + `onRequestPermissionsResult` 主体）、播放历史 / 清空、缓存条展示 / 清空、`lastGrouped` → 状态收口控制器，点播组队与队列模型仍归 Activity（Host `onLocalVideoSelected(video, group)`）
+- [x] **`ui/DownloadController`（219 行 / 6 函数）**：当前媒体下载 + 失败重试（R51）、下载管理对话框（R66 后台查询 + 主线程回填 + `isDestroyed` 守卫）、暂停/恢复/播放/重试/删除（R63 E-09 提示）、`downloadExecutor` / `mainHandler` 收口 + `release()` → 经 Host 拿 `currentMediaId` / `playUrl`，不反向依赖会话层
+- [x] **MainActivity 1168 → 844 行（−324，−27.7%；77 → 65 函数）**：字段/接线改动（两控制器 lazy 字段、`onCreate` 三处通用接线回迁 Activity、`onRequestPermissionsResult` 转发壳、`onDestroy` 改调两个 `release()`）；源码 46/7770 → **48 文件 / 7879 行**
+- [x] **lint 连带**：3 处迁出的 `@UnstableApi` 调用（`OfflineStore.downloads` / `PlaybackCache.clearAll` / `PlaybackCache.currentSizeBytes` 各 2 条）按 R51 约定就地 `@SuppressLint("UnsafeOptInUsageError")`，不扩 baseline；`lint-baseline.xml` 清 6 条失配死条目 **74 → 68**（校正此前"75 条"多计 1 条）；lint 0 errors / 0 warnings（21+47=68 全命中、0 unmatched）
+- [x] **验证**：五道门禁全绿（assembleDebug / test 17 文件 152 用例 0 失败 / lint 0-0 / assembleRelease 4,460,019 B / assembleRelease `-Pkernel=ijk` 18,854,566 B 单独调用，产物体积与 R64/R65/R67 记录一致）+ **R69 冒烟 10/10**（`pwsh tools/emulator-smoke.ps1` 冷启 57s，证据 `build/emulator-smoke/20261216-172843/`；抽离后共跑两轮均 10/10）
 
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；

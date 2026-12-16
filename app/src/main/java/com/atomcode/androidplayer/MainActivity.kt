@@ -15,8 +15,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.ui.PlayerView
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.atomcode.androidplayer.data.LibraryRepository
 import com.atomcode.androidplayer.databinding.ActivityMainBinding
 import com.atomcode.androidplayer.kernel.KernelError
@@ -30,11 +28,11 @@ import com.atomcode.androidplayer.render.EffectRenderView
 import com.atomcode.androidplayer.session.PlaybackSession
 import com.atomcode.androidplayer.util.StreamTypes
 import com.atomcode.androidplayer.ui.CastSessionController
+import com.atomcode.androidplayer.ui.DownloadController
 import com.atomcode.androidplayer.ui.FloatWindowController
-import com.atomcode.androidplayer.ui.HistoryAdapter
+import com.atomcode.androidplayer.ui.LocalLibraryController
 import com.atomcode.androidplayer.ui.PipController
 import com.atomcode.androidplayer.ui.PlayerDialogs
-import com.atomcode.androidplayer.ui.VideoAdapter
 
 /**
  * V0.4：播放运行在 PlaybackService（后台播放/通知栏控制），Activity 经
@@ -63,26 +61,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     // 播放队列（R11）：UI 侧队列对话框仍读 session.currentPlaylist
     // R18 AB 循环 / R11 进度缓冲：状态由 session 持有，UI 读写经 session
 
-    /** 最近一次本地列表分组结果（本地点选 → 整组队列的定位用） */
-    private var lastGrouped: List<Pair<String, List<LibraryRepository.LocalVideo>>> = emptyList()
-
     // R14 进度缩略图：拖动抽帧器（R32a 起网络流也支持：本地走 MMR、网络走官方 FrameExtractor）
     private val frameFetcher by lazy { com.atomcode.androidplayer.preview.SeekFrameFetcher(this) }
-
-    // R18 截图回调线程桥
-    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-
-    /**
-     * 下载列表查询的后台线程池（单线程，2026-10-13 R66）。
-     *
-     * 与 D-1（日志写盘移守护线程）、D-3（下载列表查询移后台）同族：主线程 I/O 一律移出。
-     * D-3 用的是裸 `Thread {}.start()`——每点一次按钮建一个无界线程；本仓唯一有界的
-     * 参考实现是 D-1 的单线程 executor。此处对齐：单线程保证查询顺序且池可回收，
-     * daemon 线程不阻止进程退出，[onDestroy] 收尾（否则 Activity 重建会逐个泄漏线程）。
-     */
-    private val downloadExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-        Thread(r, "downloads-query").apply { isDaemon = true }
-    }
 
     // R15 Cast 投屏（R38：会话监听/能力探测收口 CastSessionController）；castMode 下渲染在接收端
     private val castController by lazy {
@@ -95,6 +75,26 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
 
     // R38 画中画（参数计算收口 PipController）；onPictureInPictureModeChanged 留在 Activity
     private val pipController by lazy { PipController(this) }
+
+    // R70：本地媒体库/历史/缓存面板收口 LocalLibraryController（排序/搜索防抖/权限/列表 Adapter）
+    private val localLibrary by lazy {
+        LocalLibraryController(this, binding, positionStore, object : LocalLibraryController.Host {
+            override fun onLocalVideoSelected(
+                video: LibraryRepository.LocalVideo,
+                group: List<LibraryRepository.LocalVideo>,
+            ) = this@MainActivity.onLocalVideoSelected(video, group)
+
+            override fun onHistorySelected(mediaId: String) = playUrl(mediaId)
+        })
+    }
+
+    // R70：离线下载收口 DownloadController（当前媒体下载/失败重试/下载管理对话框/查询线程池）
+    private val downloadController by lazy {
+        DownloadController(this, object : DownloadController.Host {
+            override val currentMediaId: String? get() = session.currentMediaId
+            override fun playUrl(url: String) = this@MainActivity.playUrl(url)
+        })
+    }
 
     // R45 拆解四：10 个对话框/面板收口 ui/PlayerDialogs；本类只提供 Host 回调与起播入口
     // 2026-11-08 R67：改可空后备字段 + 访问器，不再用裸 `by lazy`。原因是 onDestroy 里的
@@ -270,7 +270,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         override fun onSessionMediaChanged(mediaId: String?) {
             if (mediaId != null) {
                 frameFetcher.bind(mediaId) // R14：列表切换同步重绑抽帧目标
-                loadHistory()
+                localLibrary.loadHistory()
             }
         }
 
@@ -322,8 +322,11 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // 默认解锁：重力感应自动转屏（全屏按钮只切换锁定后的横竖方向）
         applyOrientation()
 
-        setupLocalVideos()
-        loadHistory() // 必须在 setupLocalVideos 之后：HistoryAdapter 在那时已挂载
+        localLibrary.setup()
+        binding.btnDownloads.setOnClickListener { downloadController.showDownloadsDialog() }
+        binding.btnFavorites.setOnClickListener { dialogs.showFavoritesDialog() }
+        applySubtitleStyle()
+        localLibrary.loadHistory() // 必须在 localLibrary.setup() 之后：HistoryAdapter 在那时已挂载
         ensureNotificationPermission()
     }
 
@@ -661,175 +664,7 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         session.currentMediaId?.let { playUrl(it) } // 从断点续播回本地
     }
 
-    // ---------- 离线下载（R13，服务 V0.6） ----------
-
-    // 同 showDownloadActions：整段是 media3 离线下载 API（全 @UnstableApi），调用点整体豁免
-    @SuppressLint("UnsafeOptInUsageError")
-    override fun onDownloadCurrent() {
-        val id = session.currentMediaId
-        if (id == null) {
-            android.widget.Toast.makeText(this, R.string.download_none, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        // R51：已存在的任务里，**失败态**要允许从这里重试（否则用户点"下载"只得到
-        // "已在下载列表"，却没有任何前进的路）；进行中/已完成的仍按原逻辑提示已存在。
-        val existing = com.atomcode.androidplayer.offline.OfflineStore.download(this, id)
-        val retryingFailed = existing != null &&
-            existing.state == androidx.media3.exoplayer.offline.Download.STATE_FAILED
-        if (existing != null && !retryingFailed) {
-            android.widget.Toast.makeText(this, R.string.download_exists, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        val title = id.substringAfterLast('/').ifBlank { id }
-        // 重试直接复用原 request（保留缓存分片）；新建则按当前标题构造
-        val request = existing?.request
-            ?: com.atomcode.androidplayer.offline.OfflineStore.buildRequest(id, title)
-        // R62：foreground=true——用户显式发起的下载应当立刻以前台服务驱动
-        // （官方 DemoDownloadService 同款）；旧实现传 false，退后台/划任务后服务随时被停，
-        // 配合 getScheduler() 补齐前，未完成任务只能用户重进 App 手动重试
-        androidx.media3.exoplayer.offline.DownloadService.sendAddDownload(
-            this,
-            com.atomcode.androidplayer.offline.PlayerDownloadService::class.java,
-            request,
-            /* foreground = */ true,
-        )
-        // 重试同样是"重新入队"，沿用同一条提示（不会误导成"已在列表"）
-        android.widget.Toast.makeText(this, R.string.download_added, android.widget.Toast.LENGTH_SHORT).show()
-    }
-
-    /** 下载管理：全量任务快照 → 点选弹出对应操作（状态相关：暂停/恢复/播放/删除） */
-    private fun showDownloadsDialog() {
-        // 2026-10-13 走查 D-3（R63 F-17 挂账销项）：OfflineStore.downloads() 是
-        // **同步磁盘 I/O**（DefaultDownloadIndex → FrameworkSQLiteOpenHelper），
-        // 原实现直接在按钮点击（主线程）里跑——任务多时对话框弹出前主线程 jank。
-        // 移后台线程查询，回来后构建对话框；Activity 已销毁则丢弃（isDestroyed 守卫）。
-        // store 内部自行转 applicationContext，传入它不会泄漏 Activity。
-        val loading = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.downloads_manage)
-            .setMessage(R.string.downloads_loading)
-            .setCancelable(true)
-            .show()
-        runCatching {
-            downloadExecutor.execute {
-                val list = com.atomcode.androidplayer.offline.OfflineStore.downloads(this)
-                mainHandler.post {
-                    if (isDestroyed) return@post
-                    loading.dismiss()
-                    if (list.isEmpty()) {
-                        android.widget.Toast.makeText(
-                            this, R.string.download_none, android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                        return@post
-                    }
-                    showDownloadsListDialog(list)
-                }
-            }
-        } // runCatching：onDestroy 已 shutdown 时 submit 会抛 RejectedExecutionException
-    }
-
-    /** 下载列表对话框本体（查询结果回来后构建，见 showDownloadsDialog） */
-    @SuppressLint("UnsafeOptInUsageError")
-    private fun showDownloadsListDialog(
-        list: List<androidx.media3.exoplayer.offline.Download>,
-    ) {
-        val labels = list.map { d ->
-            val title = com.atomcode.androidplayer.offline.OfflineStore.titleOf(d)
-            val suffix = when (d.state) {
-                androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING ->
-                    "下载中 ${d.percentDownloaded.toInt()}%"
-                androidx.media3.exoplayer.offline.Download.STATE_QUEUED -> "排队"
-                androidx.media3.exoplayer.offline.Download.STATE_STOPPED -> "已暂停 ${d.percentDownloaded.toInt()}%"
-                androidx.media3.exoplayer.offline.Download.STATE_COMPLETED -> "已完成"
-                androidx.media3.exoplayer.offline.Download.STATE_FAILED -> "失败"
-                androidx.media3.exoplayer.offline.Download.STATE_REMOVING -> "删除中"
-                androidx.media3.exoplayer.offline.Download.STATE_RESTARTING -> "等待恢复"
-                else -> "未知"
-            }
-            "[$suffix] $title"
-        }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.downloads_manage)
-            .setItems(labels.toTypedArray()) { dialog, which ->
-                showDownloadActions(list[which])
-                dialog.dismiss()
-            }
-            .show()
-    }
-
-    // 本函数通篇在驱动 media3 的离线下载 API（DownloadService / Download.* 全为 @UnstableApi），
-    // 按 R51 约定在调用点整体豁免，不再往 lint-baseline 追加条目（见 notes/r51-code-review.md）
-    @SuppressLint("UnsafeOptInUsageError")
-    private fun showDownloadActions(download: androidx.media3.exoplayer.offline.Download) {
-        val id = download.request.id
-        val actions = buildList {
-            when (download.state) {
-                androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING,
-                androidx.media3.exoplayer.offline.Download.STATE_QUEUED,
-                -> add(R.string.download_action_pause to "pause")
-
-                androidx.media3.exoplayer.offline.Download.STATE_STOPPED,
-                androidx.media3.exoplayer.offline.Download.STATE_RESTARTING,
-                -> add(R.string.download_action_resume to "resume")
-
-                androidx.media3.exoplayer.offline.Download.STATE_COMPLETED ->
-                    add(R.string.download_action_play to "play")
-
-                // R51：失败任务此前只能删除、无法重试（用户得删掉再加一遍）。
-                // 注意**不能**用 sendResumeDownloads：失败是终态，AndroidX 的
-                // DownloadManager.syncTasks() 根本不会遍历到它（终态不在 downloads 列表里，
-                // 遇到 STATE_FAILED 直接抛 IllegalStateException），点了不会有任何反应。
-                // 正确做法是重新 addDownload 同一 request —— mergeRequest() 对终态任务
-                // 按"新建下载"处理并置回 QUEUED；已下载的分片仍在 Cache 里，不会从头再来。
-                androidx.media3.exoplayer.offline.Download.STATE_FAILED ->
-                    add(R.string.download_action_retry to "retry")
-
-                // 正在删除：无额外操作，仅保留下面的"删除"（显式列出以覆盖 SwitchIntDef 警告）
-                androidx.media3.exoplayer.offline.Download.STATE_REMOVING -> Unit
-            }
-            add(R.string.download_action_delete to "delete")
-        }
-        val labels = actions.map { getString(it.first) }.toTypedArray()
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(com.atomcode.androidplayer.offline.OfflineStore.titleOf(download))
-            // R63 E-09：显式声明 pause/resume 是**全局**指令。
-            // media3 的 sendPauseDownloads/sendResumeDownloads 作用���全部任务
-            // （逐任务控制要改用 DownloadManager 直接改状态），而这个对话框是**按单个任务**弹的，
-            // 用户在"42% movie.mp4"的菜单里点"全部暂停"，看不出会影响其他正在下载的任务。
-            // 文案本身已写"全部"，但入口按单任务呈现 → 行为与呈现不符。
-            .setMessage(
-                if (actions.any { it.second == "pause" || it.second == "resume" })
-                    getString(R.string.download_actions_global_hint)
-                else null
-            )
-            .setItems(labels) { dialog, which ->
-                when (actions[which].second) {
-                    "pause" -> androidx.media3.exoplayer.offline.DownloadService.sendPauseDownloads(
-                        this, com.atomcode.androidplayer.offline.PlayerDownloadService::class.java, false,
-                    )
-
-                    // R62：resume 后用户期望"正在下"，前台驱动（同 addDownload）
-                    "resume" -> androidx.media3.exoplayer.offline.DownloadService.sendResumeDownloads(
-                        this, com.atomcode.androidplayer.offline.PlayerDownloadService::class.java, true,
-                    )
-
-                    "play" -> playUrl(id)
-
-                    // 重试 = 重新入队同一 request（见 actions 里的说明：失败态不能用 resume）
-                    "retry" -> androidx.media3.exoplayer.offline.DownloadService.sendAddDownload(
-                        this,
-                        com.atomcode.androidplayer.offline.PlayerDownloadService::class.java,
-                        download.request,
-                        /* foreground = */ true, // R62：同 addDownload
-                    )
-
-                    "delete" -> androidx.media3.exoplayer.offline.DownloadService.sendRemoveDownload(
-                        this, com.atomcode.androidplayer.offline.PlayerDownloadService::class.java, id, false,
-                    )
-                }
-                dialog.dismiss()
-            }
-            .show()
-    }
+    override fun onDownloadCurrent() = downloadController.downloadCurrent()
 
     /** 建立队列并起播（本地文件夹整组连播的入口） */
     private fun playPlaylist(sources: List<KernelMediaSource>, startIndex: Int) {
@@ -837,9 +672,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         session.playPlaylist(sources, startIndex)
     }
 
-    /** 本地视频点选 → 所在文件夹整组作为队列（按当前排序），从点选项起播 */
-    private fun onLocalVideoClick(v: LibraryRepository.LocalVideo) {
-        val group = lastGrouped.firstOrNull { it.first == v.folder }?.second ?: listOf(v)
+    /** 本地视频点选（R70：LocalLibraryController 回调）：所在文件夹整组作为队列（按当前排序），从点选项起播 */
+    private fun onLocalVideoSelected(v: LibraryRepository.LocalVideo, group: List<LibraryRepository.LocalVideo>) {
         val sources = group.map { item ->
             KernelMediaSource(
                 uri = item.uri,
@@ -851,169 +685,6 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         playPlaylist(sources, startIndex)
     }
 
-    // ---------- 本地视频库（V0.3：MediaStore 扫描；V0.5：文件夹分组 + 排序；R34：数据层收口 LibraryRepository） ----------
-
-    /** 排序模式循环顺序（点"排序"按钮循环切换）；模型与比较逻辑在 LibraryRepository.SortMode */
-    private var sortMode = LibraryRepository.SortMode.NAME
-
-    /**
-     * R22 搜索防抖（2026-10-13 走查 U-4）：300ms。
-     *
-     * 原实现 afterTextChanged 每字符触发一次 loadLocalVideos——
-     * ContentResolver 查询 + cursor 全量遍历 + 分组排序全在主线程，
-     * 大媒体库（数千条）连续输入时可见卡顿。防抖后连续输入只扫一次。
-     */
-    private val searchDebounce = android.os.Handler(android.os.Looper.getMainLooper())
-    private val searchRunnable = Runnable { loadLocalVideos() }
-
-    private fun setupLocalVideos() {
-        binding.btnRefreshLocal.setOnClickListener {
-            if (!hasReadPermission()) {
-                requestReadPermission()
-            } else {
-                loadLocalVideos()
-            }
-        }
-        binding.btnSortLocal.setOnClickListener { cycleSortMode() }
-        binding.localList.layoutManager = LinearLayoutManager(this)
-        binding.localList.adapter = VideoAdapter { v -> onLocalVideoClick(v) }
-
-        // 播放历史（轮 C）：点选续播 / 清空（清全部断点+历史）
-        binding.historyList.layoutManager = LinearLayoutManager(this)
-        binding.historyList.adapter = HistoryAdapter { mediaId -> playUrl(mediaId) }
-        binding.btnClearHistory.setOnClickListener {
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setMessage(R.string.history_clear_confirm)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    positionStore.clearAll()
-                    loadHistory()
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        }
-
-        // 缓存管理（轮 D，01 R4：SimpleCache 记账与驱逐）
-        updateCacheInfo()
-        binding.btnClearCache.setOnClickListener {
-            com.atomcode.androidplayer.playback.PlaybackCache.clearAll()
-            updateCacheInfo()
-            android.widget.Toast.makeText(this, R.string.cache_cleared, android.widget.Toast.LENGTH_SHORT).show()
-        }
-        // 下载管理（R13）：全量任务列表 + 状态相关操作
-        binding.btnDownloads.setOnClickListener { showDownloadsDialog() }
-        // R20 收藏管理
-        binding.btnFavorites.setOnClickListener { dialogs.showFavoritesDialog() }
-        // R21：应用持久化的字幕样式
-        applySubtitleStyle()
-        // R22 本地库搜索（2026-10-13 走查 U-4：加 300ms 防抖，见 searchDebounce）
-        binding.etSearchLocal.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) {
-                searchDebounce.removeCallbacks(searchRunnable)
-                searchDebounce.postDelayed(searchRunnable, SEARCH_DEBOUNCE_MS)
-            }
-        })
-    }
-
-    /** 已用缓存大小（SimpleCache.cacheSize 增量记账，O(1)） */
-    private fun updateCacheInfo() {
-        val mb = com.atomcode.androidplayer.playback.PlaybackCache.currentSizeBytes() / (1024.0 * 1024.0)
-        binding.cacheInfo.text = getString(R.string.cache_size, mb)
-    }
-
-    private fun loadHistory() {
-        // R63 E-07：借本函数顺带刷新缓存占用。原先 updateCacheInfo() 只在
-        // setupLocalVideos()（onCreate）与"清空缓存"后被调，而 onCreate 时
-        // PlaybackCache.cache 还是 null（首次播放才创建）→ 初始恒显示 0MB，
-        // 且之后无论播了多少都再不刷新，用户看到的是**一个永久不变的数字**。
-        // currentSizeBytes() 是 O(1) 的 cacheSpace 增量记账（V0.5 设计），随时读都便宜。
-        updateCacheInfo()
-        val entries = positionStore.allHistory()
-        (binding.historyList.adapter as? HistoryAdapter)?.submit(
-            entries.takeIf { it.isNotEmpty() }
-                ?: listOf(PlaybackPositionStore.HistoryEntry("", getString(R.string.history_empty), 0L, 0L))
-        )
-    }
-
-    /** 排序模式循环：名称 → 大小 → 时长 → 名称，按钮文字同步更新后重排 */
-    private fun cycleSortMode() {
-        sortMode = when (sortMode) {
-            LibraryRepository.SortMode.NAME -> LibraryRepository.SortMode.SIZE
-            LibraryRepository.SortMode.SIZE -> LibraryRepository.SortMode.DURATION
-            LibraryRepository.SortMode.DURATION -> LibraryRepository.SortMode.NAME
-        }
-        binding.btnSortLocal.setText(sortModeLabelRes(sortMode))
-        loadLocalVideos()
-    }
-
-    /** SortMode → 按钮文案（UI 层关注点，留在 Activity） */
-    private fun sortModeLabelRes(mode: LibraryRepository.SortMode): Int = when (mode) {
-        LibraryRepository.SortMode.NAME -> R.string.local_sort_name
-        LibraryRepository.SortMode.SIZE -> R.string.local_sort_size
-        LibraryRepository.SortMode.DURATION -> R.string.local_sort_duration
-    }
-
-    /**
-     * 本地视频读取权限（R45 修复）：此前固定申请 `READ_MEDIA_VIDEO`，而它是 API 33 才引入的——
-     * 在 API 24~32 上是未知权限，`requestPermissions` 会**静默拒绝**（不弹框），
-     * 于是低版本设备上本地视频库永远拉不到内容。改为按版本选择权限名。
-     */
-    private fun readVideoPermission(): String =
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            android.Manifest.permission.READ_MEDIA_VIDEO
-        } else {
-            android.Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-
-    private fun hasReadPermission(): Boolean {
-        if (checkSelfPermission(readVideoPermission()) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            return true
-        }
-        // Android 14（API 34）起用户可"仅选中部分媒体"：授予的是
-        // READ_MEDIA_VISUAL_USER_SELECTED，MediaStore 只返回已选中的条目——
-        // 这同样算有权限，不应反复弹权限框
-        return android.os.Build.VERSION.SDK_INT >= 34 &&
-            checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-    }
-
-    private fun requestReadPermission() {
-        requestPermissions(arrayOf(readVideoPermission()), REQ_PERMISSION)
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_PERMISSION) {
-            // R63 E-12：改用 hasReadPermission() 判定，不再只看 grantResults.firstOrNull()。
-            // Android 14（API 34）用户在授权弹窗里选"**仅部分照片**"时，系统回调的
-            // grantResults 是 **DENIED**，但同时授予了 READ_MEDIA_VISUAL_USER_SELECTED
-            // （见上方 hasReadPermission 的第二个分支）。原实现只看 DENIED/GRANTED，
-            // 于是**不刷新列表**——用户明明已授权，界面却像没给权限，得再点一次"刷新"，
-            // 属于 R45「功能在、路径不通」那一类。
-            if (hasReadPermission()) loadLocalVideos()
-        }
-        // REQ_NOTIFICATION：拒绝只是没有通知（播放/下载本身不受影响），无需额外处理
-    }
-
-    private fun loadLocalVideos() {
-        // R22：搜索过滤（R34 起扫描+过滤收口 LibraryRepository）
-        val query = binding.etSearchLocal.text?.toString()?.trim().orEmpty()
-        val list = LibraryRepository.loadLocalVideos(this, query)
-        // 分组排序纯逻辑（R34 收口 LibraryRepository.groupAndSort，纳入测试网）
-        val grouped = LibraryRepository.groupAndSort(list, sortMode)
-        (binding.localList.adapter as? VideoAdapter)?.submit(grouped)
-        lastGrouped = grouped // R11：缓存分组结果，本地点选整组连播时定位用
-    }
-
-    /** 播放历史 Adapter（轮 C）：单行显示 标题 + 断点位置 + 观看时间 */
-    /** 列表行：文件夹头 或 视频（分组浏览模型） */
     // ---------- TV 焦点适配（V0.5）：遥控器媒体键 + 确认键播放控制 ----------
 
     /**
@@ -1042,6 +713,17 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         return true
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // R70：本地库读取权限（REQ_PERMISSION）处理收口 LocalLibraryController
+        localLibrary.onRequestPermissionsResult(requestCode)
+        // REQ_NOTIFICATION：拒绝只是没有通知（播放/下载本身不受影响），无需额外处理
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         // 解除控制器绑定，避免持有 View 泄漏
@@ -1055,11 +737,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         // 小窗存活期间 Activity 被销毁（如用户划掉任务）：移除悬浮窗，
         // Media3 播放交 Service 继续（音频+通知）；ijk 无 Service 随之停止
         floatController.destroy()
-        // 2026-10-13 走查 U-4：撤掉未执行的防抖扫描，避免销毁后仍触发一次全量 MediaStore 查询
-        searchDebounce.removeCallbacks(searchRunnable)
-        // R66：回收下载查询线程池（不 shutdownNow——中断在跑的 SQLite 查询比留下
-        // 队列内残余任务更糟；残余任务回主线程后由 isDestroyed 守卫丢弃）
-        downloadExecutor.shutdown()
+        // R70：两组控制器各自收尾——撤掉未执行的防抖扫描（R65 U-4）与回收下载查询线程池（R66）
+        localLibrary.release()
+        downloadController.release()
         // R67：崩溃日志读盘线程同款回收（PlayerDialogs 里的 crashIoExecutor）
         releaseDialogs()
         // 兜底释放（正常路径 onStop 已释放，幂等）
@@ -1121,9 +801,6 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     }
 
     companion object {
-        /** 搜索防抖窗口（ms，2026-10-13 走查 U-4）：短于"用户以为卡死"的阈值，又足够合并连续击键 */
-        private const val SEARCH_DEBOUNCE_MS = 300L
-
         // docs/learning/05 §A 公开测试流
         private const val SAMPLE_MP4 =
             "https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
@@ -1162,7 +839,6 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
             "text/plain",
         )
 
-        private const val REQ_PERMISSION = 1001
         private const val REQ_NOTIFICATION = 1002
     }
 }
