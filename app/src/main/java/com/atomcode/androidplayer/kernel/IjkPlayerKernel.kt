@@ -27,8 +27,6 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
             // native 库只需加载一次（官方示例在 Application；收口在内核类更内聚）
             IjkMediaPlayer.loadLibrariesOnce(null)
         }
-
-        private const val POLL_INTERVAL_MS = 500L
     }
 
     private val appContext = context.applicationContext
@@ -655,26 +653,17 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         listener?.onError(KernelError(category, code, message))
     }
 
-    // —— 进度轮询（500ms 主线程模型，与 Media3 内核保持一致） ——
+    // —— 进度轮询（R71：骨架收口 KernelPollingDriver——500ms 主线程模型，ijk 口径：首 tick 延迟一个间隔） ——
 
-    private var polling = false
+    private val pollingDriver = KernelPollingDriver {
+        listener?.onProgressChanged(currentPositionMs, bufferedPercent)
+    }
 
     private fun startPolling() {
-        if (polling) return
-        polling = true
-        mainHandler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
+        pollingDriver.start()
     }
 
     private fun stopPolling() {
-        polling = false
-        mainHandler.removeCallbacks(pollRunnable)
-    }
-
-    private val pollRunnable = object : Runnable {
-        override fun run() {
-            if (!polling) return
-            listener?.onProgressChanged(currentPositionMs, bufferedPercent)
-            mainHandler.postDelayed(this, POLL_INTERVAL_MS)
-        }
+        pollingDriver.stop()
     }
 }

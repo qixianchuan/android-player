@@ -26,8 +26,10 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
     private var listener: KernelListener? = null
 
     // R54：投屏进度轮询——CastPlayer 不派发周期性进度事件，不轮询则进度条/AB 循环/断点全静默
-    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private var polling = false
+    // R71：骨架收口 KernelPollingDriver（Cast 口径：首 tick 延迟一个间隔，同 ijk）
+    private val pollingDriver = KernelPollingDriver {
+        listener?.onProgressChanged(currentPositionMs, bufferedPercentage)
+    }
 
     private val playerListener = object : Player.Listener {
 
@@ -273,26 +275,14 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
     }
 
     private fun startPolling() {
-        if (polling) return
-        polling = true
-        mainHandler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
+        pollingDriver.start()
     }
 
     private fun stopPolling() {
-        polling = false
-        mainHandler.removeCallbacks(pollRunnable)
-    }
-
-    private val pollRunnable = object : Runnable {
-        override fun run() {
-            if (!polling) return
-            listener?.onProgressChanged(currentPositionMs, bufferedPercentage)
-            mainHandler.postDelayed(this, POLL_INTERVAL_MS)
-        }
+        pollingDriver.stop()
     }
 
     private companion object {
-        const val POLL_INTERVAL_MS = 500L
         const val TAG = "CastKernel"
     }
 }

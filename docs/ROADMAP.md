@@ -3,7 +3,7 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R70；R70 为 MainActivity 拆解，架构提升第 2 步、纯重构、行为不变）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）、R69 模拟器冒烟脚本化（`tools/emulator-smoke.ps1` S0~S9 十项断言）、R70 MainActivity 拆解（`ui/LocalLibraryController` + `ui/DownloadController`；1168→844 行）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
+> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R71；R71 为三内核进度轮询骨架收口，架构提升第 3 步、纯重构、行为不变）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）、R69 模拟器冒烟脚本化（`tools/emulator-smoke.ps1` S0~S9 十项断言）、R70 MainActivity 拆解（`ui/LocalLibraryController` + `ui/DownloadController`；1168→844 行）、R71 三内核轮询骨架收口（`kernel/KernelPollingDriver` + 7 条单测；159 用例）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -257,6 +257,15 @@
 - [x] **MainActivity 1168 → 844 行（−324，−27.7%；77 → 65 函数）**：字段/接线改动（两控制器 lazy 字段、`onCreate` 三处通用接线回迁 Activity、`onRequestPermissionsResult` 转发壳、`onDestroy` 改调两个 `release()`）；源码 46/7770 → **48 文件 / 7879 行**
 - [x] **lint 连带**：3 处迁出的 `@UnstableApi` 调用（`OfflineStore.downloads` / `PlaybackCache.clearAll` / `PlaybackCache.currentSizeBytes` 各 2 条）按 R51 约定就地 `@SuppressLint("UnsafeOptInUsageError")`，不扩 baseline；`lint-baseline.xml` 清 6 条失配死条目 **74 → 68**（校正此前"75 条"多计 1 条）；lint 0 errors / 0 warnings（21+47=68 全命中、0 unmatched）
 - [x] **验证**：五道门禁全绿（assembleDebug / test 17 文件 152 用例 0 失败 / lint 0-0 / assembleRelease 4,460,019 B / assembleRelease `-Pkernel=ijk` 18,854,566 B 单独调用，产物体积与 R64/R65/R67 记录一致）+ **R69 冒烟 10/10**（`pwsh tools/emulator-smoke.ps1` 冷启 57s，证据 `build/emulator-smoke/20261216-172843/`；抽离后共跑两轮均 10/10）
+
+### R71 三内核进度轮询骨架收口 `KernelPollingDriver`（2026-12-16）
+> 架构提升第 3 步（三步路线收尾：R69 冒烟网 → R70 UI 层拆解 → R71 内核横切骨架）。**纯重构：无行为变化、不改版本号。**
+> 明细见 [notes/r71-kernel-polling-driver.md](notes/r71-kernel-polling-driver.md)。
+- [x] **新增 `kernel/KernelPollingDriver.kt`（95 行）**：三内核共用的 500ms 主线程轮询骨架——`start(immediate = false)` 幂等启停（`immediate=true` 保留 Media3「立即首 tick」口径；默认延迟一个间隔保留 ijk/Cast 口径）；`stop()` 幂等撤销未执行 tick + 失效 Runnable 执行早退；`onTick` 内 stop 不再续排；`Scheduler` 抽象（默认 `HandlerScheduler` 主 Looper Handler；测试注入假调度器，纯 JUnit 不需 Robolectric）
+- [x] **三内核收口**：`Media3ControllerKernel` 477→463（删仅服务轮询的 mainHandler / pollingStarted / progressRunnable / companion）、`IjkPlayerKernel` 680→669（保留 mainHandler 给 prepare/play/pause/reconnect）、`CastKernel` 298→288（删仅服务轮询的 mainHandler / polling / pollRunnable / POLL_INTERVAL_MS）——三份 `startPolling/stopPolling/pollRunnable` 复制品合一，合计 −35 行
+- [x] **新增 `kernel/KernelPollingDriverTest.kt`（7 例）**：默认延迟首 tick / immediate 立即首 tick / tick 续排 / start 幂等 / stop 撤销 + 失效 Runnable 空跑 / stop 后可重启并切换模式 / onTick 内 stop 不续排 / 自定义间隔；**0.012s 全过** → 单测 **18 文件 / 159 用例**（+7）
+- [x] **验证**：五道门禁全绿（assembleDebug 21,557,024 B / test 159 用例 0 失败 / lint 0 errors·0 warnings，baseline 68 不变 / assembleRelease 4,460,019 B·media3，`mapping.txt` 实测含 `KernelPollingDriver` / assembleRelease `-Pkernel=ijk` 18,854,566 B 单独调用）+ **R69 冒烟 10/10**（冷启 62s，证据 `build/emulator-smoke/20261216-191013/`，S6 `pos 44→3130ms` 证 Media3 立即首 tick 路径端到端正常）
+- [x] **边界**：冒烟脚本只覆盖 Media3 debug；ijk/Cast 运行时不在脚本内（ijk 改动为纯骨架替换，由驱动单测 + 编译 + release·ijk 构建兜底；真机手工回归仍列 09 §八 开放项）
 
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；

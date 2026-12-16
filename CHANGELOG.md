@@ -2,6 +2,18 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R71 三内核进度轮询骨架收口，2026-12-16）
+
+> 架构提升第 3 步（三步路线收尾）：Media3 / ijk / Cast 各一份的 500ms 主线程轮询复制品合并为 `KernelPollingDriver`。
+> **纯重构：无行为变化、不改版本号。** 明细见 [docs/notes/r71-kernel-polling-driver.md](docs/notes/r71-kernel-polling-driver.md)。
+
+- **新增 `kernel/KernelPollingDriver.kt`（95 行）**：`start(immediate = false)` 幂等启停（`immediate=true` 保留 Media3「立即首 tick」；默认延迟一个间隔保留 ijk/Cast 口径）、`stop()` 幂等撤销未执行 tick + 失效 Runnable 执行早退、`onTick` 内 stop 不续排；`Scheduler` 抽象默认主 Looper `Handler`，测试可注入假调度器（纯 JUnit）
+- **三内核收口（合计 −35 行）**：`Media3ControllerKernel` 477→463（删仅服务轮询的 `mainHandler` / `pollingStarted` / `progressRunnable` / `companion(POLL_INTERVAL_MS)`，`startPolling` → `start(immediate = true)`）；`IjkPlayerKernel` 680→669（删 `POLL_INTERVAL_MS` / `polling` / `pollRunnable`；**保留 `mainHandler`** 给 doPrepare/play/pause/seekTo/重连）；`CastKernel` 298→288（删 `mainHandler` / `polling` / `pollRunnable` / `POLL_INTERVAL_MS`，companion 只留 `TAG`）；`PollingPolicy` 启停判据职责不变
+- **新增 `kernel/KernelPollingDriverTest.kt`（7 用例）**：默认延迟首 tick / immediate 立即首 tick / tick 续排 / start 幂等 / stop 撤销 + 失效 Runnable 空跑 / stop 后可重启并切换模式 / onTick 内 stop 不续排 / 自定义间隔；0.012s 全过 → 单测 **18 文件 / 159 用例**（+7），源码 **49 文件 / 7939 行**（+60：Driver 带 KDoc）
+- **验证**：五道门禁全绿 —— `assembleDebug`（21,557,024 B）/ `testDebugUnitTest`（18 文件 **159 用例 0 失败**）/ `lintDebug`（0 errors / 0 warnings，baseline 68 不变）/ `assembleRelease`（4,460,019 B·media3；`mapping.txt` 实测含 `KernelPollingDriver`）/ `assembleRelease -Pkernel=ijk`（18,854,566 B，单独调用）；**R69 模拟器冒烟 10/10**（冷启 62s，证据 `build/emulator-smoke/20261216-191013/`，S6 `pos 44→3130ms`、S7 `3130→6131ms` 证明 Media3 立即首 tick 轮询端到端正常）
+- 边界：冒烟脚本只覆盖 Media3 debug；ijk / Cast 运行时不在脚本内（ijk 改动为纯骨架替换，由驱动单测 + 编译 + release·ijk 构建兜底；真机手工回归仍列 09 §八 开放项）
+- 台账同步：04 进度表 R71 行 + 变更记录、learning README v1.43 + 09 索引行、09 数据口径/§一/§二/§五/§七/迭代记录、notes README r71 行、README/ROADMAP/CHANGELOG
+
 ## 未发版（R70 MainActivity 拆解，2026-12-16）
 
 > 架构提升第 2 步：本地媒体库 + 下载面板自 MainActivity 抽出。**纯重构：无行为变化、不改版本号。**

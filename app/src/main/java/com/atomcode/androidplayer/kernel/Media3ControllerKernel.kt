@@ -2,8 +2,6 @@ package com.atomcode.androidplayer.kernel
 
 import android.content.Context
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.view.Surface
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -27,7 +25,6 @@ import com.google.common.util.concurrent.MoreExecutors
 class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable, PlaylistSelectable, MuteSelectable, PlayerViewAttachable, TransferStateSelectable {
 
     private val appContext = context.applicationContext
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var controller: MediaController? = null
     private var listener: KernelListener? = null
@@ -52,7 +49,6 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
         view?.player = controller
     }
     private var currentState: KernelState = KernelState.IDLE
-    private var pollingStarted = false
     private var pendingPrepare: PendingPrepare? = null
     private var pendingPlaylist: PendingPlaylist? = null
 
@@ -68,16 +64,13 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     private data class PendingPrepare(val source: KernelMediaSource, val playWhenReady: Boolean)
     private data class PendingPlaylist(val items: List<KernelMediaSource>, val startIndex: Int)
 
-    private val progressRunnable = object : Runnable {
-        override fun run() {
-            if (!pollingStarted) return
-            controller?.let { c ->
-                listener?.onProgressChanged(
-                    c.currentPosition.coerceAtLeast(0L),
-                    c.bufferedPercentage,
-                )
-            }
-            mainHandler.postDelayed(this, POLL_INTERVAL_MS)
+    // R71：进度轮询收口 KernelPollingDriver（Media3 口径：立即首 tick，之后每 500ms）
+    private val pollingDriver = KernelPollingDriver {
+        controller?.let { c ->
+            listener?.onProgressChanged(
+                c.currentPosition.coerceAtLeast(0L),
+                c.bufferedPercentage,
+            )
         }
     }
 
@@ -461,17 +454,10 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
     }
 
     private fun startPolling() {
-        if (pollingStarted) return
-        pollingStarted = true
-        mainHandler.post(progressRunnable)
+        pollingDriver.start(immediate = true)
     }
 
     private fun stopPolling() {
-        pollingStarted = false
-        mainHandler.removeCallbacks(progressRunnable)
-    }
-
-    companion object {
-        private const val POLL_INTERVAL_MS = 500L
+        pollingDriver.stop()
     }
 }

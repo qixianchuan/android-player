@@ -4,7 +4,7 @@
 
 - **技术栈**：Kotlin + Android View 体系
 - **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，`-Pkernel=ijk` 切换）+ Cast（投屏第三内核）
-- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R70**——R70 是**MainActivity 拆解**（2026-12-16，架构提升第 2 步：本地库/历史/缓存 → `ui/LocalLibraryController`、下载 → `ui/DownloadController`，MainActivity 1168→844 行、行为不变，五道门禁 + R69 冒烟 10/10，见 docs/notes/r70-mainactivity-split.md）；R69 是**模拟器冒烟脚本化**（2026-12-16，架构提升第 1 步：`pwsh tools/emulator-smoke.ps1` 一条命令跑完冷启→布局→本地点播→HOME 后台→媒体键→无崩溃共 10 项断言，app 源码零改动，见 docs/notes/r69-emulator-smoke.md）；R68 是**文档提升轮**（2026-12-16，纯文档：口径复测 + 台账/索引修复，无代码改动、不改版本号，见 docs/notes/r68-docs-round.md）；R67 是接手后的**独立一轮全仓 code review**（不预设 R66 的
+- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R71**——R71 是**三内核进度轮询骨架收口**（2026-12-16，架构提升第 3 步：Media3 / ijk / Cast 各一份的 500ms 主线程轮询复制品合并为 `kernel/KernelPollingDriver`，保留「Media3 立即首 tick / ijk·Cast 延迟首 tick」双口径；新增 7 条纯 JUnit 用例 → 18 文件 159 用例；行为不变、不改版本号，见 docs/notes/r71-kernel-polling-driver.md）；R70 是**MainActivity 拆解**（2026-12-16，架构提升第 2 步：本地库/历史/缓存 → `ui/LocalLibraryController`、下载 → `ui/DownloadController`，MainActivity 1168→844 行、行为不变，五道门禁 + R69 冒烟 10/10，见 docs/notes/r70-mainactivity-split.md）；R69 是**模拟器冒烟脚本化**（2026-12-16，架构提升第 1 步：`pwsh tools/emulator-smoke.ps1` 一条命令跑完冷启→布局→本地点播→HOME 后台→媒体键→无崩溃共 10 项断言，app 源码零改动，见 docs/notes/r69-emulator-smoke.md）；R68 是**文档提升轮**（2026-12-16，纯文档：口径复测 + 台账/索引修复，无代码改动、不改版本号，见 docs/notes/r68-docs-round.md）；R67 是接手后的**独立一轮全仓 code review**（不预设 R66 的
   "不需要再走全量"结论，按层逐文件重读，把「注释与实现是否一致」当一等判据），
   8 项（4 P2 + 4 P3，**无 P0/P1**）全部修复：核心是 **Cast 状态派发重复 + 倒退**
   （三家内核只有 Media3 判重 → 抽 `StateDispatchPolicy` 纯函数结构性收口，同族路径漏网第六例），
@@ -58,7 +58,7 @@
 
 ```
 docs/
-├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R70 迭代记录与规划）
+├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R71 迭代记录与规划）
 ├── notes/              # 工程决策与坑（附索引 README.md：按用途查篇）
 │   ├── README.md                 # notes 索引（你要做什么 → 先看这篇）
 │   ├── media3-1.11-upgrade.md    # R31/R32 Media3 升级与三项官方红利变现
@@ -74,7 +74,7 @@ docs/
     ├── 01-音视频基础概念.md      # 流水线/封装编码/硬软解/流媒体协议/渲染/缓存
     ├── 02-Media3核心API精讲.md   # Player/MediaItem/PlayerView、状态机、生命周期
     ├── 03-开源播放器源码阅读指南.md # 三层架构 + dkplayer/GSY/iPlayer/ijkplayer 读法
-    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R70）目标/产出/验收 + 进度追踪表
+    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R71）目标/产出/验收 + 进度追踪表
     ├── 05-在线测试与实验方案.md   # 免本地环境的实验：测试流/Appetize/云编译
     ├── 06-内核抽象层设计草案.md   # KernelPlayer 核心接口 + 可选扩展接口设计
     ├── 07-功能专题笔记.md        # 专题一~十六：各功能原理 + API + 坑清单
