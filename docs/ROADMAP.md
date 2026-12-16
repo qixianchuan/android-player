@@ -3,7 +3,7 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R68；R68 为文档提升轮，纯文档、无代码改动）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
+> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R69；R69 为模拟器冒烟脚本化，纯工具/文档、app 源码零改动）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）、R69 模拟器冒烟脚本化（`tools/emulator-smoke.ps1` S0~S9 十项断言）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -239,6 +239,15 @@
 - [x] **台账补齐**：04 进度表补 R67 行；README/ROADMAP 轮次范围 R1~R63 → R1~R67；learning/README 迭代记录补 R64~R67（v1.36~v1.39）
 - [x] **索引与顺序修复**：notes/README 把掉在「维护约定」之后的 r58~r63 六行移回「按用途选篇」表；04 进度表 R64~R67、09 迭代记录 R66/R67 按轮次归位；learning/README 09 索引行同步至 R68
 - [x] **自检**：全仓文档本地链接 0 失效；notes 29 篇在 notes/README 与 09 §七 全覆盖；零代码改动（diff 仅 *.md）
+
+### R69 模拟器冒烟脚本化（2026-12-16）
+> 架构提升第 1 步：把 R64/R65 的手工模拟器冒烟固化为一条命令。**纯工具/文档轮，app 源码零改动、不改版本号。**
+> 用法与边界见 [notes/r69-emulator-smoke.md](notes/r69-emulator-smoke.md)。
+- [x] **`tools/emulator-smoke.ps1`（514 行）+ `tools/smoke-sample.mp4`**（129KB 20s 彩条）：默认自动冷启/复用 `ap_phone_api35`（`-no-window -gpu host -no-snapshot-save`），装 debug 包，清数据并重新授权，跑完自动 `adb emu kill`
+- [x] **S0~S9 十项断言**：APK 就绪 / 模拟器就绪 / 安装 / 冷启动 / 主界面布局（**`localList` 高度 ≥40px**，R64-F-3 回归）/ 本地库刷新找到自带测试片 / 本地点播（`media_session` `PLAYING` + 进度推进）/ HOME 后台仍推进 / 媒体键暂停恢复 / 无 `FATAL EXCEPTION`
+- [x] **内建环境教训**：`-gpu host`（swiftshader 解码挂起）、force-stop 单次启动（防多 Activity 假象）、按 `package=` 过滤会话、`pm clear` 会重置权限须后置 `pm grant`、`PlaybackState.position` 约 3s 才刷新一次（进度断言用 7s 轮询而非固定 sleep）
+- [x] **实测**：复用 AVD 34~35s / 冷启 57~59s，4 轮均 **PASS=10 FAIL=0**；负向自检（APK 不存在）立即 exit 1；证据归档 `build/emulator-smoke/<时间戳>/`（summary/UI dump/截图/logcat/media_session/activity）
+- [x] **边界**：仅覆盖 Media3 debug 包；ijk / release 混淆 / Cast / TV / HLS 轨道·明文·小窗·弱网 / 平板两栏仍为手工项（09 §八）
 
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；

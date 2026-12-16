@@ -2,6 +2,18 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R69 模拟器冒烟脚本化，2026-12-16）
+
+> 架构提升第 1 步：把 R64/R65 的手工模拟器冒烟固化为一条命令。**纯工具/文档轮：app 源码零改动、不改版本号。**
+> 用法与边界见 [docs/notes/r69-emulator-smoke.md](docs/notes/r69-emulator-smoke.md)。
+
+- **新增 `tools/emulator-smoke.ps1`（514 行）+ `tools/smoke-sample.mp4`（129KB 20s 彩条）**：`pwsh tools/emulator-smoke.ps1` 自动完成「冷启/复用 AVD → 装 debug 包 → 清数据并重新授权 → 冷启动 → 主界面布局 → 本地库刷新 → 点播 → HOME 后台 → 媒体键暂停/恢复 → 无崩溃扫描 → 证据归档」；证据落 `build/emulator-smoke/<时间戳>/`（gitignored）
+- **S0~S9 十项断言**：其中 S4 含 R64-F-3 回归断言 **`localList` 高度 ≥40px**；S6/S7 用 `dumpsys media_session` 的 `PLAYING` + 位置推进判定（模拟器 SurfaceView 截图黑帧，不用截图判播放）；S9 扫 `FATAL EXCEPTION`
+- **把 R64/R65 的环境教训写进脚本**：`-no-window -gpu host -no-snapshot-save`（swiftshader 解码挂起）、`am force-stop` 后单次启动（防多实例假象）、按 `package=com.atomcode.androidplayer` 过滤会话、`pm clear` 会重置权限（须先清后 `pm grant`）、`PlaybackState.position` 约每 3s 才刷新（用 7s 轮询等推进）
+- **实测**：复用在线 AVD 34~35s、冷启 57~59s，4 轮均 **PASS=10 FAIL=0**；负向自检（`-Apk` 不存在）立即 `FAIL` 且退出码 1
+- **边界**：只覆盖 Media3 主内核 debug 包；ijk（无 MediaSession）/ release 混淆 / Cast / TV / HLS 轨道·明文 HTTP·小窗循环·弱网 / 平板两栏仍为手工项（09 §八）
+- 台账同步：04 进度表补 R69 行、learning README 补 v1.41、09 文档计数 notes 30 篇 + 迭代记录、notes README 索引、README/ROADMAP/CHANGELOG
+
 ## 未发版（R68 文档提升轮，2026-12-16）
 
 > 纯文档轮：**无代码改动、不改版本号**。前置为同日 `8834713` 文档口径对齐（R67 补账）；明细见 [docs/notes/r68-docs-round.md](docs/notes/r68-docs-round.md)。

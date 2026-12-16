@@ -4,7 +4,7 @@
 
 - **技术栈**：Kotlin + Android View 体系
 - **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，`-Pkernel=ijk` 切换）+ Cast（投屏第三内核）
-- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R68**——R68 是**文档提升轮**（2026-12-16，纯文档：口径复测 + 台账/索引修复，无代码改动、不改版本号，见 docs/notes/r68-docs-round.md）；R67 是接手后的**独立一轮全仓 code review**（不预设 R66 的
+- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R69**——R69 是**模拟器冒烟脚本化**（2026-12-16，架构提升第 1 步：`pwsh tools/emulator-smoke.ps1` 一条命令跑完冷启→布局→本地点播→HOME 后台→媒体键→无崩溃共 10 项断言，app 源码零改动，见 docs/notes/r69-emulator-smoke.md）；R68 是**文档提升轮**（2026-12-16，纯文档：口径复测 + 台账/索引修复，无代码改动、不改版本号，见 docs/notes/r68-docs-round.md）；R67 是接手后的**独立一轮全仓 code review**（不预设 R66 的
   "不需要再走全量"结论，按层逐文件重读，把「注释与实现是否一致」当一等判据），
   8 项（4 P2 + 4 P3，**无 P0/P1**）全部修复：核心是 **Cast 状态派发重复 + 倒退**
   （三家内核只有 Media3 判重 → 抽 `StateDispatchPolicy` 纯函数结构性收口，同族路径漏网第六例），
@@ -46,9 +46,10 @@
 
 ## 工程结构
 
-- `app/`：Kotlin + Media3 1.11.0 + ijkplayer 0.8.8；分层——内核抽象层（`kernel/`，三内核可切换 + 5 个可选扩展接口）、
+- `app/`：Kotlin + Media3 1.11.0 + ijkplayer 0.8.8；分层——内核抽象层（`kernel/`，三内核可切换 + 6 个可选扩展接口）、
   会话层（`session/`）、数据层（`data/`、`playback/`、`offline/`）、UI 层（`MainActivity` + `ui/` + `PlayerControllerView`）、
   渲染与工具（`render/`、`preview/`、`audio/`、`util/`）——包职责与能力边界详见 [docs/learning/09](docs/learning/09-架构总览与模块地图.md)
+- `tools/emulator-smoke.ps1`：模拟器冒烟脚本（R69）——`pwsh tools/emulator-smoke.ps1` 一条命令跑完冷启→布局→本地点播→HOME 后台→媒体键→无崩溃 10 项断言，证据入 `build/emulator-smoke/`
 - `gradle/libs.versions.toml`：依赖版本目录（Gradle 8.11.1 / AGP 8.9.1 / Kotlin 2.2.10 / SDK 36）
 - `.devcontainer/` 与 `.github/workflows/build.yml`、`.workflow/`（Gitee Go）：云端开发与 CI 配置
 - 详见 [docs/ROADMAP.md](docs/ROADMAP.md)、[docs/learning/09](docs/learning/09-架构总览与模块地图.md) 与 [CHANGELOG.md](CHANGELOG.md)
@@ -57,7 +58,7 @@
 
 ```
 docs/
-├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R67 迭代记录与规划）
+├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R69 迭代记录与规划）
 ├── notes/              # 工程决策与坑（附索引 README.md：按用途查篇）
 │   ├── README.md                 # notes 索引（你要做什么 → 先看这篇）
 │   ├── media3-1.11-upgrade.md    # R31/R32 Media3 升级与三项官方红利变现
@@ -73,13 +74,15 @@ docs/
     ├── 01-音视频基础概念.md      # 流水线/封装编码/硬软解/流媒体协议/渲染/缓存
     ├── 02-Media3核心API精讲.md   # Player/MediaItem/PlayerView、状态机、生命周期
     ├── 03-开源播放器源码阅读指南.md # 三层架构 + dkplayer/GSY/iPlayer/ijkplayer 读法
-    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R67）目标/产出/验收 + 进度追踪表
+    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R69）目标/产出/验收 + 进度追踪表
     ├── 05-在线测试与实验方案.md   # 免本地环境的实验：测试流/Appetize/云编译
     ├── 06-内核抽象层设计草案.md   # KernelPlayer 核心接口 + 可选扩展接口设计
     ├── 07-功能专题笔记.md        # 专题一~十六：各功能原理 + API + 坑清单
     ├── 08-接手盘点与多轮迭代规划.md # V1.1~V2.0 逐轮目标与验收
     ├── 09-架构总览与模块地图.md   # 当前分层/模块职责/内核能力矩阵/测试地图
     └── 99-问题清单.md           # 疑问闭环记录
+tools/
+└── emulator-smoke.ps1  # R69 模拟器冒烟脚本（+ smoke-sample.mp4 20s 测试片）
 ```
 
 ## 参考项目
