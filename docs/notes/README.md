@@ -7,6 +7,7 @@
 
 | 你要做什么 | 先看这篇 | 内容 |
 |---|---|---|
+| **做文档轮 / 查文档自检与口径来源** | [r68-docs-round.md](r68-docs-round.md) | R68：文档提升轮——口径复测 + 台账/索引修复 + 文档自检清单（链接/数字/顺序一键复核） |
 | **接手后独立复核 / 查"注释说的和代码做的是不是一回事"** | [r67-code-review.md](r67-code-review.md) | R67：接手后独立一轮全仓 review（不预设 R66 结论，按层逐文件重读）——**8 项（4 P2 + 4 P3，无 P0/P1）**。核心是 Cast 状态派发的**重复 + 倒退**（三家内核只有 media3 判重 → 抽 `StateDispatchPolicy` 纯函数结构性收口）；其余 4 条属**注释与实现矛盾**（CastKernel.prepared 标志位置 / onTaskRemoved 只 stopSelf / PlaybackSession.release 无调用方 / 恒假析取项）。测试 145→152；模拟器实证通过 |
 | **判断"要不要再走查一轮" / 查契约与实现谁说了算** | [r66-code-review.md](r66-code-review.md) | R66：R64/R65 增量定点复核（不走全量）——**3 项全低危**，无 P0/P1。抓到**契约文本与实现矛盾**（`prepare()` 契约写「不得自动起播」但 Media3/Cast 都自带 play）+ release 幂等漏补（R63 B-8 声称三家统一实际只补两家）+ 下载查询线程无界。**「同族路径漏网」第四、五例，且首次漏在契约文本而非代码路径**；结论：当前不需要再走一轮全量 |
 | **刚做完一轮走查/修复 / 复验时被"假象"误导过** | [r65-code-review.md](r65-code-review.md) | R65：第三次全仓走查（五批）——**1 P2 + 15 P3 全销**，无 P0/P1。P2 是「ENDED 停轮询只停不恢复」的**同族路径漏网第三例**（结构性收口 `PollingPolicy`）+ 模拟器端到端实证；两条验证方法教训（**多 Activity 实例叠加 + dumpsys 取旧会话可伪造"UI 冻结"假象**；Gradle `UP-TO-DATE` 会让产物早于源码）|
@@ -30,6 +31,12 @@
 | 本地库数据量涨了 / 想引 Paging3 | [v0.8-search-notes.md](v0.8-search-notes.md) | R22：MediaStore LIKE + 内存过滤的取舍与**推翻条件** |
 | 打包发布 / 签名 / 混淆 | [release.md](release.md) | keystore 与凭据管理（不入库）、release 构建、发布检查清单 |
 | 本机构建跑不动 / 命令模板 | [media3-1.11-upgrade.md §二](media3-1.11-upgrade.md) + ROADMAP V1.1 | R29/R30 的环境事实：wrapper 缺失修复、Gradle 命令模板（隔离缓存 + 重试参数）、safe-delete 钩子绕法 |
+| 离线 HLS 播放卡缓冲/缓存膨胀排查 | [r58-second-review.md](r58-second-review.md) | R58 独立二审：R49~R57 修复核验 + 前缀打捞废弃论证 + 分片级精确路由 |
+| 查投屏怎么带整个队列/速度/轨道 | [r59-transfer-state.md](r59-transfer-state.md) | R59：PlayerTransferState 查证与 TransferStateSelectable 落地（setToPlayer 不触发加载的坑） |
+| 排障想看应用崩在哪 / 把崩溃发给开发者 | [r60-crash-viewer.md](r60-crash-viewer.md) | R60：崩溃日志查看器（工具面板入口，脱敏落盘→查看→分享→清除闭环） |
+| 规划下一期前想知道候选池还剩什么 | [r61-v20-scan.md](r61-v20-scan.md) | R61：Compose/弹幕/DRM/Room 四项快查结论与排期建议 |
+| 接手全仓重审 / 查 R62 发现清单与分批修复排期 | [r62-full-review.md](r62-full-review.md) | R62：全仓重审 5 批（1 P0 平板布局死资源 + 黑屏/断点/轮询/门禁等 13 P1 + 18 P2）；历史修复核验无大回归，凭据入库疑云实证排除 |
+| 接手新一轮走查 / **想知道"为什么 R62 会漏"** | [r63-code-review.md](r63-code-review.md) | R63：四批走查 + 单位迁移专项（4 P0 + 16 P1 + 38 P2）。**核心产出是"同族路径漏网"失效模式**——R62 单条修复大多对，但根因只修在最先被发现的那条路径上（PlatformScheduler 隐式 Intent 崩溃是 R62 修出来的 P0） |
 
 ## 当前架构长什么样
 
@@ -39,10 +46,4 @@
 
 - 新笔记命名：`r<轮次>-<主题>.md`（工程决策）/ `v<版本>-<主题>.md`（版本阶段收尾）/ `<主题>-notes.md`（主题性取舍）。
 - 每篇必须有：轮次与日期、结论先行、证据等级（A 实测 / B 推导 / C 待验证）。
-- 新增笔记后在本索引加一行（"你要做什么 → 先看这篇"）。
-| 离线 HLS 播放卡缓冲/缓存膨胀排查 | [r58-second-review.md](r58-second-review.md) | R58 独立二审：R49~R57 修复核验 + 前缀打捞废弃论证 + 分片级精确路由 |
-| 查投屏怎么带整个队列/速度/轨道 | [r59-transfer-state.md](r59-transfer-state.md) | R59：PlayerTransferState 查证与 TransferStateSelectable 落地（setToPlayer 不触发加载的坑） |
-| 排障想看应用崩在哪 / 把崩溃发给开发者 | [r60-crash-viewer.md](r60-crash-viewer.md) | R60：崩溃日志查看器（工具面板入口，脱敏落盘→查看→分享→清除闭环） |
-| 规划下一期前想知道候选池还剩什么 | [r61-v20-scan.md](r61-v20-scan.md) | R61：Compose/弹幕/DRM/Room 四项快查结论与排期建议 |
-| 接手全仓重审 / 查 R62 发现清单与分批修复排期 | [r62-full-review.md](r62-full-review.md) | R62：全仓重审 5 批（1 P0 平板布局死资源 + 黑屏/断点/轮询/门禁等 13 P1 + 18 P2）；历史修复核验无大回归，凭据入库疑云实证排除 |
-| 接手新一轮走查 / **想知道"为什么 R62 会漏"** | [r63-code-review.md](r63-code-review.md) | R63：四批走查 + 单位迁移专项（4 P0 + 16 P1 + 38 P2）。**核心产出是"同族路径漏网"失效模式**——R62 单条修复大多对，但根因只修在最先被发现的那条路径上（PlatformScheduler 隐式 Intent 崩溃是 R62 修出来的 P0） |
+- 新增笔记后在本索引加一行（"你要做什么 → 先看这篇"）；**新行加在「按用途选篇」表内，不要在文末追加**（R68 发现 r58~r63 六行曾掉在「维护约定」之后）。

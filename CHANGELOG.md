@@ -2,6 +2,16 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R68 文档提升轮，2026-12-16）
+
+> 纯文档轮：**无代码改动、不改版本号**。前置为同日 `8834713` 文档口径对齐（R67 补账）；明细见 [docs/notes/r68-docs-round.md](docs/notes/r68-docs-round.md)。
+
+- **口径复测校正**：09 源码 7307 → **7770 行 / 46 文件**、MainActivity 1158 → **1168 行**；§二 模块图 14 处文件行数、§四 lint 存量（87→75）、§五 测试地图（16/145 → **17/152**，补 `MainActivityLaunchTest` 行）、notes 计数（26→28→29 篇）同步；并附可复现取值命令
+- **台账补齐**：04 进度表补 R67 行；README 目录说明与 ROADMAP 顶部状态的轮次范围 R1~R63 → R1~R67；learning/README 迭代记录补 R64~R67 四条（v1.36~v1.39）
+- **索引与顺序修复**：`docs/notes/README.md` 把掉在「维护约定」之后的 r58~r63 六行表格行移回「按用途选篇」表；04 进度表 R64~R67 与 09 迭代记录 R66/R67 按轮次归位；learning/README 的 09 索引行同步（17/152、1413→1168、同步至 R68）
+- **新增**：`docs/notes/r68-docs-round.md`（本轮审计方法 + 可复用的文档自检清单）；各台账补 R68 行
+- 自检：全仓文档本地链接 0 失效；notes 29 篇在 notes/README 与 09 §七 全覆盖；diff 仅 `*.md`
+
 ## 未发版（R67，2026-11-08）
 
 > 接手后的独立一轮全仓 code review（不预设 R66「不需要再走全量」的结论，逐层重读）。

@@ -3,7 +3,7 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R67）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
+> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R68；R68 为文档提升轮，纯文档、无代码改动）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -231,6 +231,14 @@
   顺带修 R63 E-11 留下的 `SUBTITLE_MIME_TYPES` 缩进破损
 - [x] **R-1（P3）`EffectRenderView.viewW/viewH` 缺 `@Volatile`**：R63 F-5 扩到主线程读后无可见性保证
 - [x] 顺带：`IjkPlayerKernel.setListener` 参数名对齐接口（原名会让具名实参调用方编译失败）
+
+### R68 文档提升轮（2026-12-16）
+> 纯文档轮：无代码改动、不改版本号。R67 之后代码未再提交，静态走查已收敛；本轮把漂移的文档账本对回代码并归位错位索引。
+> 明细见 [notes/r68-docs-round.md](notes/r68-docs-round.md)。
+- [x] **口径复测校正**：源码 **7770 行 / 46 文件**（原记 7307）、MainActivity **1168 行**（原记 1158）、单测 17 文件 152 用例、lint baseline 75、notes 29 篇；09 §二 模块图 14 处文件行数、§四 lint 存量、§五 测试地图（补 MainActivityLaunchTest 行）同步
+- [x] **台账补齐**：04 进度表补 R67 行；README/ROADMAP 轮次范围 R1~R63 → R1~R67；learning/README 迭代记录补 R64~R67（v1.36~v1.39）
+- [x] **索引与顺序修复**：notes/README 把掉在「维护约定」之后的 r58~r63 六行移回「按用途选篇」表；04 进度表 R64~R67、09 迭代记录 R66/R67 按轮次归位；learning/README 09 索引行同步至 R68
+- [x] **自检**：全仓文档本地链接 0 失效；notes 29 篇在 notes/README 与 09 §七 全覆盖；零代码改动（diff 仅 *.md）
 
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
