@@ -2,6 +2,18 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R72 工程自动化轮，2026-12-17）
+
+> 仓库整体分析后的第一轮落地：分支 CI 门禁对齐 + 文档自检脚本 + README 瘦身。
+> **纯工具/文档/配置轮：无 app 源码改动、不改版本号。** 明细见 [docs/notes/r72-docs-ci-round.md](docs/notes/r72-docs-ci-round.md)。
+
+- **分支 CI 补齐门禁五**：`.workflow/BranchPipeline.yml` 增加独立一步 `./gradlew assembleRelease -Pkernel=ijk --no-daemon --stacktrace`，与 MasterPipeline 对齐（`-Pkernel` 是全局 Gradle 属性，必须单独调用）；此前分支只验 media3，ijk 编译回归拖到合入 master 才暴露
+- **新增 `tools/docs-check.ps1`（253 行，pwsh 7 跨平台只读）**：19 项自检——本地 Markdown 链接 / notes 索引覆盖 / 09 数据口径（源码行数·文件数、MainActivity 行数、单测文件数·用例数、lint baseline 数，另核 §一 代码规模·最大文件与 §五 测试地图标题）/ README 行宽≤400 与测试口径 / 轮次台账一致（04·09·CHANGELOG）/ CI 门禁对齐（Master·Branch 均含 `-Pkernel=ijk`）；任一失败退出码 1
+- **修复文档漂移**：README 测试口径 `17 文件 152 用例` → **18 文件 159 用例**；`app/build.gradle.kts` lint 注释存量 `65` → **68**（附 R70 来源）
+- **README 瘦身**：顶部"当前阶段"由 25 行/单行 785 字符压缩为 3 条摘要（最长行 318 字符）；历史指向 ROADMAP/CHANGELOG；工程结构/目录树补 `tools/docs-check.ps1` 与 R1~R72
+- **验证**：`pwsh tools/docs-check.ps1` **PASS=19 FAIL=0 SKIP=0**（同步台账前/后各跑一次）；`assembleDebug` 复核 build 脚本可解析；源码 49 文件/7939 行、MainActivity 844、单测 18/159、lint baseline 68 均不变；notes 32 → **33 篇**
+- 台账同步：04 进度表 R72 行 + 变更记录、learning README v1.44 + 09 索引行、09 数据口径/§一/§四/§七/迭代记录、notes README r72 行、README/ROADMAP/CHANGELOG
+
 ## 未发版（R71 三内核进度轮询骨架收口，2026-12-16）
 
 > 架构提升第 3 步（三步路线收尾）：Media3 / ijk / Cast 各一份的 500ms 主线程轮询复制品合并为 `KernelPollingDriver`。

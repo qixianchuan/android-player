@@ -23,7 +23,7 @@
 | 06 | [内核抽象层设计草案](06-内核抽象层设计草案.md) | R8 核心产出：KernelPlayer 接口、状态机、可选扩展接口、双内核能力对照（服务 V0.3） | ✅ 初稿 |
 | 07 | [功能专题笔记](07-功能专题笔记.md) | 专题一~十六：各功能的原理 + API + 坑；**专题十七 框架层踩坑集（R63 回填，GLSurfaceView/PlayerView/SimpleCache/DownloadService/集合等价关系/注释字面量等"按文档写就会错"的坑）** | ✅ 初稿 |
 | 08 | [接手盘点与多轮迭代规划](08-接手盘点与多轮迭代规划.md) | V1.0 后接手：资产盘点/代码评估/生态查证（Media3 1.11、targetSdk 36）+ V1.1~V2.0 八轮规划（2026-09-12） | ✅ 初稿 |
-| 09 | [架构总览与模块地图](09-架构总览与模块地图.md) | **当前代码长什么样**：分层模块地图、内核抽象与 6 个可选接口能力边界、构建基线（含内核开关）、测试地图（18 文件/159 用例）、MainActivity 拆解轨迹（1413→844）、文档地图、遗留清单（2026-12-16 同步至 R71） | ✅ 持续迭代 |
+| 09 | [架构总览与模块地图](09-架构总览与模块地图.md) | **当前代码长什么样**：分层模块地图、内核抽象与 6 个可选接口能力边界、构建基线（含内核开关）、测试地图（18 文件/159 用例）、MainActivity 拆解轨迹（1413→844）、文档地图、遗留清单（2026-12-17 同步至 R72） | ✅ 持续迭代 |
 | 99 | [问题清单](99-问题清单.md) | 学习中产生的疑问，待集中解决 | ✅ 初稿 |
 
 ## 三、工作模式：边学习 · 边规划 · 边迭代（循环）
@@ -144,3 +144,4 @@ R62 的 32 条修复**单条大多是对的**（R63 复核 30 条 = 修对 14 / 
 | 2026-12-16 | v1.41 | **R69 模拟器冒烟脚本化（架构提升第 1 步）**：新增 `tools/emulator-smoke.ps1`（514 行）+ `tools/smoke-sample.mp4`（20s 彩条 129KB）——一条命令完成冷启/复用 AVD→装包→清场授权→冷启动→布局断言（含 R64-F-3 localList 高度）→本地库刷新→点播→PLAYING+进度推进→HOME 后台→媒体键暂停恢复→无崩溃→证据归档；内建 R64/R65 环境教训（-gpu host -no-window / force-stop / 按包过滤会话 / pm clear 后重新授权 / 每 3s 才刷新的 PlaybackState 轮询）；4 次实测 10/10 PASS（冷启 57~59s、复用 34~35s）+ 负向退出码自检；app 源码零改动；沉淀 notes/r69-emulator-smoke.md |
 | 2026-12-16 | v1.42 | **R70 MainActivity 拆解（架构提升第 2 步）**：本地媒体库/历史/缓存 → `ui/LocalLibraryController`（214 行），离线下载/下载管理 → `ui/DownloadController`（219 行）；**MainActivity 1168 → 844 行（−324，77→65 函数）**，行为不变；3 处迁出的 `@UnstableApi` 调用就地 `@SuppressLint`，lint baseline 清 6 条失配死条目 74→68（并校正此前"75 条"）；源码 46/7770 → 48/7879；五道门禁全绿 + R69 冒烟 10/10；沉淀 notes/r70-mainactivity-split.md |
 | 2026-12-16 | v1.43 | **R71 三内核进度轮询骨架收口（架构提升第 3 步）**：新增 `kernel/KernelPollingDriver.kt`（95 行，`start(immediate)` 保留 Media3 立即首 tick / ijk·Cast 延迟首 tick 双口径；`Scheduler` 抽象可测）；三内核 −35 行（Media3 463 / ijk 669 / Cast 288）；源码 49 文件 7939 行；新增 `KernelPollingDriverTest` 7 例 → 单测 18 文件 159 用例全过；lint 0/0（baseline 68）；五道门禁 + R69 冒烟 10/10（62s）；沉淀 notes/r71-kernel-polling-driver.md |
+| 2026-12-17 | v1.44 | **R72 工程自动化轮**：BranchPipeline 补门禁五 `-Pkernel=ijk`；新增 `tools/docs-check.ps1`（19 项自检：链接/notes 索引/09 口径/README 行宽与测试口径/轮次台账/CI 门禁对齐）；修复 README 测试口径 17/152→18/159 与 build.gradle lint 注释 65→68；README 当前阶段 25 行/785 字符 → 3 条（最长行 318 字符）；无 app 源码改动；沉淀 notes/r72-docs-ci-round.md |

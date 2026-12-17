@@ -72,7 +72,8 @@ android {
     }
 
     lint {
-        // R41 基线：media3 @UnstableApi 存量 65 处锁进 baseline，新增问题仍按 Error 拦截
+        // lint 基线：存量 68 处（R70 清理随抽离失配的 6 条并校准确认：实际 74→68；见 notes/r70-mainactivity-split.md），
+        // 新增问题仍按 Error 拦截；确有必要单点豁免用 @SuppressLint 就地注明理由（R51 约定）
         baseline = file("lint-baseline.xml")
         abortOnError = true
         // R62：依赖"有更新"提醒不当质量问题——版本由 libs.versions.toml 钉住、升级走专轮

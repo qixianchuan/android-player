@@ -3,7 +3,7 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R71；R71 为三内核进度轮询骨架收口，架构提升第 3 步、纯重构、行为不变）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）、R69 模拟器冒烟脚本化（`tools/emulator-smoke.ps1` S0~S9 十项断言）、R70 MainActivity 拆解（`ui/LocalLibraryController` + `ui/DownloadController`；1168→844 行）、R71 三内核轮询骨架收口（`kernel/KernelPollingDriver` + 7 条单测；159 用例）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
+> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R72；R72 为工程自动化轮——分支 CI 补 ijk 门禁 + `tools/docs-check.ps1` + README 瘦身，纯工具/文档/配置、无 app 源码改动）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）、R69 模拟器冒烟脚本化（`tools/emulator-smoke.ps1` S0~S9 十项断言）、R70 MainActivity 拆解（`ui/LocalLibraryController` + `ui/DownloadController`；1168→844 行）、R71 三内核轮询骨架收口（`kernel/KernelPollingDriver` + 7 条单测；159 用例）、R72 工程自动化轮（分支 CI 门禁五对齐 + `tools/docs-check.ps1` 19 项自检）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -266,6 +266,15 @@
 - [x] **新增 `kernel/KernelPollingDriverTest.kt`（7 例）**：默认延迟首 tick / immediate 立即首 tick / tick 续排 / start 幂等 / stop 撤销 + 失效 Runnable 空跑 / stop 后可重启并切换模式 / onTick 内 stop 不续排 / 自定义间隔；**0.012s 全过** → 单测 **18 文件 / 159 用例**（+7）
 - [x] **验证**：五道门禁全绿（assembleDebug 21,557,024 B / test 159 用例 0 失败 / lint 0 errors·0 warnings，baseline 68 不变 / assembleRelease 4,460,019 B·media3，`mapping.txt` 实测含 `KernelPollingDriver` / assembleRelease `-Pkernel=ijk` 18,854,566 B 单独调用）+ **R69 冒烟 10/10**（冷启 62s，证据 `build/emulator-smoke/20261216-191013/`，S6 `pos 44→3130ms` 证 Media3 立即首 tick 路径端到端正常）
 - [x] **边界**：冒烟脚本只覆盖 Media3 debug；ijk/Cast 运行时不在脚本内（ijk 改动为纯骨架替换，由驱动单测 + 编译 + release·ijk 构建兜底；真机手工回归仍列 09 §八 开放项）
+
+### R72 工程自动化轮：分支 CI 补齐 ijk 门禁 + `tools/docs-check.ps1` + README 瘦身（2026-12-17）
+> 仓库整体分析后的第一轮落地（建议路线 R72）。**纯工具/文档/配置轮：无 app 源码改动、不改版本号。**
+> 明细见 [notes/r72-docs-ci-round.md](notes/r72-docs-ci-round.md)。
+- [x] **分支 CI 门禁对齐**：`.workflow/BranchPipeline.yml` 在 4 道门禁后补门禁五 `./gradlew assembleRelease -Pkernel=ijk --no-daemon --stacktrace`（独立一次调用，不能与 media3 release 合并），displayName 同步；此前分支只验 media3，ijk 编译回归要到合入 master 才暴露（R71 刚改过 ijk）
+- [x] **新增 `tools/docs-check.ps1`（253 行，pwsh 7 跨平台只读）**：19 项检查——① 全仓 Markdown 本地链接；② notes 在 notes/README 与 09 §七 的覆盖 + 09 篇数；③ 09 数据口径 6 数字（源码行数/文件数、MainActivity 行数、单测文件数/用例数、lint baseline 数）+ §一 代码规模/最大文件 + §五 测试地图标题（用例数取 `build/test-results` XML，未跑测试时 SKIP）；④ README 单行 ≤400 字符 + `**N 文件 N 用例**` 口径；⑤ 轮次台账一致（04 最大 R = 09「同步至 Rxx」= CHANGELOG 顶部）；⑥ Master/Branch 均含 `-Pkernel=ijk` 门禁；任一失败 exit 1
+- [x] **修复已发生的文档漂移**：README 测试口径 `17 文件 152 用例` → `18 文件 159 用例`；`app/build.gradle.kts` lint 注释存量 `65` → `68`（附 R70 来源与就地豁免约定）
+- [x] **README 瘦身**：顶部"当前阶段"由 25 行/单行 785 字符压成 3 条摘要（当前阶段 + 历史与规划链接 + 版本号约定），最长行 785 → **318 字符**；工程结构/目录树补 `tools/docs-check.ps1` 与 R1~R72
+- [x] **验证**：`pwsh tools/docs-check.ps1`（同步台账前 19/19 PASS，同步后仍 **PASS=19 FAIL=0 SKIP=0**）；`assembleDebug` 复核 build 脚本可解析；源码 49 文件/7939 行、MainActivity 844、单测 18/159、baseline 68 均不变；notes 32 → **33 篇**
 
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；

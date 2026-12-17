@@ -15,7 +15,7 @@ stages:
     steps:
       - step: build@gradle
         name: build_and_test
-        displayName: assembleDebug + testDebugUnitTest + lintDebug + assembleRelease
+        displayName: assembleDebug + testDebugUnitTest + lintDebug + assembleRelease + 门禁五(ijk)
         jdkVersion: '17'
         # R49：与项目基线对齐（wrapper 8.11.1；AGP 8.9.1 要求 Gradle >= 8.11.1）
         gradleVersion: '8.11.1'
@@ -66,6 +66,10 @@ stages:
           - ./gradlew lintDebug --no-daemon
           # 门禁四（R48）：release 构建过 R8 混淆路径（遗留 §4）
           - ./gradlew assembleRelease --no-daemon --stacktrace
+          # 门禁五（R72）：与 MasterPipeline 对齐——补 -Pkernel=ijk 分支编译。
+          # 此前分支只验 media3，ijk 编译回归要到合入 master 才暴露（R71 刚动过 ijk 内核）。
+          # 必须单独一次调用（-P 是全局 Gradle 属性，不能与上面的 media3 release 合并）。
+          - ./gradlew assembleRelease -Pkernel=ijk --no-daemon --stacktrace
         caches:
           # R62：key 补 wrapper 版本因子；paths 补 ~/.m2（Robolectric android-all jar）
           # R63 E-14：再补 ~/.gradle/wrapper（约 130MB 的 8.11.1 发行包，缺则每次重下）
