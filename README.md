@@ -4,8 +4,8 @@
 
 - **技术栈**：Kotlin + Android View 体系
 - **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，`-Pkernel=ijk` 切换）+ Cast（投屏第三内核）
-- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R72**——R72 是工程自动化轮（分支 CI 补齐 ijk 门禁 + `tools/docs-check.ps1` 文档自检 + README 瘦身）；R69~R71 收尾架构提升三步（`tools/emulator-smoke.ps1` 冒烟脚本 → MainActivity 拆解 1168→844 行 → 三内核轮询骨架 `KernelPollingDriver`）；最近全绿基线：**18 文件 159 用例**、lint **0 errors / 0 warnings**（baseline 68）、五道门禁 + 模拟器冒烟 10/10
-- **历史与规划**：R1~R71 各轮（走查/复核、质量收口、文档提升等）见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)；每篇工程笔记索引见 [docs/notes/README.md](docs/notes/README.md)
+- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R73**——R73 是**冒烟脚本扩展**（2026-12-17：`tools/emulator-smoke.ps1` 断言 10→12 项——平板两栏 / release 包 / 历史落盘 / 断点续播，pwsh 7 跨平台化；手机 debug、平板 debug、release 三组均 12/12，无 app 源码改动）；R72 工程自动化轮；R69~R71 收尾架构提升三步（冒烟脚本 → MainActivity 1168→844 行 → 三内核轮询骨架 `KernelPollingDriver`）；最近全绿基线：**18 文件 159 用例**、lint **0 errors / 0 warnings**（baseline 68）
+- **历史与规划**：R1~R72 各轮（走查/复核、质量收口、文档提升等）见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)；每篇工程笔记索引见 [docs/notes/README.md](docs/notes/README.md)
 - **版本号约定**：`v1.3` 对齐了 `versionCode`(3) / `versionName`(1.3.0) / git tag / CHANGELOG（此前 versionCode 停滞 60 个提交导致无法覆盖安装）；文档里的 `V1.1~V2.0` 是路线图版本段，与应用版本号不是一回事
 ## 功能现状
 
@@ -27,7 +27,7 @@
 - `app/`：Kotlin + Media3 1.11.0 + ijkplayer 0.8.8；分层——内核抽象层（`kernel/`，三内核可切换 + 6 个可选扩展接口）、
   会话层（`session/`）、数据层（`data/`、`playback/`、`offline/`）、UI 层（`MainActivity` + `ui/` + `PlayerControllerView`）、
   渲染与工具（`render/`、`preview/`、`audio/`、`util/`）——包职责与能力边界详见 [docs/learning/09](docs/learning/09-架构总览与模块地图.md)
-- `tools/emulator-smoke.ps1`：模拟器冒烟脚本（R69）——`pwsh tools/emulator-smoke.ps1` 一条命令跑完冷启→布局→本地点播→HOME 后台→媒体键→无崩溃 10 项断言，证据入 `build/emulator-smoke/`
+- `tools/emulator-smoke.ps1`：模拟器冒烟脚本（R69 建立，R73 扩展）——`pwsh tools/emulator-smoke.ps1` 一条命令跑完冷启→布局（含平板两栏）→本地点播→HOME 后台→媒体键→历史断点落盘→断点续播→无崩溃共 **12 项断言**（`-Avd ap_tablet_sw600dp` 平板 / `-Apk …release.apk` 签名 release 包均可测），证据入 `build/emulator-smoke/`
 - `tools/docs-check.ps1`：文档自检脚本（R72）——`pwsh tools/docs-check.ps1` 复核本地链接、notes 索引覆盖、09 数据口径（源码行数/MainActivity/单测/lint baseline）、README 行宽与测试口径、轮次台账一致性、CI 门禁对齐
 - `gradle/libs.versions.toml`：依赖版本目录（Gradle 8.11.1 / AGP 8.9.1 / Kotlin 2.2.10 / SDK 36）
 - `.devcontainer/` 与 `.github/workflows/build.yml`、`.workflow/`（Gitee Go）：云端开发与 CI 配置
@@ -37,7 +37,7 @@
 
 ```
 docs/
-├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R72 迭代记录与规划）
+├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R73 迭代记录与规划）
 ├── notes/              # 工程决策与坑（附索引 README.md：按用途查篇）
 │   ├── README.md                 # notes 索引（你要做什么 → 先看这篇）
 │   ├── media3-1.11-upgrade.md    # R31/R32 Media3 升级与三项官方红利变现
@@ -53,7 +53,7 @@ docs/
     ├── 01-音视频基础概念.md      # 流水线/封装编码/硬软解/流媒体协议/渲染/缓存
     ├── 02-Media3核心API精讲.md   # Player/MediaItem/PlayerView、状态机、生命周期
     ├── 03-开源播放器源码阅读指南.md # 三层架构 + dkplayer/GSY/iPlayer/ijkplayer 读法
-    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R72）目标/产出/验收 + 进度追踪表
+    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R73）目标/产出/验收 + 进度追踪表
     ├── 05-在线测试与实验方案.md   # 免本地环境的实验：测试流/Appetize/云编译
     ├── 06-内核抽象层设计草案.md   # KernelPlayer 核心接口 + 可选扩展接口设计
     ├── 07-功能专题笔记.md        # 专题一~十六：各功能原理 + API + 坑清单

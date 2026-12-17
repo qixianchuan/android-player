@@ -1,14 +1,18 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-  AndroidPlayer 模拟器冒烟脚本（R69）：把 R64/R65 的手工上机验证固化为一条命令。
+  AndroidPlayer 模拟器冒烟脚本（R69 建立，R73 扩展）：把 R64/R65 的手工上机验证固化为一条命令。
 
 .DESCRIPTION
-  一条命令跑完：启动/复用 AVD → 安装 debug APK → 清数据并预授权限 → 冷启动
-  → 主界面布局断言（含 R64-F-3 localList 高度回归）→ 刷新本地库并点播自带 20s 测试片
+  一条命令跑完：启动/复用 AVD → 安装 APK → 清数据并预授权限 → 冷启动（记录 am start TotalTime）
+  → 主界面布局断言（含 R64-F-3 localList 高度回归 + 平板两栏不重叠校验）→ 刷新本地库并点播自带 20s 测试片
   → media_session 断言 PLAYING 且进度推进 → HOME 后台播放仍推进并返回前台
-  → 媒体键暂停/恢复 → 无崩溃扫描 → 证据归档到 build/emulator-smoke/<时间戳>/（gitignored）。
+  → 媒体键暂停/恢复 → HOME 落盘 + force-stop 杀进程 + 重启验证历史与断点仍在（R73）
+  → 刷新本地库点播验证断点续播（R73）→ 无崩溃扫描 → 证据归档到 build/emulator-smoke/<时间戳>/（gitignored）。
   任一断言失败退出码为 1，全过为 0。
+
+  跨平台（R73）：pwsh 7 在 Windows / Linux（macOS 未验证）均可运行——adb/emulator/gradlew 按平台取后缀，
+  AVD 目录分别取 %USERPROFILE%\.android / $HOME/.android；adb 路径用 Join-Path 拼接。
 
   环境事实（R64/R65 沉淀，脚本已内建）：
   - 无窗口跑法：-no-window -gpu host -no-snapshot-save（swiftshader 的 c2 解码会挂起，别用）；
@@ -20,6 +24,7 @@
 
 .PARAMETER Avd
   要启动的 AVD 名，默认 ap_phone_api35（Pixel 6 / API 35）。已有模拟器在线时直接复用。
+  平板两栏校验用 ap_tablet_sw600dp（脚本会检测 contentScroll 存在时断言 playerContainer 与右栏不重叠）。
 
 .PARAMETER Serial
   直接指定 adb serial（如 emulator-5554）；不传则自动选第一台在线模拟器或启动 -Avd。
@@ -40,12 +45,15 @@
   SDK 目录（默认读 local.properties）、证据目录、等待开机超时（秒）。
 
 .NOTES
-  本脚本只覆盖 Media3 主内核的 debug 包。ijk 内核（无 MediaSession，状态不在 dumpsys media_session 里）、
-  release 混淆包、Cast 真机投屏、TV 镜像、HLS 轨道/明文 HTTP/小窗循环/弱网仍是手工验证项（见 09 §八）。
+  本脚本只覆盖 Media3 主内核的 APK（debug 或已签名 release 均可，经 -Apk 指定）。
+  ijk 内核（无 MediaSession，状态不在 dumpsys media_session 里）、Cast 真机投屏、TV 镜像、
+  HLS 轨道/明文 HTTP/小窗循环/弱网仍是手工验证项（见 09 §八）。
 
 .EXAMPLE
   pwsh tools/emulator-smoke.ps1
   pwsh tools/emulator-smoke.ps1 -Build -KeepEmulator
+  pwsh tools/emulator-smoke.ps1 -Avd ap_tablet_sw600dp
+  pwsh tools/emulator-smoke.ps1 -Apk app/build/outputs/apk/release/app-release.apk
 #>
 [CmdletBinding()]
 param(
@@ -62,12 +70,19 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# R73：统一 UTF-8 控制台/管道编码——adb exec-out 的 UI XML 含中文，Windows 默认代码页会误解码导致 [xml] 解析失败
+try {
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    $OutputEncoding = [System.Text.Encoding]::UTF8
+} catch { }
 
 $Pkg = 'com.atomcode.androidplayer'
 $Activity = "$Pkg/.MainActivity"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+$ExeSuffix = if ($IsWindows) { '.exe' } else { '' }
+$GradlewName = if ($IsWindows) { 'gradlew.bat' } else { 'gradlew' }
 $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-if (-not $ArtifactsDir) { $ArtifactsDir = Join-Path $RepoRoot "build\emulator-smoke\$Stamp" }
+if (-not $ArtifactsDir) { $ArtifactsDir = Join-Path (Join-Path (Join-Path $RepoRoot 'build') 'emulator-smoke') $Stamp }
 New-Item -ItemType Directory -Force -Path $ArtifactsDir | Out-Null
 $SampleMp4 = Join-Path $PSScriptRoot 'smoke-sample.mp4'
 $DeviceMp4 = 'androidplayer-smoke.mp4'
@@ -105,9 +120,13 @@ function Resolve-SdkDir([string]$Given) {
     }
     if ($env:ANDROID_HOME) { $cands.Add($env:ANDROID_HOME) }
     if ($env:ANDROID_SDK_ROOT) { $cands.Add($env:ANDROID_SDK_ROOT) }
-    $cands.Add((Join-Path $env:LOCALAPPDATA 'Android\Sdk'))
+    if ($IsWindows) {
+        if ($env:LOCALAPPDATA) { $cands.Add((Join-Path $env:LOCALAPPDATA 'Android\Sdk')) }
+    } elseif ($HOME) {
+        $cands.Add((Join-Path $HOME 'Android/Sdk'))
+    }
     foreach ($c in $cands) {
-        if ($c -and (Test-Path -LiteralPath (Join-Path $c 'platform-tools\adb.exe'))) {
+        if ($c -and (Test-Path -LiteralPath (Join-Path (Join-Path $c 'platform-tools') "adb$ExeSuffix"))) {
             return (Resolve-Path -LiteralPath $c).Path
         }
     }
@@ -155,10 +174,10 @@ function Resolve-Apk {
         if (-not (Test-Path -LiteralPath $Apk)) { throw "APK 不存在: $Apk" }
         return (Resolve-Path -LiteralPath $Apk).Path
     }
-    $default = Join-Path $RepoRoot 'app\build\outputs\apk\debug\app-debug.apk'
+    $default = Join-Path $RepoRoot 'app/build/outputs/apk/debug/app-debug.apk'
     $needBuild = $Build -or (-not (Test-Path -LiteralPath $default))
     if ($needBuild) {
-        $gradlew = Join-Path $RepoRoot 'gradlew.bat'
+        $gradlew = Join-Path $RepoRoot $GradlewName
         $gradleArgs = @('-p', $RepoRoot, ':app:assembleDebug', '--console=plain')
         Write-Log ("构建: gradlew " + ($gradleArgs -join ' '))
         $out = & $gradlew @gradleArgs 2>&1
@@ -216,6 +235,19 @@ function Get-NodeSize($Node) {
     if ($null -eq $Node) { return $null }
     if (([string]$Node.bounds) -match '^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$') {
         return @(([int]$Matches[3] - [int]$Matches[1]), ([int]$Matches[4] - [int]$Matches[2]))
+    }
+    return $null
+}
+
+function Get-NodeRect($Node) {
+    if ($null -eq $Node) { return $null }
+    if (([string]$Node.bounds) -match '^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$') {
+        return [pscustomobject]@{
+            Left   = [int]$Matches[1]
+            Top    = [int]$Matches[2]
+            Right  = [int]$Matches[3]
+            Bottom = [int]$Matches[4]
+        }
     }
     return $null
 }
@@ -324,8 +356,8 @@ $startedAt = Get-Date
 try {
     # ---------- 环境 ----------
     $SdkDir = Resolve-SdkDir $SdkDir
-    $script:Adb = Join-Path $SdkDir 'platform-tools\adb.exe'
-    $emulatorExe = Join-Path $SdkDir 'emulator\emulator.exe'
+    $script:Adb = Join-Path (Join-Path $SdkDir 'platform-tools') "adb$ExeSuffix"
+    $emulatorExe = Join-Path (Join-Path $SdkDir 'emulator') "emulator$ExeSuffix"
     if (-not (Test-Path -LiteralPath $SampleMp4)) { throw "缺少测试素材: $SampleMp4" }
     Write-Log ("SDK: {0} | 证据目录: {1}" -f $SdkDir, $ArtifactsDir)
 
@@ -342,14 +374,24 @@ try {
         $script:Serial = $existing[0]
         Write-Log ("复用在线模拟器: {0}" -f $script:Serial)
     } else {
-        if (-not (Test-Path -LiteralPath $emulatorExe)) { throw "缺 emulator.exe: $emulatorExe" }
-        $avdDir = Join-Path $env:USERPROFILE ".android\avd\$Avd.avd"
+        if (-not (Test-Path -LiteralPath $emulatorExe)) { throw "缺 emulator: $emulatorExe" }
+        $avdHome = if ($env:ANDROID_AVD_HOME) { $env:ANDROID_AVD_HOME } else {
+            $androidHome = if ($IsWindows) { Join-Path $env:USERPROFILE '.android' } else { Join-Path $HOME '.android' }
+            Join-Path $androidHome 'avd'
+        }
+        $avdDir = Join-Path $avdHome "$Avd.avd"
         if (-not (Test-Path -LiteralPath $avdDir)) { throw "AVD 不存在: $Avd（$avdDir）" }
         $emuArgs = @('-avd', $Avd, '-no-snapshot-save', '-no-boot-anim', '-gpu', 'host', '-no-window')
         Write-Log ("启动模拟器: emulator " + ($emuArgs -join ' '))
-        $script:EmulatorProc = Start-Process -FilePath $emulatorExe -ArgumentList $emuArgs -PassThru -WindowStyle Hidden `
-            -RedirectStandardOutput (Join-Path $ArtifactsDir 'emulator-stdout.log') `
-            -RedirectStandardError (Join-Path $ArtifactsDir 'emulator-stderr.log')
+        $spArgs = @{
+            FilePath               = $emulatorExe
+            ArgumentList           = $emuArgs
+            PassThru               = $true
+            RedirectStandardOutput = (Join-Path $ArtifactsDir 'emulator-stdout.log')
+            RedirectStandardError  = (Join-Path $ArtifactsDir 'emulator-stderr.log')
+        }
+        if ($IsWindows) { $spArgs['WindowStyle'] = 'Hidden' }
+        $script:EmulatorProc = Start-Process @spArgs
         $deadline = (Get-Date).AddSeconds($BootTimeoutSec)
         while ((Get-Date) -lt $deadline -and -not $script:Serial) {
             $s = @(Get-EmulatorSerials)
@@ -394,6 +436,7 @@ try {
     # ---------- 冷启动 ----------
     $startOut = ((Invoke-Adb shell am start -W -n $Activity 2>&1) | Out-String)
     if ($startOut -notmatch 'Status: ok') { throw "am start 失败: $startOut" }
+    $coldTotalTime = if ($startOut -match 'TotalTime:\s*(\d+)') { $Matches[1] } else { '?' }
     Start-Sleep -Seconds 2
     $doc = Get-UiXml
     # 权限弹窗兜底（正常情况下 pm grant 已授予，不会出现；低版本/异常时自动点允许）
@@ -411,9 +454,9 @@ try {
     if (-not $pidOut) { throw "进程不存在（pidof 为空）" }
     Save-UiXml $doc '01-launch.xml'
     Save-Screenshot '01-launch.png' | Out-Null
-    Add-Result 'S3' '冷启动' $true ("MainActivity 前台 · pid=$pidOut")
+    Add-Result 'S3' '冷启动' $true ("MainActivity 前台 · pid=$pidOut · am start TotalTime=${coldTotalTime}ms")
 
-    # ---------- 主界面布局（R64-F-3 回归：localList 必须有高度）----------
+    # ---------- 主界面布局（R64-F-3 回归：localList 必须有高度；R73：平板两栏不重叠）----------
     $missing = @()
     foreach ($id in 'playerContainer', 'controllerView', 'etUrl', 'btnPlayUrl', 'localList', 'btnRefreshLocal') {
         if ($null -eq (Find-ById $doc $id)) { $missing += $id }
@@ -422,7 +465,18 @@ try {
     $listNode = Find-ById $doc 'localList'
     $listSize = Get-NodeSize $listNode
     if ($null -eq $listSize -or $listSize[1] -lt 40) { throw ("localList 高度异常（{0}x{1}，R64-F-3 回归）" -f $listSize[0], $listSize[1]) }
-    Add-Result 'S4' '主界面布局' $true ("关键节点 6/6 · localList {0}x{1}px" -f $listSize[0], $listSize[1])
+    $layoutNote = '单栏'
+    $contentScroll = Find-ById $doc 'contentScroll'
+    if ($null -ne $contentScroll) {
+        $pcRect = Get-NodeRect (Find-ById $doc 'playerContainer')
+        $csRect = Get-NodeRect $contentScroll
+        if ($null -eq $pcRect -or $null -eq $csRect) { throw '平板两栏节点 bounds 解析失败' }
+        if ($pcRect.Right -gt $csRect.Left) {
+            throw ("平板两栏重叠：playerContainer 右缘 {0} > contentScroll 左缘 {1}" -f $pcRect.Right, $csRect.Left)
+        }
+        $layoutNote = ("两栏(playerContainer 右缘 {0} ≤ contentScroll 左缘 {1})" -f $pcRect.Right, $csRect.Left)
+    }
+    Add-Result 'S4' '主界面布局' $true ("关键节点 6/6 · localList {0}x{1}px · {2}" -f $listSize[0], $listSize[1], $layoutNote)
 
     # ---------- 本地库刷新 → 找到测试片 ----------
     Invoke-TapNode (Find-ById $doc 'btnRefreshLocal') | Out-Null
@@ -453,7 +507,7 @@ try {
     Start-Sleep -Milliseconds 800
     $after = Wait-PositionAdvance $before.Position 7
     if ($null -eq $after) { throw ("按 HOME 后 7s 内未保持 PLAYING 且进度推进（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
-    Invoke-Adb shell am start -n $Activity | Out-Null
+    Invoke-Adb shell am start -n $Activity 2>&1 | Out-Null
     if (-not (Wait-ResumedActivity 8)) { throw '从后台返回后未见 MainActivity 前台' }
     Add-Result 'S7' 'HOME 后台播放' $true ("后台仍 PLAYING · pos {0}ms → {1}ms · 返回前台正常" -f $before.Position, $after.Position)
 
@@ -466,18 +520,81 @@ try {
     if ($null -eq $sr) { throw ("媒体键恢复失败（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
     Add-Result 'S8' '媒体键暂停/恢复' $true ("PAUSED → PLAYING（pos {0}ms）" -f $sr.Position)
 
+    # 留证前先暂停：模拟器上 uiautomator dump + 截图较慢（实测可耗 ~9s），继续播会把 20s 样片推到
+    # 片尾 >95% → 断点按完成规则被清掉，后续「历史/断点续播」断言将不稳定（R73 实测踩到）
+    Invoke-Adb shell input keyevent 85 | Out-Null
+    $spPaused = Wait-MediaState @('PAUSED') 6
+    if ($null -eq $spPaused) { throw ("留证前暂停失败（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
+
     # 截图留证（模拟器上 SurfaceView 播放画面是黑帧，只作 UI 附件；播放判定已在 S6/S7 用会话状态做过）
     Save-UiXml (Get-UiXml) '03-playing.xml'
     Save-Screenshot '03-playing.png' | Out-Null
 
-    # ---------- 无崩溃 ----------
+    # ---------- 历史与断点落盘（R73）：HOME 触发 onStop 落盘 → force-stop 杀进程 → 重启后历史仍在 ----------
+    Invoke-Adb shell input keyevent 3 | Out-Null
+    Start-Sleep -Milliseconds 3000   # onStop saveProgressNow + SharedPreferences.apply 留足落盘时间
+    Invoke-Adb shell am force-stop $Pkg | Out-Null
+    Start-Sleep -Milliseconds 500
+    $startOut2 = ((Invoke-Adb shell am start -W -n $Activity 2>&1) | Out-String)
+    if ($startOut2 -notmatch 'Status: ok') { throw "重启失败: $startOut2" }
+    if (-not (Wait-ResumedActivity 10)) { throw '重启后 10s 内未见 MainActivity 前台' }
+    Start-Sleep -Seconds 2
+    $doc2 = Get-UiXml
+    $histSec = -1
+    $histText = ''
+    $deadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $deadline -and $histSec -lt 0) {
+        foreach ($n in $doc2.SelectNodes('//node')) {
+            $txt = [string]$n.text
+            # 注意：历史行标题当前取 mediaId 末段——本地 content:// URI 下是 MediaStore 数字 id
+            #（如 "1000000058（断点 0:09）"），不是文件名；故只按「（断点 M:SS）」匹配，不锁标题
+            if ($txt -match '（断点\s*(\d+):(\d{2})）') {
+                $histSec = [int]$Matches[1] * 60 + [int]$Matches[2]
+                $histText = $txt
+                break
+            }
+        }
+        if ($histSec -ge 0) { break }
+        Start-Sleep -Milliseconds 700
+        $doc2 = Get-UiXml
+    }
+    if ($histSec -lt 2) {
+        Save-UiXml $doc2 '04-history.xml'
+        throw ("重启后历史列表未见断点记录（同文件名条目: '{0}'，断点秒={1}）" -f $histText, $histSec)
+    }
+    Save-UiXml $doc2 '04-history.xml'
+    Save-Screenshot '04-history.png' | Out-Null
+    Add-Result 'S9' '历史与断点落盘' $true ("进程重启后历史仍在：{0}（断点 {1}s）" -f $histText, $histSec)
+
+    # ---------- 断点续播（R73）：冷启动后刷新本地库（列表冷启动为空是设计）再点同一片 ----------
+    Invoke-TapNode (Find-ById $doc2 'btnRefreshLocal') | Out-Null
+    $localItem = $null
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline -and $null -eq $localItem) {
+        Start-Sleep -Milliseconds 800
+        $doc2 = Get-UiXml
+        $localItem = Find-ByText $doc2 ([regex]::Escape($DeviceMp4) + '（\d{2}:\d{2} ·')
+    }
+    if ($null -eq $localItem) { throw "重启刷新本地库后 10s 内未找到本地条目 $DeviceMp4" }
+    Invoke-TapNode $localItem | Out-Null
+    $sres = Wait-MediaState @('PLAYING') 12
+    if ($null -eq $sres) { throw ("续播后 12s 内未见 PLAYING（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
+    $minResumeMs = [long]$histSec * 1000 - 2500
+    if ($sres.Position -lt $minResumeMs) {
+        throw ("未从断点续播：期望 pos ≥ {0}ms，实际 pos={1}ms（历史断点 {2}s）" -f $minResumeMs, $sres.Position, $histSec)
+    }
+    Save-UiXml (Get-UiXml) '05-resume.xml'
+    Save-Screenshot '05-resume.png' | Out-Null
+    Add-Result 'S10' '断点续播' $true ("从断点续播 · 历史断点 {0}s → PLAYING pos={1}ms" -f $histSec, $sres.Position)
+
+    # ---------- 无崩溃（含杀进程重启后）----------
     $log = Get-LogcatText
     $crashed = $log -match '(?s)FATAL EXCEPTION.{0,600}com\.atomcode\.androidplayer'
     $pidEnd = (Adb-Shell "pidof $Pkg")
     if ($crashed) { throw 'logcat 捕获到 FATAL EXCEPTION（见 logcat.txt）' }
     if (-not $pidEnd) { throw '收尾时进程已不存在' }
-    Save-Screenshot '04-final.png' | Out-Null
-    Add-Result 'S9' '无崩溃/进程存活' $true ("logcat 无 FATAL EXCEPTION · pid=$pidEnd")
+    Save-Screenshot '06-final.png' | Out-Null
+    Add-Result 'S11' '无崩溃/进程存活' $true ("logcat 无 FATAL EXCEPTION · pid=$pidEnd")
 
     $exitCode = 0
 }

@@ -2,6 +2,19 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R73 冒烟脚本扩展，2026-12-17）
+
+> 建议路线第二轮：平板两栏 + release 包 + 历史落盘/断点续播 + 跨平台化。
+> **纯工具/文档轮：无 app 源码改动、不改版本号。** 明细见 [docs/notes/r73-smoke-extension.md](docs/notes/r73-smoke-extension.md)。
+
+- **`tools/emulator-smoke.ps1` 514 → 631 行，断言 10 → 12 项（S0~S11；原 S9 无崩溃顺延 S11）**：S3 记录 `am start -W` TotalTime；S4 增加平板两栏断言（存在 `contentScroll` 时 `playerContainer.Right ≤ contentScroll.Left`）；S8 后先媒体键暂停再留证；新增 **S9 历史与断点落盘**（HOME→force-stop 杀进程→重启后历史行 `（断点 M:SS）` ≥2s）与 **S10 断点续播**（重启刷新本地库→点选→PLAYING pos ≥ 断点−2.5s）；S11 无崩溃/进程存活覆盖重启后
+- **跨平台化（pwsh 7）**：`$ExeSuffix` / `$GradlewName` 分平台；SDK 探测与 AVD 目录分平台（支持 `ANDROID_AVD_HOME`）；`-WindowStyle Hidden` 仅 Windows；入口显式设置 UTF-8 控制台/管道编码
+- **实测三组全绿（PASS=12 FAIL=0）**：手机 debug 98s（`build/emulator-smoke/20261217-120348/`：S3 2186ms、S9 `断点 0:07`、S10 pos 7576ms）/ 平板 debug 90s（`20261217-120535/`：S4 `playerContainer 右缘 540 ≤ contentScroll 左缘 556`、localList 644x640、S10 7963ms）/ **media3 release 4.3MB（R8 混淆签名）** 93s（`20261217-120909/`：S3 505ms、S9 0:07、S10 7619ms）；前置旧脚本平板基线 10/10（`20261217-112913/`）
+- **踩坑与根因（已写入脚本注释）**：① 模拟器 uiautomator+截屏耗时 ~9s，20s 样片被推到 >95% 完成阈值导致断点被清（中间一次只剩 213ms → 历史显示 0:00）；改 S8 后立即暂停再留证，断点稳定 7s+；② Windows 隐藏子进程默认代码页导致 `adb exec-out` 的中文 UI XML 被误解码、`[xml]` 解析失败；改脚本入口显式 UTF-8
+- **顺带发现产品缺陷（留 R74）**：历史列表标题显示 MediaStore 数字 id（`1000000058（断点 0:07）`）而非文件名——`PlaybackSession.recordHistory` 取 `mediaId.substringAfterLast('/')`；脚本 S9 断言只匹配 `（断点 M:SS）`
+- 边界：仍只覆盖 Media3 APK（debug/release）；ijk/Cast/TV/HLS 明文/小窗/弱网仍手工；Linux 代码路径未实机验证
+- 台账同步：04 进度表 R73 行 + 变更记录、learning README v1.45 + 09 索引行、09 数据口径/§一/§四/§七/迭代记录、notes README r73 行、README/ROADMAP/CHANGELOG
+
 ## 未发版（R72 工程自动化轮，2026-12-17）
 
 > 仓库整体分析后的第一轮落地：分支 CI 门禁对齐 + 文档自检脚本 + README 瘦身。

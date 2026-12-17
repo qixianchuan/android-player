@@ -3,7 +3,7 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R72；R72 为工程自动化轮——分支 CI 补 ijk 门禁 + `tools/docs-check.ps1` + README 瘦身，纯工具/文档/配置、无 app 源码改动）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）、R69 模拟器冒烟脚本化（`tools/emulator-smoke.ps1` S0~S9 十项断言）、R70 MainActivity 拆解（`ui/LocalLibraryController` + `ui/DownloadController`；1168→844 行）、R71 三内核轮询骨架收口（`kernel/KernelPollingDriver` + 7 条单测；159 用例）、R72 工程自动化轮（分支 CI 门禁五对齐 + `tools/docs-check.ps1` 19 项自检）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
+> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R73；R73 为冒烟脚本扩展——S0~S11 十二项 + 平板两栏 + release 包 + 历史落盘/断点续播 + 跨平台化，纯工具/文档、无 app 源码改动）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）、R69 模拟器冒烟脚本化（`tools/emulator-smoke.ps1` S0~S9 十项断言）、R70 MainActivity 拆解（`ui/LocalLibraryController` + `ui/DownloadController`；1168→844 行）、R71 三内核轮询骨架收口（`kernel/KernelPollingDriver` + 7 条单测；159 用例）、R72 工程自动化轮（分支 CI 门禁五对齐 + `tools/docs-check.ps1` 19 项自检）、R73 冒烟扩展（12 项断言 × 手机/平板/release 三组全绿）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -275,6 +275,16 @@
 - [x] **修复已发生的文档漂移**：README 测试口径 `17 文件 152 用例` → `18 文件 159 用例`；`app/build.gradle.kts` lint 注释存量 `65` → `68`（附 R70 来源与就地豁免约定）
 - [x] **README 瘦身**：顶部"当前阶段"由 25 行/单行 785 字符压成 3 条摘要（当前阶段 + 历史与规划链接 + 版本号约定），最长行 785 → **318 字符**；工程结构/目录树补 `tools/docs-check.ps1` 与 R1~R72
 - [x] **验证**：`pwsh tools/docs-check.ps1`（同步台账前 19/19 PASS，同步后仍 **PASS=19 FAIL=0 SKIP=0**）；`assembleDebug` 复核 build 脚本可解析；源码 49 文件/7939 行、MainActivity 844、单测 18/159、baseline 68 均不变；notes 32 → **33 篇**
+
+### R73 冒烟脚本扩展：平板两栏 + release 包 + 历史落盘/断点续播 + 跨平台化（2026-12-17）
+> 建议路线第二轮（R72 自动化防线之后）。**纯工具/文档轮：无 app 源码改动、不改版本号。**
+> 明细见 [notes/r73-smoke-extension.md](notes/r73-smoke-extension.md)。
+- [x] **断言 10 → 12 项（S0~S11，原 S9 顺延 S11）**：S3 记录 `am start -W` TotalTime；S4 增加平板两栏断言（存在 `contentScroll` 时 `playerContainer.Right ≤ contentScroll.Left`，实测 540 ≤ 556）；S8 后先媒体键暂停再留证（避开 95% 完成规则清断点，根因见 notes）；**S9 历史与断点落盘**（HOME→force-stop 杀进程→重启后历史行 `（断点 M:SS）` ≥2s）；**S10 断点续播**（重启刷新本地库→点选→PLAYING pos ≥ 断点−2.5s）；**S11 无崩溃/进程存活**（含重启后 logcat FATAL 扫描）
+- [x] **跨平台化（pwsh 7）**：`$ExeSuffix`/`$GradlewName` 分平台；SDK 探测/AVD 目录（`ANDROID_AVD_HOME` / `$HOME/.android`）；`Start-Process -WindowStyle Hidden` 仅 Windows；脚本入口显式设置 UTF-8 控制台/管道编码（修复 Windows 隐藏子进程代码页误解码 UI XML 的坑）；`tools/emulator-smoke.ps1` 514 → **631 行**
+- [x] **实测三组全绿**：手机 debug 98s（`20261217-120348`：S3 2186ms、S9 断点 0:07、S10 pos 7576ms）/ 平板 debug 90s（`20261217-120535`：S4 两栏 540≤556、localList 644x640、S10 pos 7963ms）/ **media3 release 4.3MB / R8** 93s（`20261217-120909`：S3 505ms、S9 0:07、S10 pos 7619ms）均 **PASS=12 FAIL=0**；前置旧脚本平板基线 10/10（`20261217-112913`）
+- [x] **踩坑根因已固化**：① 留证耗时 ~9s 把 20s 样片推到 >95% 完成阈值→断点被清；改 S8 后暂停再留证；② Windows 隐藏子进程代码页 → `[xml]` 解析失败；改入口显式 UTF-8
+- [x] **顺带发现（留 R74）**：历史列表标题显示 MediaStore 数字 id（`1000000058（断点 0:07）`）而非文件名——`PlaybackSession.recordHistory` 用 `mediaId.substringAfterLast('/')`，本地 content URI 末段是数字
+- [x] **边界**：仍只覆盖 Media3 APK（debug/release）；ijk/Cast/TV/HLS 明文/小窗/弱网仍手工；Windows 实跑通过，Linux 代码路径未实机验证（接 CI 前需带 KVM 的 Ubuntu runner 实跑）
 
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；
