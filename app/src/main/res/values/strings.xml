@@ -62,6 +62,7 @@
     <string name="crash_clear_all">清除全部记录</string>
     <!-- R67：崩溃日志详情改为后台读盘（readText 可能数百 KB），需要一条"读取中"占位文案 -->
     <string name="crash_loading">正在读取日志…</string>
+    <string name="crash_read_failed">读取失败</string>
     <string name="downloads_manage">下载管理</string>
     <string name="downloads_loading">正在读取下载任务…</string>
     <string name="download_channel_name">离线下载</string>

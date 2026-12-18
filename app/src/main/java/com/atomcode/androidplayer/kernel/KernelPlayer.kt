@@ -94,4 +94,6 @@ data class KernelMediaSource(
     /** 外挂字幕（V0.4 收尾，07 专题四）：可选一条 SRT/WebVTT 字幕轨 */
     val subtitleUri: String? = null,
     val subtitleMimeType: String? = null, // 如 MimeTypes.APPLICATION_SUBRIP
+    /** R74：展示标题（本地库来源为 DISPLAY_NAME）；null 时由 MediaTitleResolver 按 mediaId 解析 */
+    val title: String? = null,
 )

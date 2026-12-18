@@ -14,6 +14,7 @@ import com.atomcode.androidplayer.data.LibraryRepository
 import com.atomcode.androidplayer.databinding.ActivityMainBinding
 import com.atomcode.androidplayer.playback.PlaybackCache
 import com.atomcode.androidplayer.playback.PlaybackPositionStore
+import com.atomcode.androidplayer.util.MediaTitleResolver
 
 /**
  * 本地媒体库控制器（R70 自 MainActivity 抽出，架构提升第 2 步）：
@@ -104,7 +105,15 @@ class LocalLibraryController(
         // 且之后无论播了多少都再不刷新，用户看到的是**一个永久不变的数字**。
         // currentSizeBytes() 是 O(1) 的 cacheSpace 增量记账（V0.5 设计），随时读都便宜。
         updateCacheInfo()
-        val entries = positionStore.allHistory()
+        // R74：旧版历史记录可能把本地数字 id 当标题存了；显示层按 mediaId 重查 DISPLAY_NAME
+        //（仅显示修复，不改写原记录；下次播放该条由 PlaybackSession.recordHistory 写回真标题）
+        val entries = positionStore.allHistory().map { e ->
+            if (MediaTitleResolver.looksLikeNumericId(e.title)) {
+                e.copy(title = MediaTitleResolver.resolve(activity, e.mediaId))
+            } else {
+                e
+            }
+        }
         (binding.historyList.adapter as? HistoryAdapter)?.submit(
             entries.takeIf { it.isNotEmpty() }
                 ?: listOf(PlaybackPositionStore.HistoryEntry("", activity.getString(R.string.history_empty), 0L, 0L))

@@ -11,6 +11,7 @@ import com.atomcode.androidplayer.kernel.KernelState
 import com.atomcode.androidplayer.kernel.PlaylistSelectable
 import com.atomcode.androidplayer.kernel.TransferStateSelectable
 import com.atomcode.androidplayer.playback.PlaybackPositionStore
+import com.atomcode.androidplayer.util.MediaTitleResolver
 
 /**
  * 播放会话层（R35 自 MainActivity 抽出，V1.3 巨石拆解第二步）：
@@ -48,6 +49,10 @@ class PlaybackSession(
     var currentMediaId: String? = null
         private set
 
+    /** R74：当前媒体展示标题（历史/收藏/队列共用；随 recordHistory 解析更新） */
+    var currentMediaTitle: String = ""
+        private set
+
     /** 播放队列（R11）：UI 侧队列对话框仍需读取，故公开 */
     var currentPlaylist: List<KernelMediaSource> = emptyList()
         private set
@@ -83,8 +88,8 @@ class PlaybackSession(
 
     // ---------- 播放入口 ----------
 
-    /** 单项播放：断点起播 + 记历史 */
-    fun playUrl(url: String, mimeType: String? = null) {
+    /** 单项播放：断点起播 + 记历史（R74：title 为显式标题，null 时按 mediaId 解析） */
+    fun playUrl(url: String, mimeType: String? = null, title: String? = null) {
         // R63 C-1：本函数原先与 R62 修过的 playPlaylist 是"同族路径"，但只有后者落了盘。
         // playUrl 缺失旧项落盘 → 播 A 到 3:00 再点历史/收藏/下载列表/示例流/自定义 URL
         // 任一入口起播 B 时，A 的断点永久丢失（落盘原只发生在 onMediaItemChanged 回调里，
@@ -100,12 +105,13 @@ class PlaybackSession(
             startPositionMs = startPos,
             subtitleUri = subtitleUri,
             subtitleMimeType = subtitleMimeType,
+            title = title,
         )
         currentPlaylist = listOf(source) // 单项列表：transition 回调统一更新 currentMediaId
         // MediaController 连接 Service 是异步的，kernel 内部已做 pending 暂存，UI 层无需感知
         kernel?.prepare(source)
         kernel?.play()
-        recordHistory(url)
+        recordHistory(url, title)
     }
 
     /** 建立队列并起播（本地文件夹整组连播的入口） */
@@ -132,7 +138,7 @@ class PlaybackSession(
             sources.getOrNull(startIndex)?.let {
                 k.prepare(it)
                 k.play()
-                recordHistory(it.uri)
+                recordHistory(it.uri, it.title)
             }
         }
     }
@@ -266,9 +272,11 @@ class PlaybackSession(
     // ---------- 持久化协作 ----------
     // （AB 循环字段为公开 var，Activity 直接读写；判定逻辑在 onProgressChanged）
 
-    /** 播放历史：记标题与最后观看时间（title 取 URI 末段，07 专题二主键=mediaId） */
-    private fun recordHistory(mediaId: String) {
-        positionStore.saveMeta(mediaId, mediaId.substringAfterLast('/').ifBlank { mediaId })
+    /** 播放历史：记标题与最后观看时间（R74：标题优先显式标题 → MediaStore 显示名 → URI 末段） */
+    private fun recordHistory(mediaId: String, preferredTitle: String? = null) {
+        val title = MediaTitleResolver.resolve(context, mediaId, preferredTitle)
+        currentMediaTitle = title
+        positionStore.saveMeta(mediaId, title)
         host.onSessionMediaChanged(mediaId)
     }
 
@@ -348,6 +356,7 @@ class PlaybackSession(
             // 没有 uri 就无法为新项落盘（宁可不给断点，也不能错写到别的 id 上）。
             oldId?.let { progressBuffer.remove(it) }
             currentMediaId = null
+            currentMediaTitle = ""
             return
         }
         // R57：AB 循环跨项重置——A/B 点绑定旧项的时间轴，残留到新项会形成错误循环区间
@@ -358,7 +367,7 @@ class PlaybackSession(
             loopEnabled = false
         }
         currentMediaId = source.uri
-        recordHistory(source.uri)
+        recordHistory(source.uri, source.title)
     }
 
     override fun onError(error: KernelError) {

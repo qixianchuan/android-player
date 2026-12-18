@@ -3,7 +3,7 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R73；R73 为冒烟脚本扩展——S0~S11 十二项 + 平板两栏 + release 包 + 历史落盘/断点续播 + 跨平台化，纯工具/文档、无 app 源码改动）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）、R69 模拟器冒烟脚本化（`tools/emulator-smoke.ps1` S0~S9 十项断言）、R70 MainActivity 拆解（`ui/LocalLibraryController` + `ui/DownloadController`；1168→844 行）、R71 三内核轮询骨架收口（`kernel/KernelPollingDriver` + 7 条单测；159 用例）、R72 工程自动化轮（分支 CI 门禁五对齐 + `tools/docs-check.ps1` 19 项自检）、R73 冒烟扩展（12 项断言 × 手机/平板/release 三组全绿）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
+> 当前状态：**v1.3**（tag v1.3=R63；迭代至 R74；**R74 为历史标题修复 + PlayerDialogs 拆解 + 纯逻辑单测**——`MediaTitleResolver` 贯通历史/收藏/队列、`PlayerDialogs` 648→92 行门面 + 6 实现文件 + 28 条新单测；源码 58 文件 8217 行、单测 20 文件 187 用例、baseline 68 不变）。R62 全仓重审、R63 七批走查（4 P0 + 16 P1 全销 / P2 销 37）、R64 模拟器回归首轮（2 P0 + 1 P1）、R65 全仓走查（1 P2 + 15 P3 全销）、R66 增量定点复核（1 P3 + 2 P4）、R67 接手后独立全仓复核（4 P2 + 4 P3，无 P0/P1；`StateDispatchPolicy` 收口）、R68 文档提升轮（口径复测 + 台账/索引修复）、R69 模拟器冒烟脚本化（`tools/emulator-smoke.ps1` S0~S9 十项断言）、R70 MainActivity 拆解（`ui/LocalLibraryController` + `ui/DownloadController`；1168→844 行）、R71 三内核轮询骨架收口（`kernel/KernelPollingDriver` + 7 条单测；159 用例）、R72 工程自动化轮（分支 CI 门禁五对齐 + `tools/docs-check.ps1` 19 项自检）、R73 冒烟扩展（12 项断言 × 手机/平板/release 三组全绿）、R74 历史标题修复 + PlayerDialogs 拆解（测试 187 用例、双冒烟 12/12）——**不再有未修的代码缺陷**，静态走查已收敛；余项为需真机/Gitee 页面的验证（见 learning/09 §八），R36 真机冒烟部分开放。**versionCode 2→3**：此前停滞 60 个提交，同 versionCode 无法覆盖安装）
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -285,6 +285,14 @@
 - [x] **踩坑根因已固化**：① 留证耗时 ~9s 把 20s 样片推到 >95% 完成阈值→断点被清；改 S8 后暂停再留证；② Windows 隐藏子进程代码页 → `[xml]` 解析失败；改入口显式 UTF-8
 - [x] **顺带发现（留 R74）**：历史列表标题显示 MediaStore 数字 id（`1000000058（断点 0:07）`）而非文件名——`PlaybackSession.recordHistory` 用 `mediaId.substringAfterLast('/')`，本地 content URI 末段是数字
 - [x] **边界**：仍只覆盖 Media3 APK（debug/release）；ijk/Cast/TV/HLS 明文/小窗/弱网仍手工；Windows 实跑通过，Linux 代码路径未实机验证（接 CI 前需带 KVM 的 Ubuntu runner 实跑）
+
+### R74 历史标题修复 + PlayerDialogs 拆解 + 纯逻辑单测（2026-12-18）
+> 建议路线第三轮（R73 冒烟之后）。**代码轮：不改版本号。** 明细见 [notes/r74-player-dialogs-and-titles.md](notes/r74-player-dialogs-and-titles.md)。
+- [x] **历史标题缺陷修复**：新增 `util/MediaTitleResolver.kt`（73 行）：显式标题 → `content://` 按 URI 查 MediaStore `DISPLAY_NAME` → URI 末段（去 `?query`/`#fragment`，异常回退）；`KernelMediaSource.title` + `PlaybackSession.playUrl/playPlaylist/onMediaItemChanged/currentMediaTitle` 透传，本地库整组 source 带 `LocalVideo.name`；收藏/工具/队列统一用解析标题；存量数字标题在历史/收藏显示层重查修复；冒烟 S9 恢复同时锁文件名与断点
+- [x] **`ui/PlayerDialogs.kt` 648 → 92 行门面**：拆出 `EffectDialog`(90)/`ToolsDialog`(195)/`EqualizerDialog`(88)/`FavoritesDialog`(76)/`PlaybackOptionDialogs`(81)/`CrashLogDialog`(123) + 纯逻辑 `PlayerDialogLogic`(77)/`EffectScale` + `DialogSupport`(9)；公开 API 与 MainActivity 接线不变；`"(读取失败)"` 迁入 strings（`crash_read_failed`，126→127）
+- [x] **新增 28 条纯 JUnit 单测**：`MediaTitleResolverTest` 11 例 + `PlayerDialogLogicTest` 17 例；单测 **20 文件 187 用例 0 失败**
+- [x] **五道门禁 + 双冒烟全绿（最终代码重跑）**：`testDebugUnitTest` 187/187、`lintDebug` 0/0（baseline 68 不变）、`assembleDebug` 22.9MB、`assembleRelease` media3 4,460,439 B、`assembleRelease -Pkernel=ijk` 18,854,982 B；debug 冒烟 12/12 83s（`20261218-085654`）、release 冒烟 12/12 82s（`20261218-085926`，S3 436ms、S9 `androidplayer-smoke.mp4（断点 0:07）`、S10 7311ms）
+- [x] **指标与台账**：源码 58 文件 8217 行（+9 文件/+278 行）；MainActivity 846（+2）；notes 34→35 篇；`docs-check` 同步后台账 19/19 PASS
 
 ### 接手后续航 · 规划依据（R29 起）
 > 逐轮目标/产出/验收的设计依据与排序逻辑见 [docs/learning/08-接手盘点与多轮迭代规划.md](learning/08-接手盘点与多轮迭代规划.md) §五；

@@ -560,9 +560,9 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
         binding.localList.visibility = if (uiVisible) View.VISIBLE else View.GONE
     }
 
-    private fun playUrl(url: String, mimeType: String? = null) {
+    private fun playUrl(url: String, mimeType: String? = null, title: String? = null) {
         // R35：内核生命周期/断点/字幕/历史落盘全部收口 PlaybackSession（渲染经 onKernelAttached 回调）
-        session.playUrl(url, mimeType)
+        session.playUrl(url, mimeType, title)
     }
 
     /** 渲染挂载（playUrl / playPlaylist 共用）：滤镜模式走 EffectRenderView，常规挂 PlayerView（R38 经 PlayerViewAttachable 统一） */
@@ -679,6 +679,8 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
                 uri = item.uri,
                 // 仅起播项带断点（切换项从头播，两内核行为一致，见 PlaylistSelectable 约定）
                 startPositionMs = if (item.uri == v.uri) positionStore.get(item.uri) else 0L,
+                // R74：本地库已拿到 DISPLAY_NAME（含扩展名），不再让历史/队列/收藏回退成数字 id
+                title = item.name,
             )
         }
         val startIndex = group.indexOfFirst { it.uri == v.uri }.coerceAtLeast(0)

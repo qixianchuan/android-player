@@ -2,6 +2,19 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R74 历史标题修复 + PlayerDialogs 拆解 + 纯逻辑单测，2026-12-18）
+
+> 建议路线第三轮：修复 R73 冒烟发现的历史标题数字 id 缺陷、拆解 648 行的 `PlayerDialogs`、补纯逻辑单测。
+> **代码轮：不改版本号（versionCode 3 / versionName 1.3.0）。** 明细见 [docs/notes/r74-player-dialogs-and-titles.md](docs/notes/r74-player-dialogs-and-titles.md)。
+
+- **修复历史标题数字 id 缺陷（贯通历史/收藏/队列）**：新增 `util/MediaTitleResolver.kt`（73 行）——解析优先级 **显式标题 → `content://` 查 MediaStore `DISPLAY_NAME` → URI 末段**（去 `?query`/`#fragment`，权限/查询异常安全回退）；`KernelMediaSource` 增可选 `title`，`MainActivity.onLocalVideoSelected` 传 `LocalVideo.name`；`PlaybackSession.playUrl/playPlaylist/onMediaItemChanged` 透传 `source.title` 并维护 `currentMediaTitle`；收藏/工具面板/队列标签统一使用解析标题；历史与收藏的存量数字标题在显示层按 `mediaId` 重查修复（下次播放写回真标题）
+- **冒烟断言收紧**：`tools/emulator-smoke.ps1` S9 恢复同时锁文件名与断点（`androidplayer-smoke.mp4（断点 0:07）`）
+- **`ui/PlayerDialogs.kt` 648 → 92 行门面**：拆出 `EffectDialog`(90)/`ToolsDialog`(195)/`EqualizerDialog`(88)/`FavoritesDialog`(76)/`PlaybackOptionDialogs`(81)/`CrashLogDialog`(123) + 纯逻辑 `PlayerDialogLogic`(77，含 `EffectScale`) + `DialogSupport`(9)；公开方法/Host 契约不变，MainActivity 接线零改动；`"(读取失败)"` 迁入 `strings.xml` 的 `crash_read_failed`（126→127 条）
+- **新增 28 条纯 JUnit 单测**：`util/MediaTitleResolverTest` 11 例（优先级/回退/异常/query-fragment/旧数字标题识别）、`ui/PlayerDialogLogicTest` 17 例（直播逐帧门卫、边界钳制、A-B 循环决策、滤镜刻度、均衡器/倍速/崩溃条目格式化）
+- **验证（最终代码重跑）**：五道门禁全绿 —— `testDebugUnitTest` **20 文件 187 用例 0 失败**；`lintDebug` **0 errors / 0 warnings**（baseline **68 不变**）；`assembleDebug` 22.9MB；`assembleRelease` media3 **4,460,439 B**；`assembleRelease -Pkernel=ijk` **18,854,982 B**；debug 冒烟 **PASS=12** 83s（`build/emulator-smoke/20261218-085654/`，S3 1492ms、S9 文件名+0:07、S10 7271ms）；media3 release 冒烟 **PASS=12** 82s（`20261218-085926/`，S3 436ms、S9 文件名+0:07、S10 7311ms）；`docs-check` 19/19 PASS
+- **指标**：源码 **58 文件 / 8217 行**（+9 文件 / +278 行）；MainActivity **846**（+2）；单测 **20 文件 187 用例**；notes 34→35 篇
+- 边界：存量历史/收藏数字标题仅显示层重查，不批量改写存储（该条下次播放写回 meta）；全仓硬编码中文资源化、Linux 冒烟实跑、Gitee 流水线实核仍留后续
+
 ## 未发版（R73 冒烟脚本扩展，2026-12-17）
 
 > 建议路线第二轮：平板两栏 + release 包 + 历史落盘/断点续播 + 跨平台化。

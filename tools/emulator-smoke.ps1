@@ -546,9 +546,9 @@ try {
     while ((Get-Date) -lt $deadline -and $histSec -lt 0) {
         foreach ($n in $doc2.SelectNodes('//node')) {
             $txt = [string]$n.text
-            # 注意：历史行标题当前取 mediaId 末段——本地 content:// URI 下是 MediaStore 数字 id
-            #（如 "1000000058（断点 0:09）"），不是文件名；故只按「（断点 M:SS）」匹配，不锁标题
-            if ($txt -match '（断点\s*(\d+):(\d{2})）') {
+            # R74：历史标题已修为 MediaStore DISPLAY_NAME（文件名），断言同时锁文件名 + 断点；
+            # 此前 R73 因历史显示数字 id 只能只匹「（断点 M:SS）」，现回归锁死
+            if ($txt -match ([regex]::Escape($DeviceMp4) + '（断点\s*(\d+):(\d{2})）')) {
                 $histSec = [int]$Matches[1] * 60 + [int]$Matches[2]
                 $histText = $txt
                 break

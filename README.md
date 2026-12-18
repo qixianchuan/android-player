@@ -4,8 +4,8 @@
 
 - **技术栈**：Kotlin + Android View 体系
 - **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，`-Pkernel=ijk` 切换）+ Cast（投屏第三内核）
-- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R73**——R73 是**冒烟脚本扩展**（2026-12-17：`tools/emulator-smoke.ps1` 断言 10→12 项——平板两栏 / release 包 / 历史落盘 / 断点续播，pwsh 7 跨平台化；手机 debug、平板 debug、release 三组均 12/12，无 app 源码改动）；R72 工程自动化轮；R69~R71 收尾架构提升三步（冒烟脚本 → MainActivity 1168→844 行 → 三内核轮询骨架 `KernelPollingDriver`）；最近全绿基线：**18 文件 159 用例**、lint **0 errors / 0 warnings**（baseline 68）
-- **历史与规划**：R1~R72 各轮（走查/复核、质量收口、文档提升等）见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)；每篇工程笔记索引见 [docs/notes/README.md](docs/notes/README.md)
+- **当前阶段**：**应用版本 1.3.0（最新 tag `v1.3`），迭代至 R74**——R74 修 R73 发现的历史标题数字 id 缺陷（`MediaTitleResolver` 贯通历史/收藏/队列）+ `ui/PlayerDialogs` 648→92 行门面拆解为 6 个对话框实现 + 纯逻辑单测；测试 **20 文件 187 用例**、lint **0 errors / 0 warnings**（baseline 68）、五道门禁 + 冒烟 debug/release 均 12/12；R73 冒烟脚本扩展（S0~S11 + 跨平台化）；R72 工程自动化轮；R69~R71 收尾架构提升三步
+- **历史与规划**：R1~R73 各轮（走查/复核、质量收口、文档提升等）见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)；每篇工程笔记索引见 [docs/notes/README.md](docs/notes/README.md)
 - **版本号约定**：`v1.3` 对齐了 `versionCode`(3) / `versionName`(1.3.0) / git tag / CHANGELOG（此前 versionCode 停滞 60 个提交导致无法覆盖安装）；文档里的 `V1.1~V2.0` 是路线图版本段，与应用版本号不是一回事
 ## 功能现状
 
@@ -37,7 +37,7 @@
 
 ```
 docs/
-├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R73 迭代记录与规划）
+├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R74 迭代记录与规划）
 ├── notes/              # 工程决策与坑（附索引 README.md：按用途查篇）
 │   ├── README.md                 # notes 索引（你要做什么 → 先看这篇）
 │   ├── media3-1.11-upgrade.md    # R31/R32 Media3 升级与三项官方红利变现
@@ -53,7 +53,7 @@ docs/
     ├── 01-音视频基础概念.md      # 流水线/封装编码/硬软解/流媒体协议/渲染/缓存
     ├── 02-Media3核心API精讲.md   # Player/MediaItem/PlayerView、状态机、生命周期
     ├── 03-开源播放器源码阅读指南.md # 三层架构 + dkplayer/GSY/iPlayer/ijkplayer 读法
-    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R73）目标/产出/验收 + 进度追踪表
+    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R74）目标/产出/验收 + 进度追踪表
     ├── 05-在线测试与实验方案.md   # 免本地环境的实验：测试流/Appetize/云编译
     ├── 06-内核抽象层设计草案.md   # KernelPlayer 核心接口 + 可选扩展接口设计
     ├── 07-功能专题笔记.md        # 专题一~十六：各功能原理 + API + 坑清单
