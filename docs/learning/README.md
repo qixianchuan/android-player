@@ -23,7 +23,7 @@
 | 06 | [内核抽象层设计草案](06-内核抽象层设计草案.md) | R8 核心产出：KernelPlayer 接口、状态机、可选扩展接口、双内核能力对照（服务 V0.3） | ✅ 初稿 |
 | 07 | [功能专题笔记](07-功能专题笔记.md) | 专题一~十六：各功能的原理 + API + 坑；**专题十七 框架层踩坑集（R63 回填，GLSurfaceView/PlayerView/SimpleCache/DownloadService/集合等价关系/注释字面量等"按文档写就会错"的坑）** | ✅ 初稿 |
 | 08 | [接手盘点与多轮迭代规划](08-接手盘点与多轮迭代规划.md) | V1.0 后接手：资产盘点/代码评估/生态查证（Media3 1.11、targetSdk 36）+ V1.1~V2.0 八轮规划（2026-09-12） | ✅ 初稿 |
-| 09 | [架构总览与模块地图](09-架构总览与模块地图.md) | **当前代码长什么样**：分层模块地图、内核抽象与 6 个可选接口能力边界、构建基线（含内核开关）、测试地图（20 文件/187 用例）、MainActivity 拆解轨迹（1413→846）、文档地图、遗留清单（2026-12-18 同步至 R74） | ✅ 持续迭代 |
+| 09 | [架构总览与模块地图](09-架构总览与模块地图.md) | **当前代码长什么样**：分层模块地图、内核抽象与 6 个可选接口能力边界、构建基线（含内核开关）、测试地图（20 文件/187 用例）、MainActivity 拆解轨迹（1413→846）、文档地图、遗留清单（2026-12-21 同步至 R75） | ✅ 持续迭代 |
 | 99 | [问题清单](99-问题清单.md) | 学习中产生的疑问，待集中解决 | ✅ 初稿 |
 
 ## 三、工作模式：边学习 · 边规划 · 边迭代（循环）
@@ -147,3 +147,4 @@ R62 的 32 条修复**单条大多是对的**（R63 复核 30 条 = 修对 14 / 
 | 2026-12-17 | v1.44 | **R72 工程自动化轮**：BranchPipeline 补门禁五 `-Pkernel=ijk`；新增 `tools/docs-check.ps1`（19 项自检：链接/notes 索引/09 口径/README 行宽与测试口径/轮次台账/CI 门禁对齐）；修复 README 测试口径 17/152→18/159 与 build.gradle lint 注释 65→68；README 当前阶段 25 行/785 字符 → 3 条（最长行 318 字符）；无 app 源码改动；沉淀 notes/r72-docs-ci-round.md |
 | 2026-12-17 | v1.45 | **R73 冒烟脚本扩展**：`tools/emulator-smoke.ps1` 514→631 行、断言 10→12 项（平板两栏 / release 包 / 历史断点落盘 / 断点续播 / 冷启动 TotalTime）；手机 debug、平板 debug、media3 release 三组均 12/12；跨平台化 + 踩坑根因（95% 完成规则清断点、Windows 代码页 UTF-8）；发现历史标题数字 id 缺陷留 R74；沉淀 notes/r73-smoke-extension.md |
 | 2026-12-18 | v1.46 | **R74 历史标题修复 + PlayerDialogs 拆解 + 纯逻辑单测**：`MediaTitleResolver` 贯通历史/收藏/队列（`content://` 查 DISPLAY_NAME，存量数字标题显示层修复）；`ui/PlayerDialogs.kt` 648→92 行门面 + 6 实现文件（Effect/Tools/Equalizer/Favorites/PlaybackOption/CrashLog）+ `PlayerDialogLogic`/`EffectScale`；新增 28 条单测（20 文件 187 用例）；源码 58 文件 8217 行；lint 基线 68 不变；冒烟 S9 锁文件名 12/12；沉淀 notes/r74-player-dialogs-and-titles.md |
+| 2026-12-21 | v1.47 | **R75 现状页颗粒度对齐（纯文档）**：「先拉取，对齐颗粒度」——现状页统一压成「阶段 / 当前批次 / 下一步」（README 状态行、ROADMAP 当前状态、09 §一 产品状态），逐轮流水移出现状页并逐字归档；订正 5 处过期指针与 notes/r74「219 处」数字（可复现口径 17 行 19 处）；ROADMAP 登记 R76 起候选轮颗粒度与待所有者拍板 4 项；docs-check 19/19；沉淀 notes/r75-status-granularity.md |

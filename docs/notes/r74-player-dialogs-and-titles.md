@@ -56,5 +56,5 @@
 ## 四、边界与后续
 
 - 历史/收藏旧记录的显示已按 `mediaId` 重查 `DISPLAY_NAME`，但不批量改写 SharedPreferences（下次播放该条会把真标题写回历史 meta）；若 MediaStore 权限被拒/文件已删，回退数字 id 属预期兜底。
-- 仍未做：全仓 219 处硬编码中文（日志/异常/用户可见混杂）系统性资源化；Linux 跨平台冒烟实跑；Gitee 流水线实核。
+- 仍未做：全仓硬编码中文系统性资源化（本行原记「219 处」无法按字面量口径复现；2026-12-21 R75 复测：main 源码**非注释行、引号内含中文**为 **17 行 19 处**，其中用户可见 18 处、日志 1 处——命令与清单见 [r75-status-granularity.md](r75-status-granularity.md) §三）；Linux 跨平台冒烟实跑；Gitee 流水线实核。
 - 下一步候选：R75 文案资源化（优先用户可见：MainActivity 字幕颜色名、DownloadController/IjkPlayerKernel 提示语）与可访问性/焦点补齐；或按需做 ijk 基础冒烟。
