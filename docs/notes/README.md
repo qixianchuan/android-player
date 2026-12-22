@@ -9,6 +9,7 @@
 |---|---|---|
 | **改 README 状态行 / ROADMAP 当前状态 / 09 产品状态（现状页）** | [r75-status-granularity.md](r75-status-granularity.md) | R75：现状页颗粒度约定——只保留「阶段 / 当前批次 / 下一步」，逐轮流水进各轮小节与 04 / CHANGELOG；含换下原文归档（附录 A/B）、过期指针与不可复现数字订正、pwsh 7 缺失时 docs-check 的 5.1 代跑法 |
 | **改 UI 文案 / 加可访问性属性 / 查字符串资源与焦点约定** | [r76-i18n-a11y.md](r76-i18n-a11y.md) | R76 文案资源化 + 可访问性/焦点补齐（候选 A）：main 中文硬编码 17 行 19 处→0（`strings.xml` 149 条 + 1 array）；声道标签 `AudioChannelLabels` 注入、`DownloadStateText` 状态映射；符号按钮 contentDescription、`gestureTip` live region、列表行可获焦；+5 单测（21 文件 192 用例）；双冒烟 12/12 |
+| **发版 / 查版本节点与 lint 基线刷新（v1.4）** | [r77-v1.4-release.md](r77-v1.4-release.md) | R77 v1.4.0 发版（候选 C）：versionCode 3→4 / versionName 1.4.0 / tag `v1.4` / CHANGELOG 顶段（R64~R77 累计）/ aapt2 实证；陈旧 lint 基线 68→61 刷新（7 死条目 + 5 条同 ID 存量重新落锚）；三组冒烟 12/12；mapping 归档 `build/release-v1.4.0/` |
 | **做文档轮 / 查文档自检与口径来源** | [r68-docs-round.md](r68-docs-round.md) | R68：文档提升轮——口径复测 + 台账/索引修复 + 文档自检清单（链接/数字/顺序一键复核） |
 | **改 UI 前做回归 / 跑模拟器冒烟** | [r69-emulator-smoke.md](r69-emulator-smoke.md) | R69：模拟器冒烟脚本化——`tools/emulator-smoke.ps1` 一条命令跑完冷启→布局→本地点播→HOME 后台→媒体键→无崩溃（10 项断言，约 35~60s，证据入 `build/emulator-smoke/`） |
 | **接手 MainActivity / 查拆解到哪一步了** | [r70-mainactivity-split.md](r70-mainactivity-split.md) | R70：MainActivity 拆解（架构提升第 2 步）——本地库/历史/缓存 → `ui/LocalLibraryController`(214)，下载 → `ui/DownloadController`(219)；**1168→844 行**，lint 基线 74→68，五道门禁 + R69 冒烟 10/10 |

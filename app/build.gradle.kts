@@ -33,15 +33,13 @@ android {
         applicationId = "com.atomcode.androidplayer"
         minSdk = 24
         targetSdk = 36
-        // v1.3（R45~R63 累计 60 个提交）：
-        // versionCode 2 → 3。**此前 versionCode 从 V0.1 初始提交起一直是 2，60 个提交未动**，
-        // 后果是应用商店/系统拒绝同 versionCode 覆盖安装（无法更新），
-        // 而 versionName 却随 CHANGELOG 段落一路写到 v1.2.1 —— 三个层面口径脱节。
-        // 故 v1.3 一并对齐三者：versionCode / versionName / git tag / CHANGELOG 段。
+        // v1.4（R64~R77 累计 14 轮，2026-12-22）：
+        // v1.3（R63）之后 R64~R76 共 13 轮修复/收口均按约定未动版本号；
+        // 本轮发布统一抬 versionCode 3 → 4、versionName 1.3.0 → 1.4.0，对齐 tag v1.4 / CHANGELOG。
         // 约定：每个带 tag 的版本必须同时抬 versionCode（否则覆盖安装不了），
-        // 功能轮里**不**改版本号，升级只在打 tag 的那一轮做（R62 注释里那条规矩的补齐）。
-        versionCode = 3
-        versionName = "1.3.0"
+        // 功能轮里**不**改版本号，升级只在打 tag 的那一轮做。
+        versionCode = 4
+        versionName = "1.4.0"
         // R51：内核开关经 BuildConfig 注入（KernelFactory 读它）——与下面的 jniLibs 排除同源
         buildConfigField("boolean", "USE_MEDIA3_KERNEL", useMedia3Kernel.toString())
         // R62：内核名也注入——崩溃日志/产物后缀用它标识构建来源，双内核包同号时不再混淆
@@ -72,7 +70,8 @@ android {
     }
 
     lint {
-        // lint 基线：存量 68 处（R70 清理随抽离失配的 6 条并校准确认：实际 74→68；见 notes/r70-mainactivity-split.md），
+        // lint 基线：存量 61 处（R77 发版复验刷新：R70/R74 拆解/迁移后旧基线 12 条失配——其中 7 条对应代码已消失、
+        // 5 条为同 ID 存量告警换了位置；用全量 lint 报告重建为 61 条并清掉失配条目，随后 lint 0 errors / 0 warnings）；
         // 新增问题仍按 Error 拦截；确有必要单点豁免用 @SuppressLint 就地注明理由（R51 约定）
         baseline = file("lint-baseline.xml")
         abortOnError = true

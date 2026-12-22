@@ -10,7 +10,7 @@
     3. 09 数据口径：源码行数/文件数、MainActivity 行数、单测文件数/用例数（取 test-results XML，若已跑过测试）、
        lint baseline 条目数，以及 §一 代码规模/最大文件、§五 测试地图标题
     4. README：无超长单行（默认 ≤400 字符）；测试口径数字与实际一致
-    5. 轮次台账一致性：04 最大 R 行 = 09「同步至 Rxx」= CHANGELOG 顶部「未发版（Rxx…」
+    5. 轮次台账一致性：04 最大 R 行 = 09「同步至 Rxx」= CHANGELOG 顶部段（未发版或 vX.Y 版本段）的 Rxx
     6. CI 门禁对齐：MasterPipeline 与 BranchPipeline 都包含门禁五 `-Pkernel=ijk`
 
 .PARAMETER RepoRoot
@@ -222,7 +222,7 @@ foreach ($m in [regex]::Matches($plan04, '(?m)^\| R(\d+) \|')) {
     if ($v -gt $r04) { $r04 = $v }
 }
 $mSync = [regex]::Match($arch09, '同步至 R(\d+)')
-$mChg = [regex]::Match($changelog, '(?m)^## 未发版（R(\d+)')
+$mChg = [regex]::Match($changelog, '(?m)^## (?:未发版|v[\d.]+)（R(\d+)')
 
 $latest04 = if ($r04 -gt 0) { "R$r04" } else { '(未找到)' }
 $latest09 = if ($mSync.Success) { "R$($mSync.Groups[1].Value)" } else { '(未找到)' }

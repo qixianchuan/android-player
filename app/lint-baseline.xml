@@ -1,777 +1,186 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0"?>
 <issues format="6" by="lint 8.9.1" type="baseline" client="gradle" dependencies="false" name="AGP (8.9.1)" variant="all" version="8.9.1">
-
-    <issue
-        id="PictureInPictureIssue"
-        message="An activity in this app supports picture-in-picture and the targetSdkVersion is 31 or above; it is therefore strongly recommended to call both `setAutoEnterEnabled(true)` and `setSourceRectHint(...)`"
-        errorLine1="    &lt;application"
-        errorLine2="     ~~~~~~~~~~~">
-        <location
-            file="src/main/AndroidManifest.xml"
-            line="27"
-            column="6"/>
-    </issue>
-
-    <issue
-        id="SelectedPhotoAccess"
-        message="Your app is currently not handling Selected Photos Access introduced in Android 14+"
-        errorLine1="    &lt;uses-permission android:name=&quot;android.permission.READ_MEDIA_VIDEO&quot; />"
-        errorLine2="                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/AndroidManifest.xml"
-            line="16"
-            column="36"/>
-    </issue>
-
-    <issue
-        id="UseSwitchCompatOrMaterialCode"
-        message="Use `SwitchCompat` from AppCompat or `MaterialSwitch` from Material library"
-        errorLine1="        val bgSwitch = android.widget.Switch(this).apply {"
-        errorLine2="        ^">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="163"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="UseSwitchCompatOrMaterialCode"
-        message="Use `SwitchCompat` from AppCompat or `MaterialSwitch` from Material library"
-        errorLine1="        val enableSwitch = android.widget.Switch(activity).apply {"
-        errorLine2="        ^">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/PlayerDialogs.kt"
-            line="388"
-            column="9"/>
-    </issue>
-
-
-
-
-
-
-
-    <issue
-        id="SourceLockedOrientationActivity"
-        message="You should not lock orientation of your activities, so that you can support a good user experience for any device or orientation"
-        errorLine1="            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="349"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        when (val s = view?.videoSurfaceView) {"
-        errorLine2="                            ~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/kernel/IjkPlayerKernel.kt"
-            line="383"
-            column="29"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="    private val frameFetcher by lazy { com.atomcode.androidplayer.preview.SeekFrameFetcher(this) }"
-        errorLine2="                                                                          ~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="69"
-            column="75"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        binding.playerView.subtitleView?.apply {"
-        errorLine2="                           ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="116"
-            column="28"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, size)"
-        errorLine2="            ~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="117"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            setStyle("
-        errorLine2="            ~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="118"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                androidx.media3.ui.CaptionStyleCompat("
-        errorLine2="                                   ~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="119"
-            column="36"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                    /* edgeType = */ androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE,"
-        errorLine2="                                                                           ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="123"
-            column="76"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                frameFetcher.bind(mediaId) // R14：列表切换同步重绑抽帧目标"
-        errorLine2="                             ~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="249"
-            column="30"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,"
-        errorLine2="                                                      ~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="371"
-            column="55"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL,"
-        errorLine2="                                                      ~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="372"
-            column="55"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,"
-        errorLine2="                                                      ~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="373"
-            column="55"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH,"
-        errorLine2="                                                      ~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="374"
-            column="55"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT,"
-        errorLine2="                                                      ~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="375"
-            column="55"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        val current = binding.playerView.resizeMode"
-        errorLine2="                                         ~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="384"
-            column="42"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        binding.playerView.resizeMode = modes[next]"
-        errorLine2="                           ~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="386"
-            column="28"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        frameFetcher.fetch(positionMs) { bitmap ->"
-        errorLine2="                     ~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="538"
-            column="22"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        session.castToCurrentStream(uri)"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="579"
-            column="17"/>
-    </issue>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        frameFetcher.release()"
-        errorLine2="                     ~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="908"
-            column="22"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable, PlaylistSelectable, MuteSelectable, PlayerViewAttachable, TransferStateSelectable {"
-        errorLine2="                                                                                                                                                           ~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/kernel/Media3ControllerKernel.kt"
-            line="27"
-            column="156"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        val token = SessionToken(appContext, android.content.ComponentName(appContext, PlaybackService::class.java))"
-        errorLine2="                                                                                       ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/kernel/Media3ControllerKernel.kt"
-            line="149"
-            column="88"/>
-    </issue>
-
-    <issue
-        id="UnsafeOptInUsageError"
-        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="            cause is BehindLiveWindowException -> {"
-        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/kernel/Media3EventBridge.kt"
-            line="27"
-            column="22"/>
-    </issue>
-
-    <issue
-        id="ExportedService"
-        message="Exported service does not require permission"
-        errorLine1="        &lt;service"
-        errorLine2="         ~~~~~~~">
-        <location
-            file="src/main/AndroidManifest.xml"
-            line="66"
-            column="10"/>
-    </issue>
-
-    <issue
-        id="NotifyDataSetChanged"
-        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
-        errorLine1="        notifyDataSetChanged()"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/LibraryAdapters.kt"
-            line="27"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="NotifyDataSetChanged"
-        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
-        errorLine1="        notifyDataSetChanged()"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/LibraryAdapters.kt"
-            line="81"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="        &lt;Button"
-        errorLine2="         ~~~~~~">
-        <location
-            file="src/main/res/layout/activity_main.xml"
-            line="44"
-            column="10"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="        &lt;Button"
-        errorLine2="         ~~~~~~">
-        <location
-            file="src/main/res/layout/activity_main.xml"
-            line="52"
-            column="10"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="        &lt;Button"
-        errorLine2="         ~~~~~~">
-        <location
-            file="src/main/res/layout/activity_main.xml"
-            line="60"
-            column="10"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="        &lt;Button"
-        errorLine2="         ~~~~~~">
-        <location
-            file="src/main/res/layout/activity_main.xml"
-            line="68"
-            column="10"/>
-    </issue>
-
-    <issue
-        id="Autofill"
-        message="Missing `autofillHints` attribute"
-        errorLine1="        &lt;EditText"
-        errorLine2="         ~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_main.xml"
-            line="87"
-            column="10"/>
-    </issue>
-
-    <issue
-        id="Autofill"
-        message="Missing `autofillHints` attribute"
-        errorLine1="        &lt;EditText"
-        errorLine2="         ~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_main.xml"
-            line="159"
-            column="10"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        prefs.edit().putString(BACKUP_KEY, json).apply()"
-        errorLine2="        ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/playback/FavoritesStore.kt"
-            line="35"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        prefs.edit().putString(KEY, arr.toString()).apply()"
-        errorLine2="        ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/playback/FavoritesStore.kt"
-            line="67"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="            p.setDataSource(appContext, Uri.parse(source.uri))"
-        errorLine2="                                        ~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/kernel/IjkPlayerKernel.kt"
-            line="141"
-            column="41"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="                    prefs.edit().putFloat(&quot;size&quot;, size).apply()"
-        errorLine2="                    ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="151"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="                prefs.edit().putBoolean(&quot;bg&quot;, checked).apply()"
-        errorLine2="                ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="167"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="                prefs.edit().putInt(&quot;color&quot;, which).apply()"
-        errorLine2="                ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="177"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        prefs.edit().putBoolean(&quot;orientation_locked&quot;, orientationLocked).apply()"
-        errorLine2="        ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="328"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse(&quot;package:$packageName&quot;))"
-        errorLine2="                                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="427"
-            column="67"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="                        MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUri))"
-        errorLine2="                                                                ~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/kernel/Media3ControllerKernel.kt"
-            line="335"
-            column="65"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="        DownloadRequest.Builder(uri, android.net.Uri.parse(uri))"
-        errorLine2="                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/offline/OfflineStore.kt"
-            line="126"
-            column="38"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="                prefs.edit().remove(key).remove(&quot;meta_&quot; + key).apply()"
-        errorLine2="                ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/playback/PlaybackPositionStore.kt"
-            line="41"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        prefs.edit().putLong(key, positionMs).apply()"
-        errorLine2="        ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/playback/PlaybackPositionStore.kt"
-            line="46"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        prefs.edit()"
-        errorLine2="        ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/playback/PlaybackPositionStore.kt"
-            line="55"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        prefs.edit().remove(key).remove(&quot;meta_&quot; + key).apply()"
-        errorLine2="        ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/playback/PlaybackPositionStore.kt"
-            line="76"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        prefs.edit().clear().apply()"
-        errorLine2="        ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/playback/PlaybackPositionStore.kt"
-            line="80"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension property `View.isVisible` instead?"
-        errorLine1="                gestureTip.visibility = if (gestureTip.visibility == VISIBLE) GONE else VISIBLE"
-        errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/PlayerControllerView.kt"
-            line="138"
-            column="45"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension property `View.isVisible` instead?"
-        errorLine1="                gestureTip.visibility = if (gestureTip.visibility == VISIBLE) GONE else VISIBLE"
-        errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/PlayerControllerView.kt"
-            line="138"
-            column="45"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX function `createBitmap` instead?"
-        errorLine1="        val dest = Bitmap.createBitmap(targetView.width, targetView.height, Bitmap.Config.ARGB_8888)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/PlayerDialogs.kt"
-            line="284"
-            column="20"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="                fresh.setDataSource(appContext, Uri.parse(uri))"
-        errorLine2="                                                ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/preview/SeekFrameFetcher.kt"
-            line="136"
-            column="49"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `Bitmap.scale` instead?"
-        errorLine1="                ?.let { Bitmap.createScaledBitmap(it, 320, 180, true) }"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/preview/SeekFrameFetcher.kt"
-            line="177"
-            column="25"/>
-    </issue>
-
-    <issue
-        id="ClickableViewAccessibility"
-        message="`onTouch` lambda should call `View#performClick` when a click is detected"
-        errorLine1="    private val touchListener = View.OnTouchListener { root, event ->"
-        errorLine2="                                                     ^">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/FloatWindowController.kt"
-            line="42"
-            column="54"/>
-    </issue>
-
-    <issue
-        id="ClickableViewAccessibility"
-        message="Custom view ``FrameLayout`` has `setOnTouchListener` called on it but does not override `performClick`"
-        errorLine1="        root.setOnTouchListener(touchListener)"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/FloatWindowController.kt"
-            line="109"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="ClickableViewAccessibility"
-        message="Custom view `PlayerControllerView` overrides `onTouchEvent` but not `performClick`"
-        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
-        errorLine2="                 ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/PlayerControllerView.kt"
-            line="427"
-            column="18"/>
-    </issue>
-
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="        text.text = &quot;${e.title}（断点 ${posSec / 60}:${&quot;%02d&quot;.format(posSec % 60)}）&quot;"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/LibraryAdapters.kt"
-            line="53"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="SetTextI18n"
-        message="String literal in `setText` can not be translated. Use Android resources instead."
-        errorLine1="        text.text = &quot;${e.title}（断点 ${posSec / 60}:${&quot;%02d&quot;.format(posSec % 60)}）&quot;"
-        errorLine2="                                                     ~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/LibraryAdapters.kt"
-            line="53"
-            column="54"/>
-    </issue>
-
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="                text.text = &quot;📁 ${row.name}&quot;"
-        errorLine2="                            ~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/LibraryAdapters.kt"
-            line="102"
-            column="29"/>
-    </issue>
-
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="            sizeLabel.text = getString(R.string.subtitle_size) + &quot; ${size.toInt()}sp&quot;"
-        errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="142"
-            column="30"/>
-    </issue>
-
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="            sizeLabel.text = getString(R.string.subtitle_size) + &quot; ${size.toInt()}sp&quot;"
-        errorLine2="                                                                 ~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="142"
-            column="66"/>
-    </issue>
-
-    <issue
-        id="SetTextI18n"
-        message="String literal in `setText` can not be translated. Use Android resources instead."
-        errorLine1="            sizeLabel.text = getString(R.string.subtitle_size) + &quot; ${size.toInt()}sp&quot;"
-        errorLine2="                                                                                  ~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/MainActivity.kt"
-            line="142"
-            column="83"/>
-    </issue>
-
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="                text = &quot;$freqLabel  ${eq.getBandLevel(band.toShort()).toInt() / 100}dB&quot;"
-        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/PlayerDialogs.kt"
-            line="404"
-            column="24"/>
-    </issue>
-
-    <issue
-        id="SetTextI18n"
-        message="String literal in `setText` can not be translated. Use Android resources instead."
-        errorLine1="                text = &quot;$freqLabel  ${eq.getBandLevel(band.toShort()).toInt() / 100}dB&quot;"
-        errorLine2="                                                                                    ~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/PlayerDialogs.kt"
-            line="404"
-            column="85"/>
-    </issue>
-
-    <issue
-        id="SetTextI18n"
-        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="                        levelLabel.text = &quot;$freqLabel  ${level.toInt() / 100}dB&quot;"
-        errorLine2="                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/PlayerDialogs.kt"
-            line="414"
-            column="43"/>
-    </issue>
-
-    <issue
-        id="SetTextI18n"
-        message="String literal in `setText` can not be translated. Use Android resources instead."
-        errorLine1="                        levelLabel.text = &quot;$freqLabel  ${level.toInt() / 100}dB&quot;"
-        errorLine2="                                                                             ~~">
-        <location
-            file="src/main/java/com/atomcode/androidplayer/ui/PlayerDialogs.kt"
-            line="414"
-            column="78"/>
-    </issue>
-
+    <issue id="PictureInPictureIssue" message="An activity in this app supports picture-in-picture and the targetSdkVersion is 31 or above; it is therefore strongly recommended to call both `setAutoEnterEnabled(true)` and `setSourceRectHint(...)`" errorLine1="    &lt;application" errorLine2="     ~~~~~~~~~~~">
+        <location file="src/main/AndroidManifest.xml" line="33" column="6" />
+    </issue>
+    <issue id="SelectedPhotoAccess" message="Your app is currently not handling Selected Photos Access introduced in Android 14+" errorLine1="    &lt;uses-permission android:name=&quot;android.permission.READ_MEDIA_VIDEO&quot; /&gt;" errorLine2="                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/AndroidManifest.xml" line="16" column="36" />
+    </issue>
+    <issue id="UseSwitchCompatOrMaterialCode" message="Use `SwitchCompat` from AppCompat or `MaterialSwitch` from Material library" errorLine1="        val enableSwitch = Switch(activity).apply {" errorLine2="        ^">
+        <location file="src/main/java/com/atomcode/androidplayer/ui/EqualizerDialog.kt" line="46" column="9" />
+    </issue>
+    <issue id="UseSwitchCompatOrMaterialCode" message="Use `SwitchCompat` from AppCompat or `MaterialSwitch` from Material library" errorLine1="        val bgSwitch = android.widget.Switch(this).apply {" errorLine2="        ^">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="190" column="9" />
+    </issue>
+    <issue id="SourceLockedOrientationActivity" message="You should not lock orientation of your activities, so that you can support a good user experience for any device or orientation" errorLine1="            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="387" column="13" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="        when (val s = view.videoSurfaceView) {" errorLine2="                           ~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/kernel/IjkPlayerKernel.kt" line="541" column="28" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="    private val frameFetcher by lazy { com.atomcode.androidplayer.preview.SeekFrameFetcher(this) }" errorLine2="                                                                          ~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="65" column="75" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="        binding.playerView.subtitleView?.apply {" errorLine2="                           ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="139" column="28" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="            setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, size)" errorLine2="            ~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="140" column="13" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="            setStyle(" errorLine2="            ~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="141" column="13" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="                androidx.media3.ui.CaptionStyleCompat(" errorLine2="                                   ~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="142" column="36" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="                    /* edgeType = */ androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE," errorLine2="                                                                           ~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="146" column="76" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="                frameFetcher.bind(mediaId) // R14：列表切换同步重绑抽帧目标" errorLine2="                             ~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="276" column="30" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT," errorLine2="                                                      ~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="436" column="55" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL," errorLine2="                                                      ~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="437" column="55" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM," errorLine2="                                                      ~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="438" column="55" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH," errorLine2="                                                      ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="439" column="55" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT," errorLine2="                                                      ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="440" column="55" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="        val current = binding.playerView.resizeMode" errorLine2="                                         ~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="449" column="42" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="        binding.playerView.resizeMode = modes[next]" errorLine2="                           ~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="451" column="28" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="        frameFetcher.fetch(positionMs) { bitmap -&gt;" errorLine2="                     ~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="610" column="22" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="        session.castToCurrentStream(uri)" errorLine2="                ~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="657" column="17" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="        frameFetcher.release()" errorLine2="                     ~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="738" column="22" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, SpeedSelectable, PlaylistSelectable, MuteSelectable, PlayerViewAttachable, TransferStateSelectable {" errorLine2="                                                                                                                                                           ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/kernel/Media3ControllerKernel.kt" line="25" column="156" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="        val token = SessionToken(appContext, android.content.ComponentName(appContext, PlaybackService::class.java))" errorLine2="                                                                                       ~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/kernel/Media3ControllerKernel.kt" line="149" column="88" />
+    </issue>
+    <issue id="UnsafeOptInUsageError" message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`" errorLine1="            cause is BehindLiveWindowException -&gt; {" errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/kernel/Media3EventBridge.kt" line="27" column="22" />
+    </issue>
+    <issue id="ExportedService" message="Exported service does not require permission" errorLine1="        &lt;service" errorLine2="         ~~~~~~~">
+        <location file="src/main/AndroidManifest.xml" line="78" column="10" />
+    </issue>
+    <issue id="NotifyDataSetChanged" message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort." errorLine1="        notifyDataSetChanged()" errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/ui/LibraryAdapters.kt" line="27" column="9" />
+    </issue>
+    <issue id="NotifyDataSetChanged" message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort." errorLine1="        notifyDataSetChanged()" errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/ui/LibraryAdapters.kt" line="89" column="9" />
+    </issue>
+    <issue id="ButtonStyle" message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)" errorLine1="        &lt;Button" errorLine2="         ~~~~~~">
+        <location file="src/main/res/layout/activity_main.xml" line="51" column="10" />
+    </issue>
+    <issue id="ButtonStyle" message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)" errorLine1="        &lt;Button" errorLine2="         ~~~~~~">
+        <location file="src/main/res/layout/activity_main.xml" line="59" column="10" />
+    </issue>
+    <issue id="ButtonStyle" message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)" errorLine1="        &lt;Button" errorLine2="         ~~~~~~">
+        <location file="src/main/res/layout/activity_main.xml" line="67" column="10" />
+    </issue>
+    <issue id="ButtonStyle" message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)" errorLine1="        &lt;Button" errorLine2="         ~~~~~~">
+        <location file="src/main/res/layout/activity_main.xml" line="75" column="10" />
+    </issue>
+    <issue id="Autofill" message="Missing `autofillHints` attribute" errorLine1="        &lt;EditText" errorLine2="         ~~~~~~~~">
+        <location file="src/main/res/layout/activity_main.xml" line="94" column="10" />
+    </issue>
+    <issue id="Autofill" message="Missing `autofillHints` attribute" errorLine1="        &lt;EditText" errorLine2="         ~~~~~~~~">
+        <location file="src/main/res/layout/activity_main.xml" line="166" column="10" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="        prefs.edit().putString(BACKUP_KEY, current).apply()" errorLine2="        ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/playback/FavoritesStore.kt" line="58" column="9" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="        prefs.edit().putString(KEY, arr.toString()).apply()" errorLine2="        ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/playback/FavoritesStore.kt" line="88" column="9" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `String.toUri` instead?" errorLine1="            p.setDataSource(appContext, Uri.parse(source.uri))" errorLine2="                                        ~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/kernel/IjkPlayerKernel.kt" line="191" column="41" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="                    prefs.edit().putFloat(&quot;size&quot;, size).apply()" errorLine2="                    ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="178" column="21" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="                prefs.edit().putBoolean(&quot;bg&quot;, checked).apply()" errorLine2="                ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="194" column="17" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="                prefs.edit().putInt(&quot;color&quot;, which).apply()" errorLine2="                ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="204" column="17" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="        prefs.edit().putBoolean(&quot;orientation_locked&quot;, orientationLocked).apply()" errorLine2="        ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="366" column="9" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `String.toUri` instead?" errorLine1="                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse(&quot;package:$packageName&quot;))" errorLine2="                                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/MainActivity.kt" line="492" column="67" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `String.toUri` instead?" errorLine1="                        MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUri))" errorLine2="                                                                ~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/kernel/Media3ControllerKernel.kt" line="352" column="65" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `String.toUri` instead?" errorLine1="            Uri.parse(mediaId)," errorLine2="            ~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/util/MediaTitleResolver.kt" line="65" column="13" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `String.toUri` instead?" errorLine1="        DownloadRequest.Builder(uri, android.net.Uri.parse(uri))" errorLine2="                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/offline/OfflineStore.kt" line="148" column="38" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="                prefs.edit().remove(key).remove(&quot;meta_&quot; + key).apply()" errorLine2="                ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/playback/PlaybackPositionStore.kt" line="50" column="17" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="        prefs.edit().putLong(key, positionMs).apply()" errorLine2="        ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/playback/PlaybackPositionStore.kt" line="55" column="9" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="        prefs.edit()" errorLine2="        ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/playback/PlaybackPositionStore.kt" line="64" column="9" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="        prefs.edit().remove(key).remove(&quot;meta_&quot; + key).apply()" errorLine2="        ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/playback/PlaybackPositionStore.kt" line="85" column="9" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="        prefs.edit().clear().apply()" errorLine2="        ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/playback/PlaybackPositionStore.kt" line="89" column="9" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension property `View.isVisible` instead?" errorLine1="                gestureTip.visibility = if (gestureTip.visibility == VISIBLE) GONE else VISIBLE" errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/PlayerControllerView.kt" line="138" column="45" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension property `View.isVisible` instead?" errorLine1="                gestureTip.visibility = if (gestureTip.visibility == VISIBLE) GONE else VISIBLE" errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/PlayerControllerView.kt" line="138" column="45" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `String.toUri` instead?" errorLine1="                fresh.setDataSource(appContext, Uri.parse(uri))" errorLine2="                                                ~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/preview/SeekFrameFetcher.kt" line="165" column="49" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `Bitmap.scale` instead?" errorLine1="                    Bitmap.createScaledBitmap(it, PREVIEW_WIDTH_PX, PREVIEW_HEIGHT_PX, true)" errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/preview/SeekFrameFetcher.kt" line="219" column="21" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX function `createBitmap` instead?" errorLine1="        val dest = Bitmap.createBitmap(targetView.width, targetView.height, Bitmap.Config.ARGB_8888)" errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/ui/ToolsDialog.kt" line="164" column="20" />
+    </issue>
+    <issue id="ClickableViewAccessibility" message="`onTouch` lambda should call `View#performClick` when a click is detected" errorLine1="    private val touchListener = View.OnTouchListener { root, event -&gt;" errorLine2="                                                     ^">
+        <location file="src/main/java/com/atomcode/androidplayer/ui/FloatWindowController.kt" line="42" column="54" />
+    </issue>
+    <issue id="ClickableViewAccessibility" message="Custom view ``FrameLayout`` has `setOnTouchListener` called on it but does not override `performClick`" errorLine1="        root.setOnTouchListener(touchListener)" errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/ui/FloatWindowController.kt" line="117" column="9" />
+    </issue>
+    <issue id="ClickableViewAccessibility" message="Custom view `PlayerControllerView` overrides `onTouchEvent` but not `performClick`" errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {" errorLine2="                 ~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/PlayerControllerView.kt" line="433" column="18" />
+    </issue>
+    <issue id="SetTextI18n" message="Do not concatenate text displayed with `setText`. Use resource string with placeholders." errorLine1="                text = &quot;$freqLabel  ${PlayerDialogLogic.formatBandLevel(band.levelMilliBel.toInt())}&quot;" errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/ui/EqualizerDialog.kt" line="60" column="24" />
+    </issue>
+    <issue id="SetTextI18n" message="Do not concatenate text displayed with `setText`. Use resource string with placeholders." errorLine1="                        levelLabel.text = &quot;$freqLabel  ${PlayerDialogLogic.formatBandLevel(level.toInt())}&quot;" errorLine2="                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/atomcode/androidplayer/ui/EqualizerDialog.kt" line="70" column="43" />
+    </issue>
 </issues>

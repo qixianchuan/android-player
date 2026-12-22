@@ -3,10 +3,10 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态（2026-12-22 对齐；迭代至 R76。逐轮流水不在此罗列——见下方各轮小节与 [learning/04](learning/04-10轮学习迭代计划.md) 进度表）：
-> - **阶段**：质量阶段（R61 起）。静态走查已收敛——R62 / R63 / R65 三轮全仓 + R66 增量复核 + R67 独立复核，**无未修代码缺陷**；R64 首次上机兑现真机冒烟缺口（2 P0 + 1 P1）；余项为需真机 / Gitee 页面 / 外部环境的验证（见 [learning/09](learning/09-架构总览与模块地图.md) §八）。版本 **v1.3**（tag v1.3 = R63；versionCode 对齐史见 README「版本号约定」与 CHANGELOG v1.3 段），R64 起的修复尚未发版
-> - **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页颗粒度对齐；**R76 文案资源化 + 可访问性/焦点补齐已完成**）——冒烟脚本 12 项断言 × 手机 / 平板 / release 三组全绿、文档自检 19 项、MainActivity 1168 → 850 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解、main 用户可见中文硬编码清零（`strings.xml` 149 条 + 1 array）。基线：源码 59 文件 8307 行、单测 21 文件 192 用例、lint 0 errors / 0 warnings（baseline 68）、五道门禁全绿
-> - **下一步**：见本文件「下一步（R77 起）」——剩余候选 B 冒烟扩面 / C v1.4 发版（A 已于 R76 完成），另有 4 项待所有者拍板
+> 当前状态（2026-12-22 对齐；迭代至 R77。逐轮流水不在此罗列——见下方各轮小节与 [learning/04](learning/04-10轮学习迭代计划.md) 进度表）：
+> - **阶段**：质量阶段（R61 起）。静态走查已收敛——R62 / R63 / R65 三轮全仓 + R66 增量复核 + R67 独立复核，**无未修代码缺陷**；R64 首次上机兑现真机冒烟缺口（2 P0 + 1 P1）；余项为需真机 / Gitee 页面 / 外部环境的验证（见 [learning/09](learning/09-架构总览与模块地图.md) §八）。版本 **v1.4.0**（tag v1.4 = R77），R64~R76 修复已随 v1.4 发布（上一节点 v1.3 的源码带启动即崩缺陷）
+> - **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页颗粒度对齐；R76 文案资源化 + 可访问性/焦点补齐；**R77 v1.4.0 发版完成**）——冒烟脚本 12 项断言 × 手机 / 平板 / release 三组全绿、文档自检 19 项、MainActivity 1168 → 850 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解、main 用户可见中文硬编码清零（`strings.xml` 149 条 + 1 array）。基线：源码 59 文件 8307 行、单测 21 文件 192 用例、lint 0 errors / 0 warnings（baseline 61）、五道门禁全绿
+> - **下一步**：见本文件「下一步（R78 起）」——剩余候选 B 冒烟扩面，另有 3 项待所有者拍板
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -315,17 +315,27 @@
 - [x] **五道门禁 + 双冒烟全绿**：`testDebugUnitTest` 192/192；`lintDebug` 0/0（baseline 68 不变）；`assembleDebug` 24,062,126 B；`assembleRelease` media3 **4,469,879 B**；`assembleRelease -Pkernel=ijk` **18,864,274 B**；debug 冒烟 **12/12** 89s（`20261222-082923`，S3 1565ms、S5/S9 格式正常、S10 7343ms）；media3 release 冒烟 **12/12** 78s（`20261222-083330`，S3 **358ms**、S10 7346ms）
 - [x] **指标与台账**：源码 **59 文件 / 8307 行**（+1 文件/+90 行）；MainActivity **850**（+4）；notes 36→37 篇；`docs-check` 同步后 19/19 PASS
 
-### 下一步（R77 起；R76 完成，2026-12-22 更新）
+### R77 v1.4.0 发版轮（候选 C，2026-12-22，tag `v1.4`）
+> 「先拉取 对齐颗粒度 然后推进」：`pull --ff-only` 确认本地/远端都在 `335056c`（R76）、现状页口径一致后执行候选 C。明细见 [notes/r77-v1.4-release.md](notes/r77-v1.4-release.md)。
+- [x] **拉取对齐**：`fetch` + `pull --ff-only` 已是最新（`335056c`）；before 现状页 R76 口径核对一致（test 21/192、source 59/8307、MainActivity 850、baseline 68），先对齐再推进
+- [x] **版本对齐（aapt2 实证）**：`versionCode 3 → 4`、`versionName 1.3.0 → 1.4.0`（ijk 变体 `1.4.0-ijk`）；badging 确认 `versionCode='4' versionName='1.4.0'`；annotated tag **`v1.4`**；CHANGELOG 顶段 `## v1.4（R64~R77 累计）`，历史轮次标题去掉「未发版」前缀
+- [x] **发版复验刷新陈旧 lint 基线（68 → 61）**：改版本触发重配后 `lintDebug` 报 5 warnings + 12 条旧基线失配（R70/R74 拆解迁移后位置/代码行变化，7 条死 + 5 条同 ID 存量告警）；用全量 lint 报告重建 `app/lint-baseline.xml`（21 errors + 40 warnings = 61 条全命中），恢复后 `lintDebug` **0 errors / 0 warnings**、0 失配；`build.gradle.kts` 注释同步
+- [x] **五道门禁**：`testDebugUnitTest` **21 文件 192 用例 0 失败**；`lintDebug` **0/0（baseline 61）**；`assembleDebug` **21,516,660 B**；`assembleRelease` media3 **4,469,883 B**（SHA256 `B1A35503…3351C`）；`assembleRelease -Pkernel=ijk` **18,864,274 B**（SHA256 `9A6D760D…54CF`）；mapping 留存 `build/release-v1.4.0/`
+- [x] **三组冒烟 12/12**：手机 debug 96s（`20261222-130846`，S3 2694ms / S10 7693ms）；平板 debug 94s（`20261222-131027`，两栏 `540 ≤ 556`、localList 644x640 / S10 7510ms）；media3 release 93s（`20261222-131208`，S3 540ms / S10 7344ms）。首次手机 debug 因模拟器宿主 **Quickstep ANR 对话框**遮住主界面在 S4 失败（`20261222-130742`，应用无 FATAL），重跑 12/12
+- [x] **文档与自检**：新增 notes `r77-v1.4-release.md`（notes 37→38 篇）；README / ROADMAP / 09 §一 版本更新为 v1.4.0；`docs-check.ps1` 台账正则兼容版本段标题；`docs-check` **PASS=19 FAIL=0**
+- [x] **提交与发布**：commit `chore(release): R77 v1.4.0 — versionCode 3→4 / tag v1.4 + lint 基线刷新 68→61`，annotated tag `v1.4`，push `master` + tag 到 Gitee
+
+### 下一步（R78 起；R77 发版完成，2026-12-22 更新）
 
 > 颗粒度约定：**一轮一事**、一个提交、五道门禁 + 冒烟 + 台账同步；现状页（README 状态行 / 本篇顶部 / 09 §一）只保留「阶段 / 当前批次 / 下一步」，逐轮流水进上方各轮小节与 04 / CHANGELOG。
 
-**候选轮（A 已完成；剩余建议 C → B）**
+**候选轮（A / C 已完成；只剩 B）**
 
 | 序 | 候选 | 颗粒度 | 前置 / 阻塞 |
 |---|---|---|---|
 | A | ~~文案资源化 + 可访问性 / 焦点补齐~~ **✅ R76 已完成** | 已完成：中文硬编码清零 + a11y/焦点补齐 + 5 条单测 | — |
-| B | 冒烟扩面：ijk 基础起播 + TV 镜像 / HLS 轨道 · 明文 HTTP · 小窗循环 | 中轮，建议拆两轮（B1 ijk + TV，B2 HLS + 明文 + 小窗），每轮 2~3 项断言 | 本机桌面终端 PATH 需装回 pwsh 7；**代理会话内沙箱 pwsh 7.6.4 已可运行 `emulator-smoke.ps1`（R76 实测）** |
-| C | v1.4 发版轮：versionCode 3 → 4、versionName 1.4.0、tag、CHANGELOG 收口 | 小轮（纯配置 + 文档 + 三组冒烟） | 需所有者拍板时点。**事实：tag `v1.3`（dce0c2d，10-01）对应的源码带着启动即崩缺陷**（R64 才修），其后 R64~R76 共 13 轮修复未发版 |
+| C | ~~v1.4 发版轮~~ **✅ R77 已完成（tag `v1.4`）** | 已完成：versionCode 4 / versionName 1.4.0 / tag / CHANGELOG 收口 + 三组冒烟 + lint 基线刷新 | — |
+| B | 冒烟扩面：ijk 基础起播 + TV 镜像 / HLS 轨道 · 明文 HTTP · 小窗循环 | 中轮，建议拆两轮（B1 ijk + TV，B2 HLS + 明文 + 小窗），每轮 2~3 项断言 | 本机桌面终端 PATH 需装回 pwsh 7；**代理会话内沙箱 pwsh 7.6.4 已可运行 `emulator-smoke.ps1`（R76/R77 实测）** |
 
 不建议先做：MainActivity 再拆（850 行，剩余是生命周期 / 渲染接线 / 对话框入口，09 §六 判断继续拆收益递减）。
 
@@ -335,11 +345,11 @@
 - 候选缺陷：onStop 落盘读数停在起播瞬间（R64 挂账 2，候选 P1；R65 静态复核无可见缺陷，待插桩复现）
 - 长期项：崩溃上报通道（需先定上报目标）、V2.0 候选池（Compose 暂缓 / 弹幕 / DRM / Room，R61 结论）
 
-**待所有者拍板（R75 登记，R76 更新）**
+**待所有者拍板（R75 登记，R77 更新）**
 
-1. **是否现在发 v1.4**（候选 C）——建议尽快：`v1.3` 的包在任何设备上启动即崩
-2. **下一批先做 B 还是先发 v1.4**——候选 A 已于 R76 完成；B 需本机桌面 PATH 的 pwsh 7（代理会话内已可实跑）
-3. **是否把 pwsh 7 装回桌面 PATH**——工具链迁移后桌面终端没有（`C:\tools`、`D:\software`、`~/.workbuddy` 均无）；代理会话的沙箱运行时自带 `pwsh 7.6.4`，R76 冒烟与 docs-check 已实际运行通过
+1. ~~是否现在发 v1.4~~ **✅ R77 已发（tag `v1.4`）**
+2. **何时启动候选 B（冒烟扩面）**——建议拆 B1（ijk 基础起播 + TV 镜像）/ B2（HLS 轨道 · 明文 HTTP · 小窗循环）；代理会话内可实跑
+3. **是否把 pwsh 7 装回桌面 PATH**——工具链迁移后桌面终端没有；代理会话的沙箱运行时自带 `pwsh 7.6.4`，R76/R77 冒烟与 docs-check 已实际运行通过
 4. **崩溃上报目标**——定不下来则该长期项保持开放
 
 ### 接手后续航 · 规划依据（R29 起）

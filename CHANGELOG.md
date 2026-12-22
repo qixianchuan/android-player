@@ -2,7 +2,31 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
-## 未发版（R76 文案资源化 + 可访问性 / 焦点补齐，2026-12-22）
+## v1.4（R77 发版，覆盖 R64~R77 累计，2026-12-22，tag `v1.4`）
+
+> 继 `v1.3`（R63，2026-10-01）之后的首个版本节点，覆盖 **R64~R77 共 14 轮**。
+> `v1.3` 对应的源码带着 **启动即崩缺陷**（R64 修复的构造期读 SharedPreferences P0），R64~R76 共 13 轮修复/收口一直未发版；
+> 本次统一对齐 `versionCode` / `versionName` / git tag / CHANGELOG 四处口径。明细见 [docs/notes/r77-v1.4-release.md](docs/notes/r77-v1.4-release.md)。
+
+### 版本对齐（aapt2 实证）
+- `versionCode` 3 → **4**；`versionName` `1.3.0` → **`1.4.0`**（`-Pkernel=ijk` 变体为 `1.4.0-ijk`）
+- media3 release badging：`versionCode='4' versionName='1.4.0'`；ijk release：`versionCode='4' versionName='1.4.0-ijk'`；debug：`4 / 1.4.0`
+- annotated tag **`v1.4`** 指向本轮提交；约定不变：功能轮不改版本号，带 tag 的版本必须同时抬 `versionCode`
+
+### 主要修复与能力（R64~R76）
+- **上机 P0**：R64 修「MainActivity 构造期读 SharedPreferences 启动即崩」+「DefaultPreloadManager 漏 Cache 队列 ≥2 项 NPE」
+- **质量收口**：R65 1 P2 + 15 P3（ENDED 后轮询恢复 `PollingPolicy`、下载列表主线程 I/O、平板两栏溢出等）；R66 3 低危（prepare 契约如实、Media3 release 幂等、下载查询 executor）；R67 4 P2 + 4 P3（Cast 状态派发 `StateDispatchPolicy`、崩溃日志后台读盘、`session.release()` 等）；三轮全仓/增量复核后无未修代码缺陷
+- **工程化**：R69/R73 模拟器冒烟脚本 12 项断言（手机/平板/release 三组全绿）；R72 分支 CI 补 `-Pkernel=ijk` 门禁 + `tools/docs-check.ps1` 19 项自检；R68/R75 文档口径与现状页颗粒度对齐
+- **架构与体验**：R70 MainActivity 1168 → 850 行；R71 三内核轮询骨架 `KernelPollingDriver`；R74 历史/收藏标题 `MediaTitleResolver` 修复 + `PlayerDialogs` 648 → 92 行门面 + 28 条单测；R76 文案资源化（中文硬编码 17 行 19 处 → 0，`strings.xml` 149 条 + 1 array）+ 可访问性/焦点补齐
+- **R77 发版复验顺手刷新陈旧 lint 基线**：68 → **61**（R70/R74 后 12 条旧条目失配：7 条死条目清除、5 条同 ID 存量告警重新落锚；全量 61 条 = 21 errors + 40 warnings）
+
+### 门禁与产物（最终代码）
+- 测试 **21 文件 / 192 用例 / 0 失败**；lint **0 errors / 0 warnings**（baseline 61 全命中 0 失配）；源码 59 文件 / 8307 行、MainActivity 850 行
+- **debug APK** 21,516,660 B；**media3 release**（R8 + 签名）**4,469,883 B**（SHA256 `B1A35503…3351C`）；**ijk release** **18,864,274 B**（SHA256 `9A6D760D…54CF`）
+- 模拟器冒烟三组 **12/12**：手机 debug 96s（`20261222-130846`，S3 2694ms / S10 pos=7693ms）、平板 debug 94s（`20261222-131027`，两栏 540≤556 / S10 7510ms）、media3 release 93s（`20261222-131208`，S3 540ms / S10 7344ms）；首次 debug 因模拟器宿主 Quickstep ANR 对话框遮挡 S4 失败，应用无崩溃，重跑通过
+- `tools/docs-check.ps1` **PASS=19 FAIL=0**；mapping 归档于本地 `build/release-v1.4.0/`（build 不入库）
+
+## R76 文案资源化 + 可访问性 / 焦点补齐，2026-12-22
 
 > 候选轮 A（R75 登记）。**代码轮：不改版本号（versionCode 3 / versionName 1.3.0）。** 明细见 [docs/notes/r76-i18n-a11y.md](docs/notes/r76-i18n-a11y.md)。
 
@@ -18,7 +42,7 @@
 - **指标**：源码 **59 文件 / 8307 行**（+1 文件 / +90 行）；MainActivity **850**（+4）；`strings.xml` 149 条 + 1 array；notes 36→37 篇
 - 边界：仅新增中文默认资源，英文/多语言翻译未做；未跑 TalkBack 全流程自动断言（静态属性 + 冒烟回归）；TV 遥控器真机仍手工；pwsh 7 在代理会话沙箱可用（7.6.4），桌面 PATH 待确认
 
-## 未发版（R75 现状页颗粒度对齐，2026-12-21）
+## R75 现状页颗粒度对齐，2026-12-21
 
 > 「先拉取，对齐颗粒度」：fetch 对表后把现状页压成「阶段 / 当前批次 / 下一步」，逐轮流水不留在现状页。
 > **纯文档轮：无代码改动、不改版本号。** 明细与换下原文归档见 [docs/notes/r75-status-granularity.md](docs/notes/r75-status-granularity.md)。
@@ -31,7 +55,7 @@
 - 边界：候选 B（冒烟扩面）在 pwsh 7 装回前无法开跑；存量历史 / 收藏数字标题不批量改写存储（R74 边界不变）；Linux 冒烟实跑、Gitee 流水线实核仍留后续
 - 台账同步：04 进度表 R75 行 + 变更记录、learning README v1.47 + 09 索引行、09 数据口径/§一/§六/§七/§八/迭代记录、notes README r75 行、README/ROADMAP
 
-## 未发版（R74 历史标题修复 + PlayerDialogs 拆解 + 纯逻辑单测，2026-12-18）
+## R74 历史标题修复 + PlayerDialogs 拆解 + 纯逻辑单测，2026-12-18
 
 > 建议路线第三轮：修复 R73 冒烟发现的历史标题数字 id 缺陷、拆解 648 行的 `PlayerDialogs`、补纯逻辑单测。
 > **代码轮：不改版本号（versionCode 3 / versionName 1.3.0）。** 明细见 [docs/notes/r74-player-dialogs-and-titles.md](docs/notes/r74-player-dialogs-and-titles.md)。
@@ -44,7 +68,7 @@
 - **指标**：源码 **58 文件 / 8217 行**（+9 文件 / +278 行）；MainActivity **846**（+2）；单测 **20 文件 187 用例**；notes 34→35 篇
 - 边界：存量历史/收藏数字标题仅显示层重查，不批量改写存储（该条下次播放写回 meta）；全仓硬编码中文资源化、Linux 冒烟实跑、Gitee 流水线实核仍留后续
 
-## 未发版（R73 冒烟脚本扩展，2026-12-17）
+## R73 冒烟脚本扩展，2026-12-17
 
 > 建议路线第二轮：平板两栏 + release 包 + 历史落盘/断点续播 + 跨平台化。
 > **纯工具/文档轮：无 app 源码改动、不改版本号。** 明细见 [docs/notes/r73-smoke-extension.md](docs/notes/r73-smoke-extension.md)。
@@ -57,7 +81,7 @@
 - 边界：仍只覆盖 Media3 APK（debug/release）；ijk/Cast/TV/HLS 明文/小窗/弱网仍手工；Linux 代码路径未实机验证
 - 台账同步：04 进度表 R73 行 + 变更记录、learning README v1.45 + 09 索引行、09 数据口径/§一/§四/§七/迭代记录、notes README r73 行、README/ROADMAP/CHANGELOG
 
-## 未发版（R72 工程自动化轮，2026-12-17）
+## R72 工程自动化轮，2026-12-17
 
 > 仓库整体分析后的第一轮落地：分支 CI 门禁对齐 + 文档自检脚本 + README 瘦身。
 > **纯工具/文档/配置轮：无 app 源码改动、不改版本号。** 明细见 [docs/notes/r72-docs-ci-round.md](docs/notes/r72-docs-ci-round.md)。
@@ -69,7 +93,7 @@
 - **验证**：`pwsh tools/docs-check.ps1` **PASS=19 FAIL=0 SKIP=0**（同步台账前/后各跑一次）；`assembleDebug` 复核 build 脚本可解析；源码 49 文件/7939 行、MainActivity 844、单测 18/159、lint baseline 68 均不变；notes 32 → **33 篇**
 - 台账同步：04 进度表 R72 行 + 变更记录、learning README v1.44 + 09 索引行、09 数据口径/§一/§四/§七/迭代记录、notes README r72 行、README/ROADMAP/CHANGELOG
 
-## 未发版（R71 三内核进度轮询骨架收口，2026-12-16）
+## R71 三内核进度轮询骨架收口，2026-12-16
 
 > 架构提升第 3 步（三步路线收尾）：Media3 / ijk / Cast 各一份的 500ms 主线程轮询复制品合并为 `KernelPollingDriver`。
 > **纯重构：无行为变化、不改版本号。** 明细见 [docs/notes/r71-kernel-polling-driver.md](docs/notes/r71-kernel-polling-driver.md)。
@@ -81,7 +105,7 @@
 - 边界：冒烟脚本只覆盖 Media3 debug；ijk / Cast 运行时不在脚本内（ijk 改动为纯骨架替换，由驱动单测 + 编译 + release·ijk 构建兜底；真机手工回归仍列 09 §八 开放项）
 - 台账同步：04 进度表 R71 行 + 变更记录、learning README v1.43 + 09 索引行、09 数据口径/§一/§二/§五/§七/迭代记录、notes README r71 行、README/ROADMAP/CHANGELOG
 
-## 未发版（R70 MainActivity 拆解，2026-12-16）
+## R70 MainActivity 拆解，2026-12-16
 
 > 架构提升第 2 步：本地媒体库 + 下载面板自 MainActivity 抽出。**纯重构：无行为变化、不改版本号。**
 > 明细见 [docs/notes/r70-mainactivity-split.md](docs/notes/r70-mainactivity-split.md)。
@@ -93,7 +117,7 @@
 - **验证**：五道门禁全绿 —— `assembleDebug`（APK 21,557,024 B）/ `testDebugUnitTest`（17 文件 **152 用例 0 失败**）/ `lintDebug`（0/0，baseline 68）/ `assembleRelease`（4,460,019 B）/ `assembleRelease -Pkernel=ijk`（18,854,566 B，单独调用）；**R69 模拟器冒烟 10/10**（冷启 57s，证据 `build/emulator-smoke/20261216-172843/`；抽离后共跑两轮均 10/10）
 - 台账同步：04 进度表 R70 行 + 变更记录、learning README v1.42 + 09 索引行、09 数据口径/§一/§二/§四/§六/§七/§八/迭代记录、notes README r70 行、README/ROADMAP/CHANGELOG
 
-## 未发版（R69 模拟器冒烟脚本化，2026-12-16）
+## R69 模拟器冒烟脚本化，2026-12-16
 
 > 架构提升第 1 步：把 R64/R65 的手工模拟器冒烟固化为一条命令。**纯工具/文档轮：app 源码零改动、不改版本号。**
 > 用法与边界见 [docs/notes/r69-emulator-smoke.md](docs/notes/r69-emulator-smoke.md)。
@@ -105,7 +129,7 @@
 - **边界**：只覆盖 Media3 主内核 debug 包；ijk（无 MediaSession）/ release 混淆 / Cast / TV / HLS 轨道·明文 HTTP·小窗循环·弱网 / 平板两栏仍为手工项（09 §八）
 - 台账同步：04 进度表补 R69 行、learning README 补 v1.41、09 文档计数 notes 30 篇 + 迭代记录、notes README 索引、README/ROADMAP/CHANGELOG
 
-## 未发版（R68 文档提升轮，2026-12-16）
+## R68 文档提升轮，2026-12-16
 
 > 纯文档轮：**无代码改动、不改版本号**。前置为同日 `8834713` 文档口径对齐（R67 补账）；明细见 [docs/notes/r68-docs-round.md](docs/notes/r68-docs-round.md)。
 
@@ -115,7 +139,7 @@
 - **新增**：`docs/notes/r68-docs-round.md`（本轮审计方法 + 可复用的文档自检清单）；各台账补 R68 行
 - 自检：全仓文档本地链接 0 失效；notes 29 篇在 notes/README 与 09 §七 全覆盖；diff 仅 `*.md`
 
-## 未发版（R67，2026-11-08）
+## R67，2026-11-08）
 
 > 接手后的独立一轮全仓 code review（不预设 R66「不需要再走全量」的结论，逐层重读）。
 > 结论 **8 项**（4 P2 + 4 P3，**无 P0/P1**），全部修复。功能轮不改版本号，随下个 tag 一并抬 versionCode。
@@ -159,7 +183,7 @@
   `PollingPolicy` 三内核对称、`SeekFrameFetcher` 代数防过期完备、ijk 六处 native 调用的
   身份守卫齐全
 
-## 未发版（R66，2026-10-13）
+## R66，2026-10-13）
 
 > R64/R65 增量定点复核（不走全量——R65 已收敛到 1 P2 + 15 P3，边际收益递减）。
 > 结论 **3 项、全低危**（1 P3 + 2 P4，**无 P0/P1**），全部修复。
@@ -185,7 +209,7 @@
   executor 是平台调用），按 mutation-verify 惯例**不加永远绿的测试**
 - 测试 **145 / 0**（不变）；lint **0 / 0**（基线 74 条不变）；源码 45 文件 / 7574 行
 
-## 未发版（R65，2026-10-13）
+## R65，2026-10-13）
 
 > 第三次全仓走查（五批）。功能轮不改版本号，随下个 tag 一并抬 versionCode。
 
@@ -214,7 +238,7 @@
 - 测试 139 → **145**（新增 PollingPolicyTest 6 用例）；lint **0/0**（基线 87 → 74 条，
   清掉 13 条因 `showDownloadsDialog` 重构而失配的死条目）；五道门禁全绿
 
-## 未发版（R64，2026-10-05）
+## R64，2026-10-05）
 
 > 模拟器回归轮（首次上机）。功能轮不改版本号，随下个 tag 一并抬 versionCode。
 
@@ -275,7 +299,7 @@
 - 五道门禁全绿；测试 **14 文件 / 138 用例 / 0 失败**；lint **0 errors / 0 warnings**
 - media3 release APK 4,458,731 B；ijk release APK 18,853,278 B
 
-## R63 全仓走查 + 七批销项（2026-09-29）
+## R63 全仓走查 + 七批销项（2026-09-29
 
 > 走查发现 4 P0 + 16 P1 + 38 P2，**七批修复后 4 P0 + 16 P1 全销、P2 销 37**（余 C-9 以决策记录结清）；测试 107 → **134**、**lint 由 7 warnings 归零**；
 > 核心产出是失效模式分析（见下）与人手拦下的一次门禁假绿。详见 notes/r63-code-review.md。
@@ -321,7 +345,7 @@
   改为 SDK 源可用 `ANDROID_SDK_REPO_BASE` 配置 + 失败信息直接给出三条排查路径
 - **遗留**：38 条 P2 长尾未修；13 项待验证（多数需真机 / Gitee 流水线页面）
 
-## R62 全仓重审 + 逐项修复（2026-09-25，记账补录于 09-29）
+## R62 全仓重审 + 逐项修复（2026-09-25，记账补录于 09-29
 
 > 五批覆盖 40 个主源文件 + App 级配置 + 测试网，1 P0 + 13 P1 + 18 P2 全部落码；详情见 notes/r62-full-review.md。
 
@@ -354,7 +378,7 @@
 - **遗留**：①Gitee 流水线历史构建结果需在页面上核实；②R62 的回挂/黑屏/离线路由三块改动待实机验证
   （挂 R36 冒烟清单）；③真机项仍开放。
 
-## R61 V2.0 候选池快查（2026-09-23）
+## R61 V2.0 候选池快查（2026-09-23
 
 > Compose / 弹幕 / DRM / Room 四项一次算清账，给下一期规划打底；纯文档轮（notes/r61-v20-scan.md）。
 
@@ -366,7 +390,7 @@
 - **Room**：维持未触发（万条级媒体量 / 跨设备同步条件均未出现）；
 - **规划转向**：功能已完备，重心转"真机回归 + 混淆开启回归（R37 遗留）+ 候选池按需启动"。
 
-## R60 崩溃日志查看器（2026-09-23）
+## R60 崩溃日志查看器（2026-09-23
 
 > 遗留 #5 的本地闭环：CrashRedactor 落盘前已脱敏（R50/R53），补上"看见它"的入口（notes/r60-crash-viewer.md）。
 
@@ -378,7 +402,7 @@
 - 与 PlayerApp 写入端构成完整闭环：**落盘（脱敏）→ 查看 → 分享 → 清除**；
   lint baseline 重落（65 → 94 处，R45g 先例）。
 
-## R59 官方播放状态转移（2026-09-23）
+## R59 官方播放状态转移（2026-09-23
 
 > PlayerTransferState（Media3 1.11 新增）落地，销 R32 遗留"Cast 断点续投"（notes/r59-transfer-state.md）。
 
@@ -391,7 +415,7 @@
   回退断点重投；exitCast 保持断点续播（非对称设计记录在案）；
 - **坑**：`setToPlayer` 只恢复状态**不触发加载**——目标 player 必须显式 `prepare()`。
 
-## R58 独立二审收口（2026-09-23）
+## R58 独立二审收口（2026-09-23
 
 > 对 R49~R57（28 提交）的独立二审：修复质量逐项核验无新 P0/P1，唯一新发现如下
 > （全篇见 notes/r58-second-review.md）。
@@ -404,7 +428,7 @@
   （PlaybackCache 边播缓存），不再产生孤儿字节；
 - 真机验证项：HLS 下载后断网播放，确认 manifest 与分片两级 key 均以原 uri 命中。
 
-## R57 P2 集中清扫（2026-09-20）
+## R57 P2 集中清扫（2026-09-20
 
 > 销 R52 走查 P2 池五项（复核后 ReconnectPolicy 钳位已被 R49 覆盖，不重复改）。测试网 81 → 83。
 
@@ -416,7 +440,7 @@
   （精确匹配非前缀——写短了会挡掉 ijk 构件，门禁实录见 notes/r57-p2-sweep.md）
 - **README 纠偏**：下载语义（暂停/恢复→全量）、路线图版本段（V1.8 / R1~R56）
 
-## R56 生命周期修复（2026-09-19）
+## R56 生命周期修复（2026-09-19
 
 > 销 R52 走查"UI 生命周期"组主项。
 
@@ -425,7 +449,7 @@
   `MainActivity.onStart` 接入。语义="离开即暂停，回来断点续播"（真后台播放需
   MediaSessionService，属新功能另立轮）
 
-## R55 离线下载修复（2026-09-18）
+## R55 离线下载修复（2026-09-18
 
 > 销 R52 走查"离线下载"组两项 P1。
 
@@ -436,7 +460,7 @@
 - **自适应流离线路由失效**：下载 id=顶层 manifest uri，播放 open 的是分片 uri，精确匹配
   恒 miss；新增 `isCompletedForStream`（精确 + 同目录前缀打捞），路由点切换
 
-## R54 双内核一致性修复（2026-09-17）
+## R54 双内核一致性修复（2026-09-17
 
 > 销 R52 走查"双内核一致性"组 3 项 P1（线程模型契约除外，需单独一轮）。
 
@@ -451,7 +475,7 @@
 - **IjkPlayerKernel prepare 吞 pause**：prepare 无条件置 `pendingPlayWhenReady=true`，
   PREPARING 期用户暂停被覆写、prepared 一到自动起播；删除覆写（起播语义由 play() 置位）
 
-## R53 数据/日志修复（2026-09-16）
+## R53 数据/日志修复（2026-09-16
 
 > 销 R52 走查"数据/日志"组 4 项 P1，全部纯代码修复 + 单测验证（测试网 72 → 81）。
 
@@ -466,7 +490,7 @@
 - **崩溃脱敏 URL 凭据**：补 `https?://user:pass@host` → `<credentials>@`（host 保留，
   延续"脱敏不妨碍排障"原则）
 
-## R52 全仓走查（2026-09-19）
+## R52 全仓走查（2026-09-19
 
 > 整体代码 + 文档走查，修掉 **5 个 P0 + 2 个高频 P1**；余下 P1/P2 分组留档，
 > 由 R53（数据/日志）→ R57（P2 池）逐组销项。
@@ -476,7 +500,7 @@
 - **P1 ×2**：`multiTouch` 手势永久失效 / 跨项 seek 误删断点历史；
 - 全篇见 notes/r52-code-review.md。
 
-## R51 走查（R46~R50 增量，2026-09-16）
+## R51 走查（R46~R50 增量，2026-09-16
 
 > 对 `b0f415c..66f3ac4` 六个提交的增量审查。方向全部正确，但**四道门禁里有一道是红的**。
 
@@ -555,7 +579,7 @@
 ### 文档
 - 新增 notes/v1.8-live-gate.md；ROADMAP/04/learning README 同步
 
-## R50 遗留收口（2026-09-14）
+## R50 遗留收口（2026-09-14
 
 > 处理遗留清单中"无需真机即可解决"的三项（真机冒烟仍开放）。全部为纯逻辑改动，测试网 57 → 68 用例。
 
@@ -578,7 +602,7 @@
 - `assembleDebug` + `testDebugUnitTest` BUILD SUCCESSFUL；**9 文件 68 用例 / 0 失败 / 0 错误**
 - 报告：docs/notes/r50-legacy-closure.md（含 `Format.Builder` 无 `setBitrate`、须用 `setAverageBitrate` 的 javap 实测结论）
 
-## R49 增量走查（V1.8 回归修复，2026-09-14）
+## R49 增量走查（V1.8 回归修复，2026-09-14
 
 > 背景：v1.2 tag 后 V1.8 两轮（R47 直播门卫 / R48 CI release 门禁）的增量走查。
 > 走查发现 R47 的手工编辑误删了两行关键语句，引入 1 个 P0 与 1 个 P1 回归，已全部修复。

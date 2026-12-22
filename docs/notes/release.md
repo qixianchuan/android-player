@@ -20,7 +20,7 @@
 - R37 混淆已开启（R8 + shrinkResources）：keep 规则见 `app/proguard-rules.pro`（行号保留）与
   R62 拆出的 `app/proguard-ijk.pro`（ijk JNI 边界，仅 -Pkernel=ijk 构建时随开关注入）；
   自有代码无反射/JNI/Parcelable，media3/play-services 自带 consumer rules
-- **mapping.txt 归档**：`app/build/outputs/mapping/release/mapping.txt`，每次发版必须随版本留存，否则混淆后崩溃堆栈无法回溯
+- **mapping.txt 归档**：`app/build/outputs/mapping/release/mapping.txt`，每次发版必须随版本留存，否则混淆后崩溃堆栈无法回溯（R77 v1.4 已留存 `build/release-v1.4.0/mapping-v1.4.0-media3.txt` 与 `mapping-v1.4.0-ijk.txt`，build/ 本地保留不入库）
 - **usage.txt 也值得扫一眼**（R51 补充）：同一目录下的 `usage.txt` 列出 R8 **删除**的类与成员，
   是免费的死代码/未用成员信号源——R51 靠它发现①ijk 内核整个类被删（但 13.6MB native 库仍在包里，
   见 r51-code-review.md F8）②`PlayerDialogs.Host` 有个从未被调用的 setter（F9）
@@ -54,7 +54,7 @@
   证据矩阵见 [r64-emulator-regression.md](r64-emulator-regression.md) §二）；下述验收区逐项标注了
   模拟器已覆盖（✅）/仍待真机或弱网（⬜）
 - [x] 混淆开启回归（R37 代码侧：R8 全量跑通 + keep 规则就位；R64 模拟器已装 release 包实测：安装/启动/播放 UI 正常 0 崩溃）
-- [x] versionCode 递增 + tag（v1.3 完成：versionCode 2→3、versionName 1.3.0、tag `v1.3`，三层口径对齐；约定：每个带 tag 的版本必须同时抬 versionCode，否则同 versionCode 无法覆盖安装）
+- [x] versionCode 递增 + tag（v1.4 完成：R77 将 versionCode 3→4、versionName 1.3.0→1.4.0、annotated tag `v1.4`，aapt2 badging 实测 `4 / 1.4.0`、ijk `4 / 1.4.0-ijk`；上一节点 v1.3 首次修复 versionCode 停滞 60 个提交的问题；约定：每个带 tag 的版本必须同时抬 versionCode，否则同 versionCode 无法覆盖安装）
 
 ## R45 走查后的真机验收项（编译/单测验不出来，必须上机）
 
