@@ -155,7 +155,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
         currentSource = source // R40：重连快照（单项路径 playlist 为空时回退用）
         if (!keepLiveFlag) {
             liveConfirmed = false // R47：新源重置；重连路径保留直播确认
-            preparedOnce = false // R50：新源未 prepared，时长重新回到"未知"
+            preparedOnce = false // R50：新源未 prepared，时长重新回到「未知」
             // R51 修正：字段注释一直写"换源/释放清零"，但代码只在 onPrepared 归零——
             // 后果是"直播 A 退避到第 2 次后换到直播 B"，B 的首个网络错误直接按第 2 次退避（4s 而非 1s）。
             // 这里补上换源复位；重连路径（keepLiveFlag=true）必须保留计数，否则退避永不推进。
@@ -360,7 +360,7 @@ class IjkPlayerKernel(context: Context) : KernelPlayer, SpeedSelectable, Playlis
     private fun scheduleReconnect(delayMs: Long) {
         // R63 B-3：退避窗口内实例已死，500ms 轮询它只会持续对死实例取 currentPosition
         stopPolling()
-        state = KernelState.BUFFERING // 给 UI 表现为"缓冲中"（含重连退避语义）
+        state = KernelState.BUFFERING // 给 UI 表现为「缓冲中」（含重连退避语义）
         mainHandler.postDelayed(reconnectRunnable, delayMs)
     }
 

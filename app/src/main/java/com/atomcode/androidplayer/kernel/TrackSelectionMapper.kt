@@ -1,13 +1,16 @@
 package com.atomcode.androidplayer.kernel
 
 import android.annotation.SuppressLint
+import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
+import com.atomcode.androidplayer.R
 import com.atomcode.androidplayer.kernel.TrackSelectable.TrackInfo
 import com.atomcode.androidplayer.kernel.TrackSelectable.TrackType
+import java.util.Locale
 
 /**
  * Media3 轨道映射与选择参数构造（R45 自 Media3ControllerKernel 抽出为纯逻辑，纳入测试网）。
@@ -33,14 +36,54 @@ object TrackSelectionMapper {
     /** 单组枚举上限（防御异常构造的巨型组；正常自适应组不超过几十档） */
     private const val MAX_TRACKS_PER_GROUP = 64
 
+    /**
+     * R76：声道展示名的可注入文案（纯逻辑不直接依赖 Android 资源）。
+     * - mono / stereo：1 / 2 声道标签；
+     * - multiChannelFormat：3 声道以上的格式串（如 `%1$d声道`），接收声道数一个参数；
+     * - 5.1 / 7.1 为业界布局记号，不随语言变化，仍用字面量。
+     * [DEFAULT] 是不依赖 Context 的英文兜底（测试/无 Context 场景）；真实 UI 走 [audioLabels] 注入本地化文案。
+     */
+    data class AudioChannelLabels(
+        val mono: String,
+        val stereo: String,
+        val multiChannelFormat: String,
+    ) {
+        fun channelLabel(channels: Int): String? = when (channels) {
+            1 -> mono
+            2 -> stereo
+            6 -> "5.1"
+            8 -> "7.1"
+            in 3..Int.MAX_VALUE -> String.format(Locale.getDefault(), multiChannelFormat, channels)
+            else -> null
+        }
+
+        companion object {
+            val DEFAULT = AudioChannelLabels(
+                mono = "Mono",
+                stereo = "Stereo",
+                multiChannelFormat = "%1\$d channels",
+            )
+        }
+    }
+
+    /** 从应用资源构建声道标签（UI 入口由内核层调用） */
+    fun audioLabels(context: Context): AudioChannelLabels = AudioChannelLabels(
+        mono = context.getString(R.string.track_channel_mono),
+        stereo = context.getString(R.string.track_channel_stereo),
+        multiChannelFormat = context.getString(R.string.track_channel_multi_format),
+    )
+
     /** Tracks → UI 可选轨道列表（组内逐轨展开，label 取各轨自己的 Format） */
-    fun availableTracks(tracks: Tracks): List<TrackInfo> {
+    fun availableTracks(
+        tracks: Tracks,
+        labels: AudioChannelLabels = AudioChannelLabels.DEFAULT,
+    ): List<TrackInfo> {
         val out = mutableListOf<TrackInfo>()
         tracks.groups.forEachIndexed { groupIndex, group ->
             val type = typeOf(group.type) ?: return@forEachIndexed
             val count = group.length.coerceAtMost(MAX_TRACKS_PER_GROUP)
             val entries = (0 until count).map { index ->
-                index to labelOf(type, group.getTrackFormat(index))
+                index to labelOf(type, group.getTrackFormat(index), labels)
             }
             // 组内展示名完全一致时只出一条（R50 起音轨展示名含声道/码率，故"多编码档"通常已可区分）；
             // 兜底场景：Format 连语言、声道、码率都没有，展开只会得到一串同名条目。
@@ -135,7 +178,11 @@ object TrackSelectionMapper {
      * 另注：`Format.channelCount` 是稳定的，无需豁免。
      */
     @SuppressLint("UnsafeOptInUsageError")
-    fun labelOf(type: TrackType, format: Format): String = when (type) {
+    fun labelOf(
+        type: TrackType,
+        format: Format,
+        labels: AudioChannelLabels = AudioChannelLabels.DEFAULT,
+    ): String = when (type) {
         TrackType.VIDEO -> format.label?.takeIf { it.isNotBlank() }
             ?: "${format.width}x${format.height}"
         TrackType.AUDIO -> {
@@ -143,7 +190,7 @@ object TrackSelectionMapper {
                 ?: format.label?.takeIf { it.isNotBlank() }
                 ?: "audio"
             val extras = buildList {
-                channelLabel(format.channelCount)?.let { add(it) }
+                labels.channelLabel(format.channelCount)?.let { add(it) }
                 if (format.bitrate > 0) add("${format.bitrate / 1000}kbps")
             }
             if (extras.isEmpty()) base else "$base · ${extras.joinToString(" · ")}"
@@ -151,15 +198,5 @@ object TrackSelectionMapper {
         TrackType.TEXT -> format.label?.takeIf { it.isNotBlank() }
             ?: format.language?.takeIf { it.isNotBlank() }
             ?: "subtitle"
-    }
-
-    /** 声道布局展示名（Format.channelCount 未设置时为 Format.NO_VALUE = -1 → null） */
-    private fun channelLabel(channels: Int): String? = when (channels) {
-        1 -> "单声道"
-        2 -> "立体声"
-        6 -> "5.1"
-        8 -> "7.1"
-        in 3..Int.MAX_VALUE -> "${channels}声道"
-        else -> null
     }
 }

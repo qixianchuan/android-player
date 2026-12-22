@@ -5,9 +5,9 @@
 - **技术栈**：Kotlin + Android View 体系
 - **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，`-Pkernel=ijk` 切换）+ Cast（投屏第三内核）
 - **阶段**：质量阶段（R61 起）。静态走查已收敛——R62 / R63 / R65 三轮全仓 + R66 增量复核 + R67 独立复核，无未修代码缺陷；R64 首次上机兑现真机冒烟缺口（2 P0 + 1 P1）。应用版本 **v1.3.0**（tag `v1.3` = R63），R64 起的修复尚未发版
-- **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页颗粒度对齐收口，纯文档）——模拟器冒烟脚本 12 项断言 × 手机/平板/release 三组全绿、文档自检 19 项、MainActivity 1168→846 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解。基线：测试 **20 文件 187 用例**、lint **0 errors / 0 warnings**（baseline 68）、五道门禁全绿
-- **下一步**：R76 起的候选轮、外部条件项与待拍板项见 [docs/ROADMAP.md](docs/ROADMAP.md)「下一步（R76 起）」（文案资源化 + 可访问性 / ijk·TV·HLS 冒烟扩面 / v1.4 发版）
-- **历史与规划**：R1~R75 各轮（走查/复核、质量收口、文档提升等）见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)；每篇工程笔记索引见 [docs/notes/README.md](docs/notes/README.md)
+- **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页颗粒度对齐；**R76 文案资源化 + 可访问性/焦点补齐已完成**）——冒烟脚本 12 项断言 × 手机/平板/release 三组全绿、文档自检 19 项、MainActivity 1168→850 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解、main 用户可见中文硬编码清零（`strings.xml` 149 条 + 1 array）。基线：测试 **21 文件 192 用例**、lint **0 errors / 0 warnings**（baseline 68）、五道门禁全绿
+- **下一步**：候选 A 已完成，剩余候选（B 冒烟扩面 / C v1.4 发版）与待所有者拍板 4 项见 [docs/ROADMAP.md](docs/ROADMAP.md)「下一步（R77 起）」
+- **历史与规划**：R1~R76 各轮（走查/复核、质量收口、文档提升等）见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)；每篇工程笔记索引见 [docs/notes/README.md](docs/notes/README.md)
 - **版本号约定**：`v1.3` 对齐了 `versionCode`(3) / `versionName`(1.3.0) / git tag / CHANGELOG（此前 versionCode 停滞 60 个提交导致无法覆盖安装）；文档里的 `V1.1~V2.0` 是路线图版本段，与应用版本号不是一回事
 ## 功能现状
 
@@ -39,7 +39,7 @@
 
 ```
 docs/
-├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R75 迭代记录与规划）
+├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R76 迭代记录与规划）
 ├── notes/              # 工程决策与坑（附索引 README.md：按用途查篇）
 │   ├── README.md                 # notes 索引（你要做什么 → 先看这篇）
 │   ├── media3-1.11-upgrade.md    # R31/R32 Media3 升级与三项官方红利变现
@@ -50,13 +50,14 @@ docs/
 │   ├── r62-full-review.md       # R62 全仓重审 5 批（1 P0 + 13 P1 + 18 P2 逐项销账）
 │   ├── r63-code-review.md      # R63 七批销项（4 P0+16 P1 全销 / P2 销 37）+ 同族路径漏网失效模式
 │   ├── r75-status-granularity.md # 现状页颗粒度约定：阶段/当前批次/下一步（改 README 状态行前先看）
+│   ├── r76-i18n-a11y.md          # R76：文案资源化（中文硬编码清零）+ 可访问性/焦点补齐
 │   ├── v0.5-pitfalls.md / v0.8-search-notes.md / release.md
 └── learning/           # 学习与规划主线
     ├── README.md               # 学习总览：方法论 + 循环工作模式 + 索引
     ├── 01-音视频基础概念.md      # 流水线/封装编码/硬软解/流媒体协议/渲染/缓存
     ├── 02-Media3核心API精讲.md   # Player/MediaItem/PlayerView、状态机、生命周期
     ├── 03-开源播放器源码阅读指南.md # 三层架构 + dkplayer/GSY/iPlayer/ijkplayer 读法
-    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R75）目标/产出/验收 + 进度追踪表
+    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R76）目标/产出/验收 + 进度追踪表
     ├── 05-在线测试与实验方案.md   # 免本地环境的实验：测试流/Appetize/云编译
     ├── 06-内核抽象层设计草案.md   # KernelPlayer 核心接口 + 可选扩展接口设计
     ├── 07-功能专题笔记.md        # 专题一~十六：各功能原理 + API + 坑清单

@@ -155,14 +155,18 @@ class MainActivity : AppCompatActivity(), PlayerControllerView.Host {
     internal fun showSubtitleStyleDialog() {
         val prefs = getSharedPreferences("subtitle_style", MODE_PRIVATE)
         val colors = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFF00.toInt(), 0xFF66FFFF.toInt())
-        val colorNames = arrayOf("白色", "黄色", "青色")
+        val colorNames = resources.getStringArray(R.array.subtitle_colors)
         val container = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(48, 24, 48, 8)
         }
         val sizeLabel = android.widget.TextView(this).apply { textSize = 12f }
         fun refreshLabel(size: Float) {
-            sizeLabel.text = getString(R.string.subtitle_size) + " ${size.toInt()}sp"
+            sizeLabel.text = getString(
+                R.string.subtitle_size_value,
+                getString(R.string.subtitle_size),
+                size.toInt(),
+            )
         }
         val sizeSeek = android.widget.SeekBar(this).apply {
             max = 32 - 12

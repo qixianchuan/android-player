@@ -26,6 +26,13 @@ import org.junit.Test
  */
 class TrackSelectionMapperTest {
 
+    // R76：声道文案改为注入；测试用中文标签保持原有断言口径
+    private val zhLabels = TrackSelectionMapper.AudioChannelLabels(
+        mono = "单声道",
+        stereo = "立体声",
+        multiChannelFormat = "%1\$d声道",
+    )
+
     // —— 测试夹具：手工构造 Tracks（与 ExoPlayer 运行期结构一致） ——
 
     private fun videoFormat(label: String?, width: Int, height: Int): Format =
@@ -119,7 +126,7 @@ class TrackSelectionMapperTest {
                 audioFormat("en", channelCount = 6, bitrate = 384_000),
             )
         )
-        val list = TrackSelectionMapper.availableTracks(tracks)
+        val list = TrackSelectionMapper.availableTracks(tracks, zhLabels)
 
         assertEquals(2, list.size)
         assertEquals(listOf("en · 立体声 · 128kbps", "en · 5.1 · 384kbps"), list.map { it.label })
@@ -127,14 +134,47 @@ class TrackSelectionMapperTest {
     }
 
     @Test
-    fun `audio label carries channel layout and bitrate when present`() {
+    fun `channel labels are injectable and multi channel format carries count`() {
+        val en = TrackSelectionMapper.AudioChannelLabels(
+            mono = "Mono",
+            stereo = "Stereo",
+            multiChannelFormat = "%1\$d ch",
+        )
         assertEquals(
-            "zh · 5.1 · 256kbps",
-            TrackSelectionMapper.labelOf(TrackType.AUDIO, audioFormat("zh", channelCount = 6, bitrate = 256_000)),
+            "en · Mono",
+            TrackSelectionMapper.labelOf(TrackType.AUDIO, audioFormat("en", channelCount = 1), en),
+        )
+        assertEquals(
+            "en · 4 ch",
+            TrackSelectionMapper.labelOf(TrackType.AUDIO, audioFormat("en", channelCount = 4), en),
         )
         assertEquals(
             "en · 立体声",
+            TrackSelectionMapper.labelOf(TrackType.AUDIO, audioFormat("en", channelCount = 2), zhLabels),
+        )
+    }
+
+    @Test
+    fun `default channel labels are non localized fallback`() {
+        assertEquals(
+            "en · Stereo",
             TrackSelectionMapper.labelOf(TrackType.AUDIO, audioFormat("en", channelCount = 2)),
+        )
+    }
+
+    @Test
+    fun `audio label carries channel layout and bitrate when present`() {
+        assertEquals(
+            "zh · 5.1 · 256kbps",
+            TrackSelectionMapper.labelOf(
+                TrackType.AUDIO,
+                audioFormat("zh", channelCount = 6, bitrate = 256_000),
+                zhLabels,
+            ),
+        )
+        assertEquals(
+            "en · 立体声",
+            TrackSelectionMapper.labelOf(TrackType.AUDIO, audioFormat("en", channelCount = 2), zhLabels),
         )
         // 声道/码率缺失时退回纯语言（既有语义不变）
         assertEquals("en", TrackSelectionMapper.labelOf(TrackType.AUDIO, audioFormat("en")))

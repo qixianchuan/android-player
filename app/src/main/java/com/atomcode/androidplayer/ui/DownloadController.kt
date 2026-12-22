@@ -113,17 +113,9 @@ class DownloadController(
     private fun showDownloadsListDialog(list: List<Download>) {
         val labels = list.map { d ->
             val title = OfflineStore.titleOf(d)
-            val suffix = when (d.state) {
-                Download.STATE_DOWNLOADING -> "下载中 ${d.percentDownloaded.toInt()}%"
-                Download.STATE_QUEUED -> "排队"
-                Download.STATE_STOPPED -> "已暂停 ${d.percentDownloaded.toInt()}%"
-                Download.STATE_COMPLETED -> "已完成"
-                Download.STATE_FAILED -> "失败"
-                Download.STATE_REMOVING -> "删除中"
-                Download.STATE_RESTARTING -> "等待恢复"
-                else -> "未知"
-            }
-            "[$suffix] $title"
+            // R76：状态文案与列表项格式均走 strings.xml（原 when 里的中文硬编码已清零）
+            val suffix = DownloadStateText.label(activity, d.state, d.percentDownloaded.toInt())
+            activity.getString(R.string.download_item_format, suffix, title)
         }
         AlertDialog.Builder(activity)
             .setTitle(R.string.downloads_manage)

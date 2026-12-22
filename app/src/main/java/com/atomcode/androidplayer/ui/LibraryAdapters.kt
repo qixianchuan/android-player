@@ -45,14 +45,22 @@ class HistoryAdapter(
             // 空态占位行
             text.text = e.title
             text.isEnabled = false
+            text.isFocusable = false
             text.setOnClickListener(null)
             text.setPadding(32, 24, 32, 24)
             return
         }
         val posSec = e.positionMs / 1000
-        text.text = "${e.title}（断点 ${posSec / 60}:${"%02d".format(posSec % 60)}）"
+        text.text = text.context.getString(
+            R.string.history_item_format,
+            e.title,
+            posSec / 60,
+            posSec % 60,
+        )
         text.setPadding(32, 16, 32, 16)
         text.isEnabled = true
+        // R76：TV / 键盘可达性——可点击行必须可获焦，list_row_focus 高亮才会生效
+        text.isFocusable = true
         text.setOnClickListener { onClick(e.mediaId) }
     }
 
@@ -99,17 +107,23 @@ class VideoAdapter(
         val text = (holder as VH).text
         when (val row = rows[position]) {
             is Row.Folder -> {
-                text.text = "📁 ${row.name}"
+                text.text = text.context.getString(R.string.local_folder_label, row.name)
                 text.setPadding(32, 24, 32, 12)
                 text.isEnabled = false
+                text.isFocusable = false
                 text.setOnClickListener(null)
             }
             is Row.Video -> {
                 val v = row.item
                 val meta = formatMeta(v)
-                text.text = if (meta.isEmpty()) v.name else "${v.name}（$meta）"
+                text.text = if (meta.isEmpty()) {
+                    v.name
+                } else {
+                    text.context.getString(R.string.local_video_row, v.name, meta)
+                }
                 text.setPadding(64, 16, 32, 16)
                 text.isEnabled = true
+                text.isFocusable = true
                 text.setOnClickListener { onClick(v) }
             }
         }

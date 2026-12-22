@@ -69,7 +69,7 @@ class CastKernel(context: Context) : KernelPlayer, SpeedSelectable, TransferStat
             val safe = if (count > 0 && raw in 0 until count) raw else -1
             if (safe != raw) {
                 // 留痕：V-09 靠真机确认这条分支是否真被触发过；触发即说明 Cast 越界路径真实可达
-                Log.w(TAG, "V-09: onMediaItemTransition index 越界 raw=$raw count=$count -> 派发 -1")
+                Log.w(TAG, "V-09: onMediaItemTransition index out of range raw=$raw count=$count -> dispatch -1")
             }
             listener?.onMediaItemChanged(safe)
         }

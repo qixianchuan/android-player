@@ -268,7 +268,10 @@ class Media3ControllerKernel(context: Context) : KernelPlayer, TrackSelectable, 
         if (!tracks.isTypeSupported(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
             return emptyList()
         }
-        return TrackSelectionMapper.availableTracks(tracks)
+        return TrackSelectionMapper.availableTracks(
+                tracks,
+                TrackSelectionMapper.audioLabels(appContext),
+            )
     }
 
     override fun selectTrack(track: TrackInfo?) {

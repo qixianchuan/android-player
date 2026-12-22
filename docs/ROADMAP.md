@@ -3,10 +3,10 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态（2026-12-21 对齐；迭代至 R75。逐轮流水不在此罗列——见下方各轮小节与 [learning/04](learning/04-10轮学习迭代计划.md) 进度表）：
+> 当前状态（2026-12-22 对齐；迭代至 R76。逐轮流水不在此罗列——见下方各轮小节与 [learning/04](learning/04-10轮学习迭代计划.md) 进度表）：
 > - **阶段**：质量阶段（R61 起）。静态走查已收敛——R62 / R63 / R65 三轮全仓 + R66 增量复核 + R67 独立复核，**无未修代码缺陷**；R64 首次上机兑现真机冒烟缺口（2 P0 + 1 P1）；余项为需真机 / Gitee 页面 / 外部环境的验证（见 [learning/09](learning/09-架构总览与模块地图.md) §八）。版本 **v1.3**（tag v1.3 = R63；versionCode 对齐史见 README「版本号约定」与 CHANGELOG v1.3 段），R64 起的修复尚未发版
-> - **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页颗粒度对齐收口）——模拟器冒烟脚本 12 项断言 × 手机 / 平板 / release 三组全绿、文档自检 19 项、分支 CI 补 ijk 门禁、MainActivity 1168 → 846 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解。基线：源码 58 文件 8217 行、单测 20 文件 187 用例、lint 0 errors / 0 warnings（baseline 68）、五道门禁全绿
-> - **下一步**：见本文件「下一步（R76 起）」——候选轮 A 文案资源化 + 可访问性 / C v1.4 发版 / B 冒烟扩面（阻塞于 pwsh 7），另有 4 项待所有者拍板
+> - **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页颗粒度对齐；**R76 文案资源化 + 可访问性/焦点补齐已完成**）——冒烟脚本 12 项断言 × 手机 / 平板 / release 三组全绿、文档自检 19 项、MainActivity 1168 → 850 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解、main 用户可见中文硬编码清零（`strings.xml` 149 条 + 1 array）。基线：源码 59 文件 8307 行、单测 21 文件 192 用例、lint 0 errors / 0 warnings（baseline 68）、五道门禁全绿
+> - **下一步**：见本文件「下一步（R77 起）」——剩余候选 B 冒烟扩面 / C v1.4 发版（A 已于 R76 完成），另有 4 项待所有者拍板
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -306,19 +306,28 @@
 - [x] **登记下一步**：新增「下一步（R76 起）」——三个候选轮的颗粒度、仍开放的外部条件项、待所有者拍板 4 项；§三 工程约定补「现状页颗粒度约定」
 - [x] **验证**：`docs-check` **PASS=19 FAIL=0**（本机 pwsh 7 随工具链迁移丢失，经 PowerShell 5.1 + 内存补丁代跑，仓库脚本未改）；口径 8217 / 58、846、20 / 187、68 复测不变
 
-### 下一步（R76 起；R75 登记，2026-12-21）
+### R76 文案资源化 + 可访问性 / 焦点补齐（候选 A，2026-12-22）
+> 候选轮 A（R75 登记）。**代码轮：不改版本号（versionCode 3 / versionName 1.3.0）。** 明细见 [notes/r76-i18n-a11y.md](notes/r76-i18n-a11y.md)。
+- [x] **文案资源化**：main 非注释行中文硬编码 17 行 19 处 → **0**；`strings.xml` 126 → **149 条 + 1 个 string-array**（字幕 3 颜色 + 大小格式、下载 8 状态 + 列表项格式、声道标签、本地库文件夹/视频行/历史行格式、上一集/下一集描述）
+- [x] **纯逻辑标签注入**：`TrackSelectionMapper.AudioChannelLabels(mono, stereo, multiChannelFormat)` 可注入 + `DEFAULT` 英文兜底 + `audioLabels(context)`；`Media3ControllerKernel.availableTracks()` 注入 `appContext` 资源；新增 `ui/DownloadStateText`(38 行) 状态→string 资源映射（未知态回退、仅下载中/已暂停带百分比），`DownloadController` 改用它
+- [x] **可访问性 / 焦点补齐**：`btnPrev/btnNext` 加 `contentDescription`（`ctrl_prev_desc`/`ctrl_next_desc`）；`gestureTip` 加 `accessibilityLiveRegion="polite"`；`HistoryAdapter`/`VideoAdapter` 可点击行 `isFocusable=true`、标题/空态行 `false`；`LibraryAdapters` 行文案走资源格式串；`CastKernel` 日志改英文、`IjkPlayerKernel` 两处行尾注释引号规范化
+- [x] **单测 +5**：新增 `ui/DownloadStateTextTest` 3 例（7 状态映射 / 未知态回退 / 进度标记）；`TrackSelectionMapperTest` +2（可注入声道标签与多声道格式 / 默认英文兜底）→ 单测 **21 文件 192 用例 0 失败**
+- [x] **五道门禁 + 双冒烟全绿**：`testDebugUnitTest` 192/192；`lintDebug` 0/0（baseline 68 不变）；`assembleDebug` 24,062,126 B；`assembleRelease` media3 **4,469,879 B**；`assembleRelease -Pkernel=ijk` **18,864,274 B**；debug 冒烟 **12/12** 89s（`20261222-082923`，S3 1565ms、S5/S9 格式正常、S10 7343ms）；media3 release 冒烟 **12/12** 78s（`20261222-083330`，S3 **358ms**、S10 7346ms）
+- [x] **指标与台账**：源码 **59 文件 / 8307 行**（+1 文件/+90 行）；MainActivity **850**（+4）；notes 36→37 篇；`docs-check` 同步后 19/19 PASS
+
+### 下一步（R77 起；R76 完成，2026-12-22 更新）
 
 > 颗粒度约定：**一轮一事**、一个提交、五道门禁 + 冒烟 + 台账同步；现状页（README 状态行 / 本篇顶部 / 09 §一）只保留「阶段 / 当前批次 / 下一步」，逐轮流水进上方各轮小节与 04 / CHANGELOG。
 
-**候选轮（建议顺序 A → C → B；B 受环境阻塞）**
+**候选轮（A 已完成；剩余建议 C → B）**
 
 | 序 | 候选 | 颗粒度 | 前置 / 阻塞 |
 |---|---|---|---|
-| A | 文案资源化 + 可访问性 / 焦点补齐 | 小轮：main 源码中文硬编码实测 **17 行 19 处**（用户可见 18 处，清单见 notes/r75 §三）；纯逻辑对象里的标签（声道 / 下载状态）需先定注入方式 | 无 |
-| B | 冒烟扩面：ijk 基础起播 + TV 镜像 / HLS 轨道 · 明文 HTTP · 小窗循环 | 中轮，建议拆两轮（B1 ijk + TV，B2 HLS + 明文 + 小窗），每轮 2~3 项断言 | **阻塞：需先装回 pwsh 7**（`tools/emulator-smoke.ps1` 首行 `#requires -Version 7.0`） |
-| C | v1.4 发版轮：versionCode 3 → 4、versionName 1.4.0、tag、CHANGELOG 收口 | 小轮（纯配置 + 文档 + 三组冒烟） | 需所有者拍板时点。**事实：tag `v1.3`（dce0c2d，10-01）对应的源码带着启动即崩缺陷**（R64 才修），其后 R64~R74 共 11 轮修复未发版 |
+| A | ~~文案资源化 + 可访问性 / 焦点补齐~~ **✅ R76 已完成** | 已完成：中文硬编码清零 + a11y/焦点补齐 + 5 条单测 | — |
+| B | 冒烟扩面：ijk 基础起播 + TV 镜像 / HLS 轨道 · 明文 HTTP · 小窗循环 | 中轮，建议拆两轮（B1 ijk + TV，B2 HLS + 明文 + 小窗），每轮 2~3 项断言 | 本机桌面终端 PATH 需装回 pwsh 7；**代理会话内沙箱 pwsh 7.6.4 已可运行 `emulator-smoke.ps1`（R76 实测）** |
+| C | v1.4 发版轮：versionCode 3 → 4、versionName 1.4.0、tag、CHANGELOG 收口 | 小轮（纯配置 + 文档 + 三组冒烟） | 需所有者拍板时点。**事实：tag `v1.3`（dce0c2d，10-01）对应的源码带着启动即崩缺陷**（R64 才修），其后 R64~R76 共 13 轮修复未发版 |
 
-不建议先做：MainActivity 再拆（846 行，剩余是生命周期 / 渲染接线 / 对话框入口，09 §六 判断继续拆收益递减）。
+不建议先做：MainActivity 再拆（850 行，剩余是生命周期 / 渲染接线 / 对话框入口，09 §六 判断继续拆收益递减）。
 
 **仍开放，但不由代码轮解决**
 
@@ -326,11 +335,11 @@
 - 候选缺陷：onStop 落盘读数停在起播瞬间（R64 挂账 2，候选 P1；R65 静态复核无可见缺陷，待插桩复现）
 - 长期项：崩溃上报通道（需先定上报目标）、V2.0 候选池（Compose 暂缓 / 弹幕 / DRM / Room，R61 结论）
 
-**待所有者拍板（R75 登记）**
+**待所有者拍板（R75 登记，R76 更新）**
 
 1. **是否现在发 v1.4**（候选 C）——建议尽快：`v1.3` 的包在任何设备上启动即崩
-2. **下一批先做 A 还是 B**——B 在 pwsh 7 装回前无法验证，建议先 A
-3. **是否重装 pwsh 7**——工具链迁移后本机已无（`C:\tools`、`D:\software`、`~/.workbuddy` 均无）；冒烟脚本与文档自检的原生运行环境都依赖它。装回之前 docs-check 可用 notes/r75 §四 的 5.1 代跑法
+2. **下一批先做 B 还是先发 v1.4**——候选 A 已于 R76 完成；B 需本机桌面 PATH 的 pwsh 7（代理会话内已可实跑）
+3. **是否把 pwsh 7 装回桌面 PATH**——工具链迁移后桌面终端没有（`C:\tools`、`D:\software`、`~/.workbuddy` 均无）；代理会话的沙箱运行时自带 `pwsh 7.6.4`，R76 冒烟与 docs-check 已实际运行通过
 4. **崩溃上报目标**——定不下来则该长期项保持开放
 
 ### 接手后续航 · 规划依据（R29 起）

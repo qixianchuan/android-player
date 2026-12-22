@@ -2,6 +2,22 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R76 文案资源化 + 可访问性 / 焦点补齐，2026-12-22）
+
+> 候选轮 A（R75 登记）。**代码轮：不改版本号（versionCode 3 / versionName 1.3.0）。** 明细见 [docs/notes/r76-i18n-a11y.md](docs/notes/r76-i18n-a11y.md)。
+
+- **文案资源化（main 用户可见中文硬编码清零）**：非注释行中文硬编码 17 行 19 处 → **0**；`strings.xml` 126 → **149 条 + 1 个 string-array**：
+  - `MainActivity` 字幕样式：`arrayOf("白色","黄色","青色")` → `R.array.subtitle_colors`（3 个颜色 string + array）；`字幕大小 + " ${size}sp"` → `subtitle_size_value`
+  - `DownloadController` 下载列表 8 状态 → 新增 `ui/DownloadStateText.kt`（38 行，状态→string 资源映射，未知态回退、仅下载中/已暂停带百分比），列表项改 `download_item_format`；`Download.STATE_*` 常量引用按 R51 约定就地 `@SuppressLint("UnsafeOptInUsageError")`
+  - `TrackSelectionMapper` 声道标签 → 可注入 `AudioChannelLabels(mono, stereo, multiChannelFormat)` + `DEFAULT` 英文兜底 + `audioLabels(context)`；`Media3ControllerKernel.availableTracks()` 注入 `appContext` 资源
+  - `LibraryRepository` 兜底文件夹 → `local_folder_other`；`LibraryAdapters` 历史/文件夹/视频行 → `history_item_format` / `local_folder_label` / `local_video_row`；新增 `ctrl_prev_desc` / `ctrl_next_desc` 等
+  - `CastKernel` 日志改英文、`IjkPlayerKernel` 两处行尾注释引号改为「」以统一扫描口径
+- **可访问性 / 焦点补齐**：`view_player_controller.xml` 的 `btnPrev`（`‹‹`）/`btnNext`（`››`）加 `contentDescription`（上一集/下一集）；`gestureTip` 加 `android:accessibilityLiveRegion="polite"`；`HistoryAdapter`/`VideoAdapter` 可点击行 `isFocusable=true`、标题/空态行 `false`（TV/键盘可达 + `list_row_focus` 生效）
+- **单测 +5**：新增 `ui/DownloadStateTextTest` 3 例（7 状态映射 / 未知态回退 / 进度标记）；`TrackSelectionMapperTest` +2（可注入声道标签与多声道格式 / 默认英文兜底）→ **21 文件 192 用例 0 失败**
+- **验证（最终代码）**：五道门禁全绿 —— `testDebugUnitTest` **21 文件 192 用例**；`lintDebug` **0 errors / 0 warnings**（baseline **68 不变**）；`assembleDebug` **24,062,126 B**；`assembleRelease` media3 **4,469,879 B**；`assembleRelease -Pkernel=ijk` **18,864,274 B**；debug 冒烟 **PASS=12** 89s（`build/emulator-smoke/20261222-082923/`，S3 1565ms、S5 行格式正常、S9 文件名+0:07、S10 7343ms）；media3 release 冒烟 **PASS=12** 78s（`20261222-083330/`，S3 **358ms**、S10 7346ms）；`docs-check` 19/19 PASS
+- **指标**：源码 **59 文件 / 8307 行**（+1 文件 / +90 行）；MainActivity **850**（+4）；`strings.xml` 149 条 + 1 array；notes 36→37 篇
+- 边界：仅新增中文默认资源，英文/多语言翻译未做；未跑 TalkBack 全流程自动断言（静态属性 + 冒烟回归）；TV 遥控器真机仍手工；pwsh 7 在代理会话沙箱可用（7.6.4），桌面 PATH 待确认
+
 ## 未发版（R75 现状页颗粒度对齐，2026-12-21）
 
 > 「先拉取，对齐颗粒度」：fetch 对表后把现状页压成「阶段 / 当前批次 / 下一步」，逐轮流水不留在现状页。

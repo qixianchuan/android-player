@@ -15,6 +15,7 @@
         android:paddingBottom="8dp"
         android:textColor="#FFFFFF"
         android:textSize="14sp"
+        android:accessibilityLiveRegion="polite"
         android:visibility="gone" />
 
     <!-- R14 进度缩略图预览浮窗：拖动进度条时显示抽帧画面 + 时间，位置跟随 thumb
@@ -97,6 +98,7 @@
                 android:layout_height="wrap_content"
                 android:minWidth="0dp"
                 android:layout_marginStart="4dp"
+                android:contentDescription="@string/ctrl_prev_desc"
                 android:text="@string/ctrl_prev" />
 
             <SeekBar
@@ -111,6 +113,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:minWidth="0dp"
+                android:contentDescription="@string/ctrl_next_desc"
                 android:text="@string/ctrl_next" />
 
             <TextView

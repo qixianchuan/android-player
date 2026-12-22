@@ -3,6 +3,7 @@ package com.atomcode.androidplayer.data
 import android.content.ContentUris
 import android.content.Context
 import android.provider.MediaStore
+import com.atomcode.androidplayer.R
 
 /**
  * 媒体库数据层（R34 自 MainActivity 抽出，V1.3 架构健康第一步）：
@@ -93,7 +94,8 @@ object LibraryRepository {
                             name = cursor.getString(nameCol) ?: "",
                             durationMs = cursor.getLong(durCol),
                             sizeBytes = cursor.getLong(sizeCol),
-                            folder = cursor.getString(bucketCol) ?: "其他",
+                            folder = cursor.getString(bucketCol)
+                                ?: context.getString(R.string.local_folder_other),
                         )
                     )
                 }
