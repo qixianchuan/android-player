@@ -1,24 +1,28 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-  AndroidPlayer 模拟器冒烟脚本（R69 建立，R73 扩展，R78 扩面）：把 R64/R65 的手工上机验证固化为一条命令。
+  AndroidPlayer 模拟器冒烟脚本（R69 建立，R73/R78 扩展，R79 完成 B2）：把 R64/R65 的手工上机验证固化为一条命令。
 
 .DESCRIPTION
   一条命令跑完：启动/复用 AVD → 安装 APK → 清数据并预授权限 → 冷启动（记录 am start TotalTime）
   → 主界面布局断言（含 R64-F-3 localList 高度回归 + 平板/TV/横屏两栏不重叠校验）→ 刷新本地库并点播自带 20s 测试片
   → Media3 分支：media_session 断言 PLAYING 且进度推进 → HOME 后台播放仍推进并返回前台
   → 媒体键暂停/恢复 → HOME 落盘 + force-stop 杀进程 + 重启验证历史与断点仍在（R73）
-  → 刷新本地库点播验证断点续播（R73）→ 无崩溃扫描 → TV 模拟器追加 Leanback 入口 + 遥控器 OK 键断言（R78）
+  → 刷新本地库点播验证断点续播（R73）→ 明文 HTTP（本机临时 Python 服务器 + 10.0.2.2）/ HLS 轨道切换 / 小窗循环（R79）
+  → 无崩溃扫描 → TV 模拟器追加 Leanback 入口 + 遥控器 OK 键断言（R78）
   → 证据归档到 build/emulator-smoke/<时间戳>/（gitignored）。
   任一断言失败退出码为 1，全过为 0。
 
   R78 双内核 / TV 扩面：
   - APK 内是否含 libijk*.so 自动判定内核；ijk 包无 MediaSession，走精简分支：
-    起播用 logcat 原生渲染标记（FFP_MSG_VIDEO_RENDERING_START）、暂停/恢复用界面按钮文案、
-    播到完成用 FFP_MSG_COMPLETED 验证进度确实走完 20s 样片（S0~S8，9 项）。
+    起播/暂停/恢复/播完用 logcat 原生标记（FFP_MSG_VIDEO_RENDERING_START / ijkmp_pause / ijkmp_start /
+    FFP_MSG_COMPLETED）验证进度确实走完 20s 样片（S0~S8，9 项）。
   - 运行在 Android TV 镜像（feature android.software.leanback）时，S4 校验横屏两栏（layout-land），
     走 TV 精简分支（S0~S8，9 项）：S6 本地播放后追加 S7「Leanback 入口可解析 + 遥控器 OK 键暂停/恢复」。
-  - 手机 / 平板 Media3 全量分支保持 S0~S11（12 项）不变。
+  - 手机 / 平板 Media3 全量分支 R79 起为 S0~S14（15 项）：在 S0~S10 基础上追加
+    S11 明文 HTTP 起播（需本机 python3/python/py -3 启动临时静态服务器，URL 走 10.0.2.2）、
+    S12 HLS 轨道对话框（内置 HLS 测试流，校验多档清晰度 + audio + 选档后仍 PLAYING）、
+    S13 小窗循环（开小窗 → HOME 悬浮窗保留且 PLAYING → 点小窗回主界面且 playerView 复位）。
 
   跨平台（R73）：pwsh 7 在 Windows / Linux（macOS 未验证）均可运行——adb/emulator/gradlew 按平台取后缀，
   AVD 目录分别取 %USERPROFILE%\.android / $HOME/.android；adb 路径用 Join-Path 拼接。
@@ -54,10 +58,10 @@
   SDK 目录（默认读 local.properties）、证据目录、等待开机超时（秒）。
 
 .NOTES
-  Media3 手机 / 平板：S0~S11（12 项）。
+  Media3 手机 / 平板：S0~S14（15 项；S11~S13 为 R79 B2：明文 HTTP / HLS 轨道 / 小窗循环，需本机 Python）。
   ijk 内核（无 MediaSession）：自动走精简分支 S0~S8（9 项：安装/布局/本地刷新/原生渲染起播/暂停恢复与播完/无崩溃）。
   Android TV 镜像（Media3）：走 TV 精简分支 S0~S8（9 项；S4 校验 layout-land 两栏、S7 验 Leanback 入口与遥控器 OK 键）。
-  Cast 真机投屏、HLS 轨道/明文 HTTP/小窗循环/弱网仍是手工验证项（见 09 §八）。
+  Cast 真机投屏、弱网仍是手工验证项（见 09 §八）。
 
 .EXAMPLE
   pwsh tools/emulator-smoke.ps1
@@ -105,6 +109,7 @@ $script:Serial = $Serial
 $script:EmulatorProc = $null
 $script:Results = [System.Collections.Generic.List[object]]::new()
 $script:LastApk = ''
+$script:HttpServerProc = $null
 
 function Write-Log([string]$msg) {
     Write-Host ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $msg) -ForegroundColor DarkGray
@@ -227,18 +232,50 @@ function Wait-LogcatPattern([string]$Pattern, [int]$TimeoutSec = 12) {
 
 function Get-UiXml {
     $last = $null
-    for ($i = 1; $i -le 4; $i++) {
+    for ($i = 1; $i -le 5; $i++) {
         try {
-            Invoke-Adb shell uiautomator dump /sdcard/uidump.xml *> $null
+            # 先删旧文件：播放中 uiautomator 常报 ERROR: could not get idle state，旧 dump 会被误当新树
+            Invoke-Adb shell 'rm -f /sdcard/uidump.xml' *> $null
+            $dump = ((Invoke-Adb shell uiautomator dump /sdcard/uidump.xml 2>&1) -join "`n")
+            if ($dump -match 'ERROR' -or $dump -notmatch 'dumped to') {
+                $last = ($dump -replace '\s+', ' ').Trim()
+                Start-Sleep -Milliseconds 500
+                continue
+            }
             $raw = ((& $script:Adb -s $script:Serial exec-out cat /sdcard/uidump.xml 2>$null) -join "`n")
             if ($raw -match '<hierarchy') { return [xml]$raw }
+            $last = 'uidump.xml 无 hierarchy'
         } catch { $last = $_.Exception.Message }
-        Start-Sleep -Milliseconds 800
+        Start-Sleep -Milliseconds 500
     }
     throw "uiautomator dump 失败: $last"
 }
 
+# 留证场景（播放/暂停中 SurfaceView 会让 uiautomator 偶发拿不到 idle）：失败则复用最近一次成功树
+function Get-UiXmlBestEffort {
+    try { return Get-UiXml } catch {
+        Write-Log ("uiautomator 取不到 idle，本次 UI 留证跳过: {0}" -f $_.Exception.Message)
+        return $null
+    }
+}
+
+# 轨道对话框是独立窗口（AppCompat AlertDialog）；对话框打开时应用窗口数 2、关闭后回到 1
+function Get-AppWindowCount {
+    $w = ((& $script:Adb -s $script:Serial shell dumpsys window 2>$null) -join "`n")
+    return ([regex]::Matches($w, 'Window #\d+: WindowStateAnimator\{[^\n]*com\.atomcode\.androidplayer[^\n]*\}')).Count
+}
+
+function Wait-AppWindowCount([int]$Expected, [int]$TimeoutSec = 5) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        if ((Get-AppWindowCount) -eq $Expected) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+
 function Save-UiXml($Doc, [string]$Name) {
+    if ($null -eq $Doc) { return }
     [IO.File]::WriteAllText((Join-Path $ArtifactsDir $Name), $Doc.OuterXml, $Utf8NoBom)
 }
 
@@ -362,6 +399,200 @@ function Wait-WindowFocused([int]$TimeoutSec = 8) {
         Start-Sleep -Milliseconds 300
     }
     return $false
+}
+
+# ---------- R79（B2）辅助：小窗 / 控制器横滚 / 临时 HTTP 服务器 / 重启 ----------
+
+# 悬浮窗由 FloatWindowController 固定 320x180dp、Gravity TOP|END、x=16dp、y=96dp；按屏幕尺寸与密度算中心点
+function Get-OverlayTapPoint {
+    $sizeText = Adb-Shell 'wm size'
+    $ms = [regex]::Matches($sizeText, '(\d+)x(\d+)')
+    if ($ms.Count -eq 0) { throw "wm size 解析失败: $sizeText" }
+    $lastSize = $ms[$ms.Count - 1]
+    $screenW = [int]$lastSize.Groups[1].Value
+    $densityText = Adb-Shell 'wm density'
+    $dm = [regex]::Matches($densityText, '(\d+)')
+    if ($dm.Count -eq 0) { throw "wm density 解析失败: $densityText" }
+    $density = [int]$dm[$dm.Count - 1].Groups[1].Value
+    $scale = $density / 160.0
+    $winW = [int][Math]::Round(320 * $scale)
+    $winH = [int][Math]::Round(180 * $scale)
+    $marginX = [int][Math]::Round(16 * $scale)
+    $top = [int][Math]::Round(96 * $scale)
+    return @(
+        [int]($screenW - $marginX - $winW / 2),
+        [int]($top + $winH / 2)
+    )
+}
+
+function Test-FloatOverlay {
+    $w = ((& $script:Adb -s $script:Serial shell dumpsys window 2>$null) -join "`n")
+    return ($w -match 'Sys\d+:com\.atomcode\.androidplayer/' -or $w -match 'mAlertWindowSurfaces=\{[^}]*com\.atomcode\.androidplayer')
+}
+
+function Wait-FloatOverlay([bool]$Present, [int]$TimeoutSec = 6) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        if ((Test-FloatOverlay) -eq $Present) { return $true }
+        Start-Sleep -Milliseconds 400
+    }
+    return $false
+}
+
+# 控制栏第二行是 HorizontalScrollView：小窗按钮在手机竖屏默认藏在右侧，先横向滑动直到节点进入无障碍树
+function Find-ControllerButton([string]$Id, [int]$MaxScrolls = 4) {
+    $doc = Get-UiXml
+    $node = Find-ById $doc $Id
+    if ($null -ne $node) {
+        $r = Get-NodeRect $node
+        if ($null -ne $r -and ($r.Right - $r.Left) -gt 0 -and ($r.Bottom - $r.Top) -gt 0) { return $node }
+    }
+    if ($null -eq (Find-ById $doc 'bottomBar')) {
+        $pc = Find-ById $doc 'playerContainer'
+        if ($null -ne $pc) {
+            Invoke-TapNode $pc | Out-Null
+            Start-Sleep -Milliseconds 600
+            $doc = Get-UiXml
+            $node = Find-ById $doc $Id
+            if ($null -ne $node) {
+                $r = Get-NodeRect $node
+                if ($null -ne $r -and ($r.Right - $r.Left) -gt 0) { return $node }
+            }
+        }
+    }
+    for ($i = 0; $i -lt $MaxScrolls; $i++) {
+        $sv = $null
+        foreach ($n in $doc.SelectNodes('//node')) {
+            if (([string]$n.class -eq 'android.widget.HorizontalScrollView') -and ([string]$n.scrollable -eq 'true')) {
+                $sv = $n
+                break
+            }
+        }
+        if ($null -eq $sv) { break }
+        $r = Get-NodeRect $sv
+        if ($null -eq $r) { break }
+        $y = [int](($r.Top + $r.Bottom) / 2)
+        $x1 = $r.Right - [int](($r.Right - $r.Left) * 0.15)
+        $x2 = $r.Left + [int](($r.Right - $r.Left) * 0.15)
+        Invoke-Adb shell input swipe $x1 $y $x2 $y 300 | Out-Null
+        Start-Sleep -Milliseconds 600
+        $doc = Get-UiXml
+        $node = Find-ById $doc $Id
+        if ($null -ne $node) {
+            $nr = Get-NodeRect $node
+            if ($null -ne $nr -and ($nr.Right - $nr.Left) -gt 0) { return $node }
+        }
+    }
+    throw "控制器中未找到按钮 $Id（已尝试横向滚动 $MaxScrolls 次）"
+}
+
+function Resolve-Python {
+    if ($IsWindows) {
+        $py = Get-Command 'py' -ErrorAction SilentlyContinue
+        if ($null -ne $py -and $py.Source -and (Test-Path -LiteralPath $py.Source)) {
+            return @{ Exe = $py.Source; Prefix = @('-3') }
+        }
+    }
+    foreach ($name in 'python3', 'python') {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if ($null -ne $cmd -and $cmd.Source -and (Test-Path -LiteralPath $cmd.Source)) {
+            return @{ Exe = $cmd.Source; Prefix = @() }
+        }
+    }
+    throw '找不到 python3 / python（或 Windows py -3）：S11 明文 HTTP 冒烟需要本机 Python 启动临时静态服务器'
+}
+
+function Start-SmokeHttpServer([string]$Directory) {
+    $py = Resolve-Python
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+    $listener.Stop()
+
+    $outLog = Join-Path $ArtifactsDir 'http-server.out.log'
+    $errLog = Join-Path $ArtifactsDir 'http-server.err.log'
+    $dirArg = if ($Directory -match '\s') { '"' + $Directory + '"' } else { $Directory }
+    $argList = @()
+    if ($py.Prefix.Count -gt 0) { $argList += $py.Prefix }
+    $argList += @('-u', '-m', 'http.server', "$port", '--bind', '0.0.0.0', '--directory', $dirArg)
+    $spArgs = @{
+        FilePath               = $py.Exe
+        ArgumentList           = $argList
+        PassThru               = $true
+        RedirectStandardOutput = $outLog
+        RedirectStandardError  = $errLog
+    }
+    if ($IsWindows) { $spArgs['WindowStyle'] = 'Hidden' }
+    $proc = Start-Process @spArgs
+    $deadline = (Get-Date).AddSeconds(8)
+    $ready = $false
+    while ((Get-Date) -lt $deadline) {
+        if ($proc.HasExited) { throw "临时 HTTP 服务器提前退出（exit=$($proc.ExitCode)，见 http-server.err.log）" }
+        try {
+            $client = [System.Net.Sockets.TcpClient]::new()
+            $client.Connect('127.0.0.1', $port)
+            $client.Close()
+            $ready = $true
+            break
+        } catch { Start-Sleep -Milliseconds 300 }
+    }
+    if (-not $ready) {
+        try { Stop-Process -Id $proc.Id -Force } catch { }
+        throw "临时 HTTP 服务器未在 8s 内监听端口 $port"
+    }
+    return [pscustomobject]@{ Process = $proc; Port = $port; ErrLog = $errLog; OutLog = $outLog }
+}
+
+function Stop-SmokeHttpServer {
+    if ($null -ne $script:HttpServerProc) {
+        try {
+            if (-not $script:HttpServerProc.HasExited) {
+                Stop-Process -Id $script:HttpServerProc.Id -Force
+            }
+        } catch { }
+        $script:HttpServerProc = $null
+    }
+}
+
+# Start-Process 重定向的日志文件仍被 python 持有写句柄，读取必须共享 ReadWrite
+function Read-SharedText([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return '' }
+    $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+        $sr = [IO.StreamReader]::new($fs)
+        try { return $sr.ReadToEnd() } finally { $sr.Dispose() }
+    } finally { $fs.Dispose() }
+}
+
+function Start-AppFresh([switch]$ClearData) {
+    Invoke-Adb shell am force-stop $Pkg | Out-Null
+    if ($ClearData) {
+        $clearOut = Adb-Shell "pm clear $Pkg"
+        if ($clearOut -notmatch 'Success') { Write-Log ("pm clear 返回: $clearOut（继续）") }
+        foreach ($perm in 'android.permission.READ_MEDIA_VIDEO', 'android.permission.POST_NOTIFICATIONS') {
+            try { Invoke-Adb shell pm grant $Pkg $perm *> $null } catch { }
+        }
+        try { Invoke-Adb shell appops set $Pkg SYSTEM_ALERT_WINDOW allow *> $null } catch { }
+    }
+    Start-Sleep -Milliseconds 400
+    $out = ((Invoke-Adb shell am start -W -n $Activity 2>&1) | Out-String)
+    if ($out -notmatch 'Status: ok') { throw "重启失败: $out" }
+    if (-not (Wait-ResumedActivity 10)) { throw '重启后 10s 内未见 MainActivity 前台' }
+    Start-Sleep -Seconds 2
+    return Get-UiXml
+}
+
+function Wait-TracksDialog([int]$TimeoutSec = 10) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $d = Get-UiXml
+            $title = Find-ById $d 'alertTitle'
+            if ($null -ne $title -and [string]$title.text -eq '轨道') { return $d }
+        } catch { }
+        Start-Sleep -Milliseconds 400
+    }
+    return $null
 }
 
 function Save-Screenshot([string]$Name) {
@@ -623,7 +854,7 @@ try {
         Add-Result 'S8' '无崩溃/进程存活' $true ("logcat 无 FATAL EXCEPTION · pid=$pidEnd")
         $exitCode = 0
     } else {
-    # ================= 分支 C：手机 / 平板 Media3 全量（S0~S11 共 12 项） =================
+    # ================= 分支 C：手机 / 平板 Media3 全量（S0~S14 共 15 项） =================
     # ---------- 点播 → PLAYING + 进度推进 ----------
     Invoke-TapNode $item | Out-Null
     $s1 = Wait-MediaState @('PLAYING') 12
@@ -662,7 +893,7 @@ try {
     if ($null -eq $spPaused) { throw ("留证前暂停失败（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
 
     # 截图留证（模拟器上 SurfaceView 播放画面是黑帧，只作 UI 附件；播放判定已在 S6/S7 用会话状态做过）
-    Save-UiXml (Get-UiXml) '03-playing.xml'
+    Save-UiXml (Get-UiXmlBestEffort) '03-playing.xml'
     Save-Screenshot '03-playing.png' | Out-Null
 
     # ---------- 历史与断点落盘（R73）：HOME 触发 onStop 落盘 → force-stop 杀进程 → 重启后历史仍在 ----------
@@ -718,18 +949,167 @@ try {
     if ($sres.Position -lt $minResumeMs) {
         throw ("未从断点续播：期望 pos ≥ {0}ms，实际 pos={1}ms（历史断点 {2}s）" -f $minResumeMs, $sres.Position, $histSec)
     }
-    Save-UiXml (Get-UiXml) '05-resume.xml'
+    # 留证前暂停：播放中 uiautomator 可能拿不到 idle state（R79 实测）
+    Invoke-Adb shell input keyevent 85 | Out-Null
+    $pausedForResumeShot = Wait-MediaState @('PAUSED') 4
+    if ($null -eq $pausedForResumeShot) { Write-Log 'S10 留证前媒体键暂停未生效（继续留证）' }
+    Start-Sleep -Milliseconds 300
+    Save-UiXml (Get-UiXmlBestEffort) '05-resume.xml'
     Save-Screenshot '05-resume.png' | Out-Null
     Add-Result 'S10' '断点续播' $true ("从断点续播 · 历史断点 {0}s → PLAYING pos={1}ms" -f $histSec, $sres.Position)
 
-    # ---------- 无崩溃（含杀进程重启后）----------
+    # ---------- S11 明文 HTTP 起播（R79，B2）：本机临时 Python 服务器 + 模拟器 10.0.2.2 ----------
+    $httpSrv = Start-SmokeHttpServer $PSScriptRoot
+    $script:HttpServerProc = $httpSrv.Process
+    $httpFile = Split-Path -Leaf $SampleMp4
+    $httpUrl = "http://10.0.2.2:$($httpSrv.Port)/$httpFile"
+    try {
+        $docHttp = Start-AppFresh
+        $etUrl = Find-ById $docHttp 'etUrl'
+        $btnPlayUrl = Find-ById $docHttp 'btnPlayUrl'
+        if ($null -eq $etUrl -or $null -eq $btnPlayUrl) { throw 'S11 UI 缺少 etUrl / btnPlayUrl' }
+        Invoke-TapNode $etUrl | Out-Null
+        Start-Sleep -Milliseconds 500
+        Invoke-Adb shell input text $httpUrl | Out-Null
+        Start-Sleep -Milliseconds 500
+        Invoke-TapNode $btnPlayUrl | Out-Null
+        $sh1 = Wait-MediaState @('PLAYING') 15
+        if ($null -eq $sh1) { throw ("明文 HTTP 起播后 15s 内未见 PLAYING（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
+        $sh2 = Wait-PositionAdvance $sh1.Position 7
+        if ($null -eq $sh2) { throw ("明文 HTTP PLAYING 后 7s 内进度未推进（起点 {0}ms，当前: {1}）" -f $sh1.Position, (Format-MediaState (Get-MediaState))) }
+        $serverLog = ''
+        for ($i = 0; $i -lt 6; $i++) {
+            $serverLog = Read-SharedText $httpSrv.ErrLog
+            if ($serverLog -match ('GET /' + [regex]::Escape($httpFile))) { break }
+            Start-Sleep -Milliseconds 300
+        }
+        if ($serverLog -notmatch ('GET /' + [regex]::Escape($httpFile))) {
+            throw "播放成功但临时 HTTP 服务器日志未见 GET /$httpFile（见 http-server.err.log）"
+        }
+        Save-Screenshot '06-http.png' | Out-Null
+        Add-Result 'S11' '明文 HTTP 起播' $true ("10.0.2.2 本地 HTTP · PLAYING pos {0}ms → {1}ms · 服务器日志确认 GET /{2}" -f $sh1.Position, $sh2.Position, $httpFile)
+    } finally {
+        Stop-SmokeHttpServer
+    }
+
+    # ---------- S12 HLS 轨道切换（R79，B2）：内置 HLS 测试流 → 轨道对话框 → 选清晰度 ----------
+    $docHls = Start-AppFresh
+    $btnHls = Find-ById $docHls 'btnPlayHls'
+    if ($null -eq $btnHls) { throw 'S12 UI 缺少 btnPlayHls' }
+    Invoke-TapNode $btnHls | Out-Null
+    $hs1 = Wait-MediaState @('PLAYING') 20
+    if ($null -eq $hs1) { throw ("HLS 起播后 20s 内未见 PLAYING（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
+    $hs2 = Wait-PositionAdvance $hs1.Position 7
+    if ($null -eq $hs2) { throw ("HLS PLAYING 后 7s 内进度未推进（起点 {0}ms，当前: {1}）" -f $hs1.Position, (Format-MediaState (Get-MediaState))) }
+    # 开轨道对话框前先暂停（播放中 uiautomator 可能拿不到 idle state）；选档后媒体键恢复验证播放链路
+    Invoke-Adb shell input keyevent 85 | Out-Null
+    $hlsPaused = Wait-MediaState @('PAUSED') 5
+    if ($null -eq $hlsPaused) { throw ("HLS 媒体键暂停失败（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
+    $btnTracks = Find-ById $docHls 'btnTracks'
+    if ($null -eq $btnTracks) { throw 'S12 UI 缺少 btnTracks' }
+    Invoke-TapNode $btnTracks | Out-Null
+    $dlgDoc = Wait-TracksDialog 6
+    if ($null -eq $dlgDoc) { throw '点轨道后 6s 内未见「轨道」对话框（HLS 轨道可能为空或被错误 Toast 替代）' }
+    Save-UiXml $dlgDoc '07-hls-track.xml'
+    Save-Screenshot '07-hls-track.png' | Out-Null
+    $trackTexts = @()
+    $resNodes = @()
+    foreach ($n in $dlgDoc.SelectNodes('//node')) {
+        if (([string]$n.'resource-id') -eq 'android:id/text1') {
+            $t = [string]$n.text
+            if ($t) {
+                $trackTexts += $t
+                if ($t -match '^\d+x\d+$') { $resNodes += $n }
+            }
+        }
+    }
+    $resCount = @($trackTexts | Where-Object { $_ -match '^\d+x\d+$' }).Count
+    if ($trackTexts.Count -lt 3 -or $resCount -lt 2) {
+        throw ("HLS 轨道对话框选项不足：{0}（期望至少 3 项且含 2 档以上清晰度）" -f ($trackTexts -join ' / '))
+    }
+    $pickNode = $null
+    foreach ($n in $resNodes) {
+        if ([string]$n.text -eq '1920x1080') { $pickNode = $n; break }
+    }
+    if ($null -eq $pickNode) { $pickNode = $resNodes[0] }
+    $pickLabel = [string]$pickNode.text
+    Invoke-TapNode $pickNode | Out-Null
+    if (-not (Wait-AppWindowCount 1 5)) { throw ("选择轨道后对话框未关闭（应用窗口数={0}）" -f (Get-AppWindowCount)) }
+    Invoke-Adb shell input keyevent 85 | Out-Null
+    $hs3 = Wait-MediaState @('PLAYING') 15
+    if ($null -eq $hs3) { throw ("选轨道 {0} 并恢复后 15s 内未回到 PLAYING（当前: {1}）" -f $pickLabel, (Format-MediaState (Get-MediaState))) }
+    $hs4 = Wait-PositionAdvance $hs3.Position 7
+    if ($null -eq $hs4) { throw ("选轨道 {0} 恢复后进度未推进（起点 {1}ms，当前: {2}）" -f $pickLabel, $hs3.Position, (Format-MediaState (Get-MediaState))) }
+    Save-Screenshot '07-hls-playing.png' | Out-Null
+    Add-Result 'S12' 'HLS 轨道切换' $true ("轨道对话框 {0} 项（{1}）· 选 {2} 后恢复 PLAYING pos {3}ms→{4}ms" -f $trackTexts.Count, ($trackTexts -join ' / '), $pickLabel, $hs3.Position, $hs4.Position)
+
+    # ---------- S13 小窗循环（R79，B2）：开小窗 → HOME → 悬浮窗保留且 PLAYING → 点小窗回主界面 ----------
+    $docFloat = Start-AppFresh -ClearData
+    Invoke-TapNode (Find-ById $docFloat 'btnRefreshLocal') | Out-Null
+    $floatItem = $null
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline -and $null -eq $floatItem) {
+        Start-Sleep -Milliseconds 800
+        $docFloat = Get-UiXml
+        $floatItem = Find-ByText $docFloat ([regex]::Escape($DeviceMp4))
+    }
+    if ($null -eq $floatItem) { throw 'S13 清数据后刷新本地库 10s 内未列出测试片' }
+    # 开播前在空闲态把控制栏横向滚到「小窗」并记下中心坐标（播放中 uiautomator 可能无法取 idle）
+    $btnFloat = Find-ControllerButton 'btnFloat' 4
+    $btnFloatCenter = Get-NodeCenter $btnFloat
+    if ($null -eq $btnFloatCenter) { throw 'S13 btnFloat 无 bounds' }
+    Invoke-TapNode $floatItem | Out-Null
+    $fs1 = Wait-MediaState @('PLAYING') 12
+    if ($null -eq $fs1) { throw ("S13 点播后 12s 内未见 PLAYING（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
+    $fs2 = Wait-PositionAdvance $fs1.Position 5
+    if ($null -eq $fs2) { throw ("S13 PLAYING 后 5s 内进度未推进（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
+    Invoke-Adb shell input tap $btnFloatCenter[0] $btnFloatCenter[1] | Out-Null
+    if (-not (Wait-FloatOverlay $true 6)) { throw '点小窗后 6s 内未见悬浮窗（SYSTEM_ALERT_WINDOW 权限或入口异常）' }
+    $fBeforeHome = Wait-MediaState @('PLAYING') 4
+    if ($null -eq $fBeforeHome) { throw ("开小窗后未保持 PLAYING（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
+
+    Invoke-Adb shell input keyevent 3 | Out-Null
+    Start-Sleep -Milliseconds 800
+    if (-not (Wait-FloatOverlay $true 3)) { throw '按 HOME 后悬浮窗消失（onStop 误释放？）' }
+    $fHome1 = Get-MediaState
+    $fHome2 = Wait-PositionAdvance $fHome1.Position 5
+    if ($null -eq $fHome2) { throw ("HOME 后悬浮窗未保持 PLAYING 且进度推进（起点 {0}ms，当前: {1}）" -f $fHome1.Position, (Format-MediaState (Get-MediaState))) }
+    Save-Screenshot '08-float-home.png' | Out-Null
+
+    $overlayPoint = Get-OverlayTapPoint
+    Invoke-Adb shell input tap $overlayPoint[0] $overlayPoint[1] | Out-Null
+    if (-not (Wait-ResumedActivity 8)) { throw '点悬浮窗后 8s 内未见 MainActivity 回到前台' }
+    if (-not (Wait-FloatOverlay $false 6)) { throw '回到主界面后悬浮窗未移除（exitFloat 未执行？）' }
+    # 回主界面后若仍在播，先暂停再检查（避免 uiautomator/截图干扰）
+    $returnState = Get-MediaState
+    if ($null -ne $returnState -and $returnState.State -eq 'PLAYING') {
+        Invoke-Adb shell input keyevent 85 | Out-Null
+        Wait-MediaState @('PAUSED') 4 | Out-Null
+    }
+    Start-Sleep -Milliseconds 300
+    # 播放态 uiautomator 取不到 idle：改用 dumpsys activity top 的 View 层级确认 playerView 可见
+    $topDump = ((& $script:Adb -s $script:Serial shell dumpsys activity top 2>$null) -join "`n")
+    [IO.File]::WriteAllText((Join-Path $ArtifactsDir '08-float-return-views.txt'), $topDump, $Utf8NoBom)
+    $pvLine = $null
+    foreach ($line in ($topDump -split "`n")) {
+        if ($line -match 'androidx\.media3\.ui\.PlayerView\{[0-9a-f]+ V[^}]*app:id/playerView\}') { $pvLine = $line.Trim(); break }
+    }
+    if ($null -eq $pvLine) { throw '回到主界面后 playerView 不可见（dumpsys activity top 未见可见 PlayerView）' }
+    $pvRectMatch = [regex]::Match($pvLine, ' (\d+),(\d+)-(\d+),(\d+) ')
+    if (-not $pvRectMatch.Success -or ([int]$pvRectMatch.Groups[3].Value -le [int]$pvRectMatch.Groups[1].Value) -or ([int]$pvRectMatch.Groups[4].Value -le [int]$pvRectMatch.Groups[2].Value)) {
+        throw "回到主界面后 playerView 尺寸为 0：$pvLine"
+    }
+    Save-Screenshot '08-float-return.png' | Out-Null
+    Add-Result 'S13' '小窗循环' $true ("开小窗 PLAYING pos={0}ms → HOME 后悬浮窗保留 pos {1}ms→{2}ms → 点小窗回主界面且 playerView 复位" -f $fBeforeHome.Position, $fHome1.Position, $fHome2.Position)
+
+    # ---------- 无崩溃（含多次重启/小窗切换后）----------
     $log = Get-LogcatText
     $crashed = $log -match '(?s)FATAL EXCEPTION.{0,600}com\.atomcode\.androidplayer'
     $pidEnd = (Adb-Shell "pidof $Pkg")
     if ($crashed) { throw 'logcat 捕获到 FATAL EXCEPTION（见 logcat.txt）' }
     if (-not $pidEnd) { throw '收尾时进程已不存在' }
-    Save-Screenshot '06-final.png' | Out-Null
-    Add-Result 'S11' '无崩溃/进程存活' $true ("logcat 无 FATAL EXCEPTION · pid=$pidEnd")
+    Save-Screenshot '09-final.png' | Out-Null
+    Add-Result 'S14' '无崩溃/进程存活' $true ("logcat 无 FATAL EXCEPTION · pid=$pidEnd")
 
     $exitCode = 0
     }
@@ -739,6 +1119,7 @@ catch {
     $exitCode = 1
 }
 finally {
+    try { Stop-SmokeHttpServer } catch { }
     try { Save-Diagnostics } catch { }
     try {
         if ($script:Adb -and $script:Serial) {

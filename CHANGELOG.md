@@ -2,6 +2,18 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R79 冒烟扩面 B2：明文 HTTP + HLS 轨道 + 小窗循环，2026-12-23）
+
+> 候选轮 B 后半（B2）；工具 + 文档轮，未改 Kotlin 源码/布局/版本号（仍在 v1.4.0 之后未发版）。明细见 [docs/notes/r79-smoke-b2-http-hls-float.md](docs/notes/r79-smoke-b2-http-hls-float.md)。
+
+- **`tools/emulator-smoke.ps1` 767 → 1148 行（+381）**：Media3 手机/平板全量分支 **12 → 15 项（S0~S14）**，TV 9 项 / ijk 9 项不变；原 S11「无崩溃」顺延 S14
+- **S11 明文 HTTP**：脚本挑空闲端口起临时 Python 静态服务器（`--bind 0.0.0.0 --directory tools`，`-u`），`etUrl` 输入 `http://10.0.2.2:<port>/smoke-sample.mp4` → `btnPlayUrl` → `PLAYING` + 进度推进；服务器日志确认 `GET /smoke-sample.mp4`；`finally` 停服务器
+- **S12 HLS 轨道**：`btnPlayHls`（`test-streams.mux.dev`）起播 + 进度推进 → 暂停 → `btnTracks` 打开「轨道」对话框（7 项：自动 / 1280x720 / 320x184 / 512x288 / 848x480 / 1920x1080 / audio）→ 选 `1920x1080` → 窗口数 2→1 确认关闭 → 媒体键 85 恢复 `PLAYING` + 进度推进
+- **S13 小窗循环**：清数据后本地起播 → 开播前横滚控制栏记 `btnFloat` 坐标 → 点小窗 → 悬浮窗出现且 `PLAYING` → HOME 后悬浮窗保留、进度继续推进 → 按 `wm size/density` 换算悬浮窗中心点回 → MainActivity 前台、悬浮窗移除、`dumpsys activity top` 确认 `playerView` 可见
+- **脚本稳定性修复（非应用缺陷）**：Python 重定向日志用 `FileShare.ReadWrite` 读取；`Get-UiXml` 先删旧 `/sdcard/uidump.xml` 并校验 `dumped to`；`uiautomator` 播放中/暂停偶发 `could not get idle state` → 留证 best-effort，断言改 `dumpsys window` 窗口计数与 `dumpsys activity top` View 层级
+- **实测矩阵（debug）**：手机 Media3 **15/15**（212s）、平板 Media3 **15/15**（113s）、TV **9/9**（36s）、手机 ijk **9/9**（57s）
+- **门禁**：`testDebugUnitTest` 21 文件 192 用例、`lintDebug` 0/0（baseline 61 不变）、`assembleDebug` 默认 media3 重建 24,072,097 B；`docs-check` 19/19；notes 39→40 篇。候选 A/B1/B2/C 全部完成；Cast 真机 / 弱网仍手工，未跑 release 冒烟/`assembleRelease`
+
 ## 未发版（R78 冒烟扩面 B1：ijk 基础起播 + TV 镜像，2026-12-23）
 
 > 候选轮 B 前半（B1）；工具 + 布局资源轮，未改 Kotlin 源码/版本号（仍在 v1.4.0 之后未发版）。明细见 [docs/notes/r78-smoke-b1-ijk-tv.md](docs/notes/r78-smoke-b1-ijk-tv.md)。
