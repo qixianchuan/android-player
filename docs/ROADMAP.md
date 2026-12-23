@@ -3,10 +3,10 @@
 > 定位：通用视频播放器（本地视频 + 网络 URL 全能播放）
 > 技术栈：Kotlin + Android View 体系
 > 内核策略：以 Media3 (ExoPlayer) 为主内核，进阶后引入 ijkplayer 作为第二内核
-> 当前状态（2026-12-22 对齐；迭代至 R77。逐轮流水不在此罗列——见下方各轮小节与 [learning/04](learning/04-10轮学习迭代计划.md) 进度表）：
-> - **阶段**：质量阶段（R61 起）。静态走查已收敛——R62 / R63 / R65 三轮全仓 + R66 增量复核 + R67 独立复核，**无未修代码缺陷**；R64 首次上机兑现真机冒烟缺口（2 P0 + 1 P1）；余项为需真机 / Gitee 页面 / 外部环境的验证（见 [learning/09](learning/09-架构总览与模块地图.md) §八）。版本 **v1.4.0**（tag v1.4 = R77），R64~R76 修复已随 v1.4 发布（上一节点 v1.3 的源码带启动即崩缺陷）
-> - **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页颗粒度对齐；R76 文案资源化 + 可访问性/焦点补齐；**R77 v1.4.0 发版完成**）——冒烟脚本 12 项断言 × 手机 / 平板 / release 三组全绿、文档自检 19 项、MainActivity 1168 → 850 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解、main 用户可见中文硬编码清零（`strings.xml` 149 条 + 1 array）。基线：源码 59 文件 8307 行、单测 21 文件 192 用例、lint 0 errors / 0 warnings（baseline 61）、五道门禁全绿
-> - **下一步**：见本文件「下一步（R78 起）」——剩余候选 B 冒烟扩面，另有 3 项待所有者拍板
+> 当前状态（2026-12-23 对齐；迭代至 R78。逐轮流水不在此罗列——见下方各轮小节与 [learning/04](learning/04-10轮学习迭代计划.md) 进度表）：
+> - **阶段**：质量阶段（R61 起）。静态走查已收敛——R62 / R63 / R65 三轮全仓 + R66 增量复核 + R67 独立复核，**无未修代码缺陷**；R64 首次上机兑现真机冒烟缺口（2 P0 + 1 P1）；R78 补齐 ijk 起播与 Android TV 镜像冒烟。余项为需真机 / Gitee 页面 / 外部环境的验证（见 [learning/09](learning/09-架构总览与模块地图.md) §八）。版本 **v1.4.0**（tag v1.4 = R77），R64~R76 修复已随 v1.4 发布（上一节点 v1.3 的源码带启动即崩缺陷）
+> - **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页颗粒度对齐；R76 文案资源化 + 可访问性/焦点补齐；R77 v1.4.0 发版完成；**R78 冒烟扩面 B1：ijk 基础起播 + TV 镜像完成**）——冒烟矩阵 Media3 手机/平板 12 项、TV 9 项、ijk 9 项全绿，文档自检 19 项、MainActivity 1168 → 850 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解、main 用户可见中文硬编码清零（`strings.xml` 149 条 + 1 array）。基线：源码 59 文件 8307 行、单测 21 文件 192 用例、lint 0 errors / 0 warnings（baseline 61）、五道门禁全绿
+> - **下一步**：见本文件「下一步（R79 起）」——冒烟扩面 B2（HLS 轨道 · 明文 HTTP · 小窗循环），另有 3 项待所有者拍板
 >
 > 📚 配套文档：[docs/learning/](learning/README.md)（学习总览、迭代计划与进度表、**09 架构总览与模块地图**）·
 > [docs/notes/](notes/README.md)（工程决策与坑索引）
@@ -325,17 +325,26 @@
 - [x] **文档与自检**：新增 notes `r77-v1.4-release.md`（notes 37→38 篇）；README / ROADMAP / 09 §一 版本更新为 v1.4.0；`docs-check.ps1` 台账正则兼容版本段标题；`docs-check` **PASS=19 FAIL=0**
 - [x] **提交与发布**：commit `chore(release): R77 v1.4.0 — versionCode 3→4 / tag v1.4 + lint 基线刷新 68→61`，annotated tag `v1.4`，push `master` + tag 到 Gitee
 
-### 下一步（R78 起；R77 发版完成，2026-12-22 更新）
+### R78 冒烟扩面 B1：ijk 基础起播 + TV 镜像（工具 / 资源轮，2026-12-23）
+> 「能推进的都帮我完成吧」：R77 后剩余候选 B 拆 B1（ijk + TV）/ B2（HLS + 明文 + 小窗），本轮完成 B1。明细见 [notes/r78-smoke-b1-ijk-tv.md](notes/r78-smoke-b1-ijk-tv.md)。
+- [x] **TV 镜像环境 + 真实布局缺陷修复**：下载 `system-images;android-34;android-tv;x86`、新建 AVD `ap_tv_api34`（tv_1080p，1920×1080 density 320 → sw540dp）；首跑暴露 TV 落竖屏单栏导致 `localList` 0 高、`localHeader`/`cacheBar` 重叠 → 新增 `res/layout-land/activity_main.xml`（276 行，两栏 0.60/0.40；sw600dp 平板仍命中原布局）；TV S4 实测 localList 752x269、`1152 ≤ 1168`
+- [x] **`tools/emulator-smoke.ps1` 631 → 767 行**：内核自动判定（zip 查 `lib*/libijk*.so`，debug ijk 无 `-ijk` 后缀）+ TV 判定（`pm list features` 含 leanback）；S5 后按 ijk / TV / 手机平板 Media3 分流；TV 9 项（Leanback 入口 + DPAD_CENTER 暂停/恢复，绕开模拟器 HOME SurfaceView `BufferQueue abandoned` 与媒体键 85 路由问题）；ijk 9 项（播放中 uiautomator 取旧树 → 改 native logcat：`FFP_MSG_VIDEO_RENDERING_START` / `ijkmp_pause` / `ijkmp_start` / `FFP_MSG_COMPLETED`）；手机/平板 S7 新增 `Wait-WindowFocused`（API 35 `dumpsys window windows` 无 `mCurrentFocus`，改 `dumpsys window`）
+- [x] **四组 debug 冒烟全绿**：手机 Media3 **12/12**（81s，`r78-phone-media3-3`）、平板 Media3 **12/12**（70s，`r78-tablet-media3-2`）、TV Media3 **9/9**（36s，`r78-tv-debug-4`）、手机 ijk **9/9**（55s，`r78-phone-ijk-4`）
+- [x] **门禁与文档**：`testDebugUnitTest` 21 文件 192 用例、`lintDebug` 0/0（baseline 61 不变）、`assembleDebug` 默认 media3 重建通过；新增 notes `r78-smoke-b1-ijk-tv.md`（notes 38→39 篇）；README/ROADMAP/09/04/CHANGELOG 同步；`docs-check` 19/19 PASS；未改 Kotlin 源码/版本号
+- 边界：TV 精简分支不跑 HOME 后台/媒体键/断点历史；TV 右栏搜索框 384dp 宽度偏窄待评估；B2 未做
+
+### 下一步（R79 起；R78 完成，2026-12-23 更新）
 
 > 颗粒度约定：**一轮一事**、一个提交、五道门禁 + 冒烟 + 台账同步；现状页（README 状态行 / 本篇顶部 / 09 §一）只保留「阶段 / 当前批次 / 下一步」，逐轮流水进上方各轮小节与 04 / CHANGELOG。
 
-**候选轮（A / C 已完成；只剩 B）**
+**候选轮（A / C / B1 已完成；只剩 B2）**
 
 | 序 | 候选 | 颗粒度 | 前置 / 阻塞 |
 |---|---|---|---|
 | A | ~~文案资源化 + 可访问性 / 焦点补齐~~ **✅ R76 已完成** | 已完成：中文硬编码清零 + a11y/焦点补齐 + 5 条单测 | — |
 | C | ~~v1.4 发版轮~~ **✅ R77 已完成（tag `v1.4`）** | 已完成：versionCode 4 / versionName 1.4.0 / tag / CHANGELOG 收口 + 三组冒烟 + lint 基线刷新 | — |
-| B | 冒烟扩面：ijk 基础起播 + TV 镜像 / HLS 轨道 · 明文 HTTP · 小窗循环 | 中轮，建议拆两轮（B1 ijk + TV，B2 HLS + 明文 + 小窗），每轮 2~3 项断言 | 本机桌面终端 PATH 需装回 pwsh 7；**代理会话内沙箱 pwsh 7.6.4 已可运行 `emulator-smoke.ps1`（R76/R77 实测）** |
+| B1 | ~~冒烟扩面：ijk 基础起播 + TV 镜像~~ **✅ R78 已完成** | 已完成：内核/TV 自动判定 + `layout-land` 两栏修复 + 四组 debug 冒烟（12/12、12/12、9/9、9/9） | — |
+| B2 | 冒烟扩面：HLS 轨道 · 明文 HTTP · 小窗循环（V-07） | 中轮，建议 2~3 项断言：HLS 轨道对话框 / `10.0.2.2` 明文 HTTP 起播 / 小窗循环返回 | 本机 python 3.13.16 可用、无 ffmpeg；HLS 样本/外网流可达性待验证；`SYSTEM_ALERT_WINDOW` 已在脚本预授 |
 
 不建议先做：MainActivity 再拆（850 行，剩余是生命周期 / 渲染接线 / 对话框入口，09 §六 判断继续拆收益递减）。
 
@@ -345,11 +354,11 @@
 - 候选缺陷：onStop 落盘读数停在起播瞬间（R64 挂账 2，候选 P1；R65 静态复核无可见缺陷，待插桩复现）
 - 长期项：崩溃上报通道（需先定上报目标）、V2.0 候选池（Compose 暂缓 / 弹幕 / DRM / Room，R61 结论）
 
-**待所有者拍板（R75 登记，R77 更新）**
+**待所有者拍板（R75 登记，R78 更新）**
 
 1. ~~是否现在发 v1.4~~ **✅ R77 已发（tag `v1.4`）**
-2. **何时启动候选 B（冒烟扩面）**——建议拆 B1（ijk 基础起播 + TV 镜像）/ B2（HLS 轨道 · 明文 HTTP · 小窗循环）；代理会话内可实跑
-3. **是否把 pwsh 7 装回桌面 PATH**——工具链迁移后桌面终端没有；代理会话的沙箱运行时自带 `pwsh 7.6.4`，R76/R77 冒烟与 docs-check 已实际运行通过
+2. ~~何时启动候选 B（冒烟扩面）~~ **✅ R78 完成 B1（ijk + TV）**；剩 B2（HLS 轨道 · 明文 HTTP · 小窗循环），代理会话内可实跑
+3. **是否把 pwsh 7 装回桌面 PATH**——工具链迁移后桌面终端没有；代理会话的沙箱运行时自带 `pwsh 7.6.4`，R76/R77/R78 冒烟与 docs-check 已实际运行通过
 4. **崩溃上报目标**——定不下来则该长期项保持开放
 
 ### 接手后续航 · 规划依据（R29 起）

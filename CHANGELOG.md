@@ -2,6 +2,16 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R78 冒烟扩面 B1：ijk 基础起播 + TV 镜像，2026-12-23）
+
+> 候选轮 B 前半（B1）；工具 + 布局资源轮，未改 Kotlin 源码/版本号（仍在 v1.4.0 之后未发版）。明细见 [docs/notes/r78-smoke-b1-ijk-tv.md](docs/notes/r78-smoke-b1-ijk-tv.md)。
+
+- **`tools/emulator-smoke.ps1` 631 → 767 行**：内核自动判定（zip 查 `lib*/libijk*.so`）+ TV 判定（`pm list features` 含 `android.software.leanback`）；S5 后分三路——Media3 手机/平板 12 项、TV 9 项、ijk 9 项；`SYSTEM_ALERT_WINDOW` 安装后预授（为 B2 小窗）
+- **TV 镜像实测暴露并修复布局缺陷**：新增 `app/src/main/res/layout-land/activity_main.xml`（276 行，两栏 0.60/0.40）；TV 1080p（sw540dp）此前不命中 `layout-sw600dp` 落竖屏单栏导致 `localList` 0 高、`localHeader`/`cacheBar` 重叠；修复后 TV S4 `752x269px`、`1152 ≤ 1168`
+- **冒烟断言适配**：TV 分支 9 项（两栏 + Leanback 入口解析 + DPAD_CENTER 暂停/恢复 + 无崩溃，绕开模拟器 HOME SurfaceView `BufferQueue abandoned` 与媒体键 85 路由问题）；ijk 分支 9 项（播放中 uiautomator 旧无障碍树 → 改 native logcat `FFP_MSG_VIDEO_RENDERING_START` / `ijkmp_pause` / `ijkmp_start` / `FFP_MSG_COMPLETED`）；手机/平板 S7 新增 `Wait-WindowFocused`（API 35 `dumpsys window` 的 `mCurrentFocus`）
+- **实测矩阵（debug）**：手机 Media3 **12/12**（81s）、平板 Media3 **12/12**（70s）、TV Media3 **9/9**（36s，`ap_tv_api34`）、手机 ijk **9/9**（55s）
+- **门禁**：`testDebugUnitTest` 21 文件 192 用例、`lintDebug` 0/0（baseline 61 不变）、`assembleDebug` 默认 media3 重建通过；`docs-check` 19/19；notes 38→39 篇。边界：未跑 release 冒烟/`assembleRelease`，B2（HLS 轨道/明文 HTTP/小窗循环）留待 R79
+
 ## v1.4（R77 发版，覆盖 R64~R77 累计，2026-12-22，tag `v1.4`）
 
 > 继 `v1.3`（R63，2026-10-01）之后的首个版本节点，覆盖 **R64~R77 共 14 轮**。

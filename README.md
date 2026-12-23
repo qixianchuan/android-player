@@ -5,9 +5,9 @@
 - **技术栈**：Kotlin + Android View 体系
 - **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，`-Pkernel=ijk` 切换）+ Cast（投屏第三内核）
 - **阶段**：质量阶段（R61 起）。静态走查已收敛——R62 / R63 / R65 三轮全仓 + R66 增量复核 + R67 独立复核，无未修代码缺陷；R64 首次上机兑现真机冒烟缺口（2 P0 + 1 P1）。应用版本 **v1.4.0**（tag `v1.4` = R77），R64~R76 的修复已随 v1.4 发布（上一节点 `v1.3` 的源码带启动即崩缺陷）
-- **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页颗粒度对齐；R76 文案资源化 + 可访问性/焦点补齐；**R77 v1.4.0 发版完成**）——冒烟脚本 12 项断言 × 手机/平板/release 三组全绿、文档自检 19 项、MainActivity 1168→850 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解、main 用户可见中文硬编码清零（`strings.xml` 149 条 + 1 array）。基线：测试 **21 文件 192 用例**、lint **0 errors / 0 warnings**（baseline 61）、五道门禁全绿
-- **下一步**：候选 A / C 已完成，剩余候选 B 冒烟扩面与待所有者拍板 3 项见 [docs/ROADMAP.md](docs/ROADMAP.md)「下一步（R78 起）」
-- **历史与规划**：R1~R77 各轮（走查/复核、质量收口、发版等）见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)；每篇工程笔记索引见 [docs/notes/README.md](docs/notes/README.md)
+- **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页颗粒度对齐；R76 文案资源化 + 可访问性/焦点补齐；R77 v1.4.0 发版完成；**R78 冒烟扩面 B1：ijk 基础起播 + TV 镜像完成**）——冒烟脚本 Media3 手机/平板 12 项、TV 9 项、ijk 9 项，四组 debug 矩阵全绿；文档自检 19 项、MainActivity 1168→850 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解、main 用户可见中文硬编码清零（`strings.xml` 149 条 + 1 array）。基线：测试 **21 文件 192 用例**、lint **0 errors / 0 warnings**（baseline 61）、五道门禁全绿
+- **下一步**：见 [docs/ROADMAP.md](docs/ROADMAP.md)「下一步（R79 起）」——冒烟扩面 B2（HLS 轨道 · 明文 HTTP · 小窗循环）与待所有者拍板项
+- **历史与规划**：R1~R78 各轮（走查/复核、质量收口、发版等）见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)；每篇工程笔记索引见 [docs/notes/README.md](docs/notes/README.md)
 - **版本号约定**：`v1.4` 对齐 `versionCode`(4) / `versionName`(1.4.0) / git tag / CHANGELOG（`v1.3` 首次修复了 versionCode 停滞 60 个提交导致无法覆盖安装的问题；约定：功能轮不改版本号，带 tag 的版本必须同时抬 versionCode）；文档里的 `V1.1~V2.0` 是路线图版本段，与应用版本号不是一回事
 ## 功能现状
 
@@ -29,7 +29,8 @@
 - `app/`：Kotlin + Media3 1.11.0 + ijkplayer 0.8.8；分层——内核抽象层（`kernel/`，三内核可切换 + 6 个可选扩展接口）、
   会话层（`session/`）、数据层（`data/`、`playback/`、`offline/`）、UI 层（`MainActivity` + `ui/` + `PlayerControllerView`）、
   渲染与工具（`render/`、`preview/`、`audio/`、`util/`）——包职责与能力边界详见 [docs/learning/09](docs/learning/09-架构总览与模块地图.md)
-- `tools/emulator-smoke.ps1`：模拟器冒烟脚本（R69 建立，R73 扩展）——`pwsh tools/emulator-smoke.ps1` 一条命令跑完冷启→布局（含平板两栏）→本地点播→HOME 后台→媒体键→历史断点落盘→断点续播→无崩溃共 **12 项断言**（`-Avd ap_tablet_sw600dp` 平板 / `-Apk …release.apk` 签名 release 包均可测），证据入 `build/emulator-smoke/`
+- `tools/emulator-smoke.ps1`：模拟器冒烟脚本（R69 建立，R73/R78 扩展）——自动识别 APK 内核与 TV 设备，一套命令覆盖三组：Media3 手机/平板 **12 项**（含平板两栏 / HOME 后台 / 媒体键 / 历史断点落盘 / 断点续播），TV 镜像 **9 项**（Leanback 入口 + 遥控器 OK 键 + 两栏布局），ijk **9 项**（native 日志断言起播/暂停恢复/播完）
+  - 用法：`-Avd ap_phone_api35` 手机 / `-Avd ap_tablet_sw600dp` 平板 / `-Avd ap_tv_api34` TV / `-Apk …release.apk` release 包；证据入 `build/emulator-smoke/`
 - `tools/docs-check.ps1`：文档自检脚本（R72）——`pwsh tools/docs-check.ps1` 复核本地链接、notes 索引覆盖、09 数据口径（源码行数/MainActivity/单测/lint baseline）、README 行宽与测试口径、轮次台账一致性、CI 门禁对齐
 - `gradle/libs.versions.toml`：依赖版本目录（Gradle 8.11.1 / AGP 8.9.1 / Kotlin 2.2.10 / SDK 36）
 - `.devcontainer/` 与 `.github/workflows/build.yml`、`.workflow/`（Gitee Go）：云端开发与 CI 配置
@@ -39,7 +40,7 @@
 
 ```
 docs/
-├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R77 迭代记录与规划）
+├── ROADMAP.md          # 开发路线图（V0.1 ~ V1.8 / R1~R78 迭代记录与规划）
 ├── notes/              # 工程决策与坑（附索引 README.md：按用途查篇）
 │   ├── README.md                 # notes 索引（你要做什么 → 先看这篇）
 │   ├── media3-1.11-upgrade.md    # R31/R32 Media3 升级与三项官方红利变现
@@ -52,13 +53,14 @@ docs/
 │   ├── r75-status-granularity.md # 现状页颗粒度约定：阶段/当前批次/下一步（改 README 状态行前先看）
 │   ├── r76-i18n-a11y.md          # R76：文案资源化（中文硬编码清零）+ 可访问性/焦点补齐
 │   ├── r77-v1.4-release.md       # R77：v1.4.0 发版（versionCode 3→4 / tag v1.4 / 三组冒烟 / lint 基线刷新 68→61）
+│   ├── r78-smoke-b1-ijk-tv.md    # R78：冒烟扩面 B1（ijk 起播 + TV 镜像 + layout-land 两栏修复）
 │   ├── v0.5-pitfalls.md / v0.8-search-notes.md / release.md
 └── learning/           # 学习与规划主线
     ├── README.md               # 学习总览：方法论 + 循环工作模式 + 索引
     ├── 01-音视频基础概念.md      # 流水线/封装编码/硬软解/流媒体协议/渲染/缓存
     ├── 02-Media3核心API精讲.md   # Player/MediaItem/PlayerView、状态机、生命周期
     ├── 03-开源播放器源码阅读指南.md # 三层架构 + dkplayer/GSY/iPlayer/ijkplayer 读法
-    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R77）目标/产出/验收 + 进度追踪表
+    ├── 04-10轮学习迭代计划.md    # 全轮次（R1~R78）目标/产出/验收 + 进度追踪表
     ├── 05-在线测试与实验方案.md   # 免本地环境的实验：测试流/Appetize/云编译
     ├── 06-内核抽象层设计草案.md   # KernelPlayer 核心接口 + 可选扩展接口设计
     ├── 07-功能专题笔记.md        # 专题一~十六：各功能原理 + API + 坑清单

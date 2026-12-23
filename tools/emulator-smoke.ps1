@@ -1,15 +1,24 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-  AndroidPlayer 模拟器冒烟脚本（R69 建立，R73 扩展）：把 R64/R65 的手工上机验证固化为一条命令。
+  AndroidPlayer 模拟器冒烟脚本（R69 建立，R73 扩展，R78 扩面）：把 R64/R65 的手工上机验证固化为一条命令。
 
 .DESCRIPTION
   一条命令跑完：启动/复用 AVD → 安装 APK → 清数据并预授权限 → 冷启动（记录 am start TotalTime）
-  → 主界面布局断言（含 R64-F-3 localList 高度回归 + 平板两栏不重叠校验）→ 刷新本地库并点播自带 20s 测试片
-  → media_session 断言 PLAYING 且进度推进 → HOME 后台播放仍推进并返回前台
+  → 主界面布局断言（含 R64-F-3 localList 高度回归 + 平板/TV/横屏两栏不重叠校验）→ 刷新本地库并点播自带 20s 测试片
+  → Media3 分支：media_session 断言 PLAYING 且进度推进 → HOME 后台播放仍推进并返回前台
   → 媒体键暂停/恢复 → HOME 落盘 + force-stop 杀进程 + 重启验证历史与断点仍在（R73）
-  → 刷新本地库点播验证断点续播（R73）→ 无崩溃扫描 → 证据归档到 build/emulator-smoke/<时间戳>/（gitignored）。
+  → 刷新本地库点播验证断点续播（R73）→ 无崩溃扫描 → TV 模拟器追加 Leanback 入口 + 遥控器 OK 键断言（R78）
+  → 证据归档到 build/emulator-smoke/<时间戳>/（gitignored）。
   任一断言失败退出码为 1，全过为 0。
+
+  R78 双内核 / TV 扩面：
+  - APK 内是否含 libijk*.so 自动判定内核；ijk 包无 MediaSession，走精简分支：
+    起播用 logcat 原生渲染标记（FFP_MSG_VIDEO_RENDERING_START）、暂停/恢复用界面按钮文案、
+    播到完成用 FFP_MSG_COMPLETED 验证进度确实走完 20s 样片（S0~S8，9 项）。
+  - 运行在 Android TV 镜像（feature android.software.leanback）时，S4 校验横屏两栏（layout-land），
+    走 TV 精简分支（S0~S8，9 项）：S6 本地播放后追加 S7「Leanback 入口可解析 + 遥控器 OK 键暂停/恢复」。
+  - 手机 / 平板 Media3 全量分支保持 S0~S11（12 项）不变。
 
   跨平台（R73）：pwsh 7 在 Windows / Linux（macOS 未验证）均可运行——adb/emulator/gradlew 按平台取后缀，
   AVD 目录分别取 %USERPROFILE%\.android / $HOME/.android；adb 路径用 Join-Path 拼接。
@@ -24,7 +33,7 @@
 
 .PARAMETER Avd
   要启动的 AVD 名，默认 ap_phone_api35（Pixel 6 / API 35）。已有模拟器在线时直接复用。
-  平板两栏校验用 ap_tablet_sw600dp（脚本会检测 contentScroll 存在时断言 playerContainer 与右栏不重叠）。
+  平板两栏校验用 ap_tablet_sw600dp；Android TV 镜像用 ap_tv_api34（sw540dp，命中 layout-land 两栏 + TV 分支）。
 
 .PARAMETER Serial
   直接指定 adb serial（如 emulator-5554）；不传则自动选第一台在线模拟器或启动 -Avd。
@@ -45,14 +54,16 @@
   SDK 目录（默认读 local.properties）、证据目录、等待开机超时（秒）。
 
 .NOTES
-  本脚本只覆盖 Media3 主内核的 APK（debug 或已签名 release 均可，经 -Apk 指定）。
-  ijk 内核（无 MediaSession，状态不在 dumpsys media_session 里）、Cast 真机投屏、TV 镜像、
-  HLS 轨道/明文 HTTP/小窗循环/弱网仍是手工验证项（见 09 §八）。
+  Media3 手机 / 平板：S0~S11（12 项）。
+  ijk 内核（无 MediaSession）：自动走精简分支 S0~S8（9 项：安装/布局/本地刷新/原生渲染起播/暂停恢复与播完/无崩溃）。
+  Android TV 镜像（Media3）：走 TV 精简分支 S0~S8（9 项；S4 校验 layout-land 两栏、S7 验 Leanback 入口与遥控器 OK 键）。
+  Cast 真机投屏、HLS 轨道/明文 HTTP/小窗循环/弱网仍是手工验证项（见 09 §八）。
 
 .EXAMPLE
   pwsh tools/emulator-smoke.ps1
   pwsh tools/emulator-smoke.ps1 -Build -KeepEmulator
   pwsh tools/emulator-smoke.ps1 -Avd ap_tablet_sw600dp
+  pwsh tools/emulator-smoke.ps1 -Avd ap_tv_api34
   pwsh tools/emulator-smoke.ps1 -Apk app/build/outputs/apk/release/app-release.apk
 #>
 [CmdletBinding()]
@@ -189,6 +200,31 @@ function Resolve-Apk {
     return $default
 }
 
+# R78：APK 内核判定不靠文件名（debug ijk 的 versionName 无 -ijk 后缀）——直接看 zip 里有没有 libijk*.so。
+# media3 包 packaging.jniLibs.excludes 排除了 libijk*.so；ijk 包三种 ABI 的 so 都在。
+function Test-IjkApk([string]$Path) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $hit = @($zip.Entries | Where-Object { $_.FullName -match '^lib/[^/]+/libijk.*\.so$' })
+        return ($hit.Count -gt 0)
+    } finally {
+        $zip.Dispose()
+    }
+}
+
+# R78：ijk 无 MediaSession，且 uiautomator 在 SurfaceView 持续渲染时经常拿不到空闲态（ERROR: could not get idle state，
+# dump 文件停留在上一帧）。起播/暂停/恢复/播完一律用 ijk native 日志标记；按钮坐标用点播前稳定 dump 的节点 bounds。
+function Wait-LogcatPattern([string]$Pattern, [int]$TimeoutSec = 12) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        $log = ((& $script:Adb -s $script:Serial logcat -d -v brief 2>$null) -join "`n")
+        if ($log -match $Pattern) { return $true }
+        Start-Sleep -Milliseconds 400
+    }
+    return $false
+}
+
 function Get-UiXml {
     $last = $null
     for ($i = 1; $i -le 4; $i++) {
@@ -316,6 +352,18 @@ function Wait-ResumedActivity([string]$TimeoutSec = 8) {
     return $false
 }
 
+# R78：TV 上 Activity 回到前台 ≠ 窗口拿到焦点；焦点未落定时注入按键会被系统丢掉（S8 首次 TV 实跑复现）。
+function Wait-WindowFocused([int]$TimeoutSec = 8) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        # Android 15 起 `dumpsys window windows` 不再输出 mCurrentFocus，直接从 `dumpsys window` 读
+        $d = ((& $script:Adb -s $script:Serial shell dumpsys window 2>$null) -join "`n")
+        if ($d -match 'mCurrentFocus=.*com\.atomcode\.androidplayer/[^\s}]*MainActivity') { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+
 function Save-Screenshot([string]$Name) {
     $path = Join-Path $ArtifactsDir $Name
     Start-Process -FilePath $script:Adb -ArgumentList @('-s', $script:Serial, 'exec-out', 'screencap', '-p') `
@@ -363,8 +411,10 @@ try {
 
     $apk = Resolve-Apk
     $script:LastApk = $apk
+    $isIjk = Test-IjkApk $apk
+    $kernelLabel = if ($isIjk) { 'ijk' } else { 'media3' }
     $apkItem = Get-Item -LiteralPath $apk
-    Add-Result 'S0' '测试对象' $true ("{0} ({1:N1}MB, {2})" -f $apkItem.Name, ($apkItem.Length / 1MB), $apkItem.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))
+    Add-Result 'S0' '测试对象' $true ("{0} ({1:N1}MB, {2}) · kernel={3}" -f $apkItem.Name, ($apkItem.Length / 1MB), $apkItem.LastWriteTime.ToString('yyyy-MM-dd HH:mm'), $kernelLabel)
 
     # ---------- 模拟器 ----------
     $existing = @(Get-EmulatorSerials)
@@ -402,7 +452,9 @@ try {
         if (-not $script:Serial) { throw "等待模拟器上线超时（${BootTimeoutSec}s）" }
     }
     if (-not (Wait-EmulatorBoot $script:Serial $BootTimeoutSec)) { throw "模拟器未在 ${BootTimeoutSec}s 内完成开机" }
-    Add-Result 'S1' '模拟器就绪' $true ("{0} · Android {1} · API {2}" -f $script:Serial, (Adb-Shell 'getprop ro.build.version.release'), (Adb-Shell 'getprop ro.build.version.sdk'))
+    $isTv = ((Adb-Shell 'pm list features') -match 'android\.software\.leanback')
+    $deviceTag = if ($isTv) { ' · Android TV' } else { '' }
+    Add-Result 'S1' '模拟器就绪' $true ("{0} · Android {1} · API {2}{3}" -f $script:Serial, (Adb-Shell 'getprop ro.build.version.release'), (Adb-Shell 'getprop ro.build.version.sdk'), $deviceTag)
     Initialize-Device
 
     # ---------- 安装 & 清场 ----------
@@ -427,6 +479,8 @@ try {
     foreach ($perm in 'android.permission.READ_MEDIA_VIDEO', 'android.permission.POST_NOTIFICATIONS') {
         try { Invoke-Adb shell pm grant $Pkg $perm *> $null } catch { }
     }
+    # 小窗悬浮窗权限（API 23+ 走 AppOps；pm clear 后需重授，R78 预置给后续小窗断言用）
+    try { Invoke-Adb shell appops set $Pkg SYSTEM_ALERT_WINDOW allow *> $null } catch { }
     # 推送自带 20s 测试片并触发媒体库扫描
     Invoke-Adb push $SampleMp4 $DeviceMp4Path *> $null
     Invoke-Adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d ("file://" + $DeviceMp4Path) *> $null
@@ -472,10 +526,12 @@ try {
         $csRect = Get-NodeRect $contentScroll
         if ($null -eq $pcRect -or $null -eq $csRect) { throw '平板两栏节点 bounds 解析失败' }
         if ($pcRect.Right -gt $csRect.Left) {
-            throw ("平板两栏重叠：playerContainer 右缘 {0} > contentScroll 左缘 {1}" -f $pcRect.Right, $csRect.Left)
+            throw ("两栏重叠：playerContainer 右缘 {0} > contentScroll 左缘 {1}" -f $pcRect.Right, $csRect.Left)
         }
-        $layoutNote = ("两栏(playerContainer 右缘 {0} ≤ contentScroll 左缘 {1})" -f $pcRect.Right, $csRect.Left)
+        $layoutTag = if ($isTv) { 'TV 横屏两栏' } else { '两栏' }
+        $layoutNote = ("{0}(playerContainer 右缘 {1} ≤ contentScroll 左缘 {2})" -f $layoutTag, $pcRect.Right, $csRect.Left)
     }
+    if ($isTv -and $null -eq $contentScroll) { throw 'TV 布局未命中两栏（缺 contentScroll，layout-land 未生效？）' }
     Add-Result 'S4' '主界面布局' $true ("关键节点 6/6 · localList {0}x{1}px · {2}" -f $listSize[0], $listSize[1], $layoutNote)
 
     # ---------- 本地库刷新 → 找到测试片 ----------
@@ -491,6 +547,83 @@ try {
     Save-UiXml $doc '02-local-list.xml'
     Add-Result 'S5' '本地库刷新' $true ("找到条目: {0}" -f $item.text)
 
+    # ================= 分支 A：ijk 内核（无 MediaSession，native 日志 + 按钮文案断言，S0~S8 共 9 项） =================
+    if ($isIjk) {
+        # ---------- ijk 点播：清日志后点条目，等 ijk native 渲染标记 ----------
+        Invoke-Adb logcat -c | Out-Null
+        Invoke-TapNode $item | Out-Null
+        $videoStarted = Wait-LogcatPattern 'FFP_MSG_VIDEO_RENDERING_START|MEDIA_INFO_VIDEO_RENDERING_START' 12
+        if (-not $videoStarted) { throw 'ijk 点播后 12s 内未见 VIDEO_RENDERING_START（见 logcat.txt）' }
+        Save-Screenshot '03-ijk-playing.png' | Out-Null
+        Add-Result 'S6' 'ijk 基础起播' $true "FFP_MSG_VIDEO_RENDERING_START（ijk native 首帧渲染）"
+
+        # ---------- ijk 界面暂停/恢复：点 btnPlayPause（native 日志 ijkmp_pause/ijkmp_start）----------
+        # 按钮节点用点播前 S5 的稳定 dump（播放中 uiautomator 可能取不到空闲态）；点击前先拍中心坐标
+        $ppNode = Find-ById $doc 'btnPlayPause'
+        if ($null -eq $ppNode) { throw 'S5 UI dump 中缺少 btnPlayPause（无法做暂停/恢复）' }
+        $ppCenter = Get-NodeCenter $ppNode
+        if ($null -eq $ppCenter) { throw 'btnPlayPause 无 bounds' }
+
+        Invoke-Adb logcat -c | Out-Null
+        Invoke-Adb shell input tap $ppCenter[0] $ppCenter[1] | Out-Null
+        $paused = Wait-LogcatPattern 'ijkmp_pause\(\)' 6
+        if (-not $paused) { throw 'ijk 点暂停后 6s 内未见 ijkmp_pause()（见 logcat.txt）' }
+
+        Invoke-Adb logcat -c | Out-Null
+        Invoke-Adb shell input tap $ppCenter[0] $ppCenter[1] | Out-Null
+        $resumed = Wait-LogcatPattern 'ijkmp_start\(\)' 6
+        if (-not $resumed) { throw 'ijk 点播放后 6s 内未见 ijkmp_start()（见 logcat.txt）' }
+        # 恢复后等 20s 样片播到片尾（FFP_MSG_COMPLETED）——证明 ijk 进度确实持续推进走完全片
+        $completed = Wait-LogcatPattern 'FFP_MSG_COMPLETED' 30
+        if (-not $completed) { throw 'ijk 恢复后 30s 内未播到片尾（未见 FFP_MSG_COMPLETED）' }
+        Add-Result 'S7' 'ijk 暂停/恢复与完整播放' $true ("界面按钮 暂停→播放→暂停 · native: ijkmp_pause → ijkmp_start → FFP_MSG_COMPLETED")
+
+        # ---------- 无崩溃/进程存活 ----------
+        $log = Get-LogcatText
+        if ($log -match '(?s)FATAL EXCEPTION.{0,600}com\.atomcode\.androidplayer') { throw 'logcat 捕获到 FATAL EXCEPTION（见 logcat.txt）' }
+        $pidEnd = (Adb-Shell "pidof $Pkg")
+        if (-not $pidEnd) { throw '收尾时进程已不存在' }
+        Save-Screenshot '06-final.png' | Out-Null
+        Add-Result 'S8' '无崩溃/进程存活' $true ("logcat 无 FATAL EXCEPTION · pid=$pidEnd")
+        $exitCode = 0
+    } elseif ($isTv) {
+        # ================= 分支 B：Android TV 镜像（Media3，S0~S8 共 9 项） =================
+        # 不在 TV 上跑 HOME 后台/断点/媒体键全链：TV 镜像的 SurfaceView 在 HOME 销毁时
+        # 会触发 MediaCodecVideoRenderer BufferQueue abandoned（模拟器解码器缺陷，非业务断言范围）。
+        Invoke-TapNode $item | Out-Null
+        $s1 = Wait-MediaState @('PLAYING') 12
+        if ($null -eq $s1) { throw ("点播后 12s 内未见 PLAYING（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
+        $p1 = $s1.Position
+        $s2 = Wait-PositionAdvance $p1 7
+        if ($null -eq $s2) { throw ("PLAYING 后 7s 内进度未推进（起点 {0}ms，当前: {1}）" -f $p1, (Format-MediaState (Get-MediaState))) }
+        Add-Result 'S6' '本地播放' $true ("PLAYING · pos {0}ms → {1}ms" -f $p1, $s2.Position)
+
+        # TV 镜像：Leanback 入口可解析 + 遥控器方向键退出 touch mode 后 OK 键暂停/恢复
+        $lean = Adb-Shell 'cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER'
+        if ($lean -notmatch [regex]::Escape("$Pkg/.MainActivity")) {
+            throw ("TV Leanback 入口未解析到 MainActivity：{0}" -f $lean)
+        }
+        Invoke-Adb shell input keyevent 20 | Out-Null
+        Start-Sleep -Milliseconds 300
+        Invoke-Adb shell input keyevent 23 | Out-Null
+        $tvP = Wait-MediaState @('PAUSED') 6
+        if ($null -eq $tvP) { throw ("TV 遥控器 OK 键未暂停（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
+        Invoke-Adb shell input keyevent 23 | Out-Null
+        $tvR = Wait-MediaState @('PLAYING') 6
+        if ($null -eq $tvR) { throw ("TV 遥控器 OK 键未恢复播放（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
+        Save-Screenshot '03-tv-remote.png' | Out-Null
+        Add-Result 'S7' 'TV 镜像（Leanback 入口 + 遥控器 OK 键）' $true ("LEANBACK_LAUNCHER 可解析 · DPAD_CENTER PAUSED→PLAYING（pos {0}ms → {1}ms）" -f $tvP.Position, $tvR.Position)
+
+        # 无崩溃/进程存活
+        $log = Get-LogcatText
+        if ($log -match '(?s)FATAL EXCEPTION.{0,600}com\.atomcode\.androidplayer') { throw 'logcat 捕获到 FATAL EXCEPTION（见 logcat.txt）' }
+        $pidEnd = (Adb-Shell "pidof $Pkg")
+        if (-not $pidEnd) { throw '收尾时进程已不存在' }
+        Save-Screenshot '06-final.png' | Out-Null
+        Add-Result 'S8' '无崩溃/进程存活' $true ("logcat 无 FATAL EXCEPTION · pid=$pidEnd")
+        $exitCode = 0
+    } else {
+    # ================= 分支 C：手机 / 平板 Media3 全量（S0~S11 共 12 项） =================
     # ---------- 点播 → PLAYING + 进度推进 ----------
     Invoke-TapNode $item | Out-Null
     $s1 = Wait-MediaState @('PLAYING') 12
@@ -509,6 +642,8 @@ try {
     if ($null -eq $after) { throw ("按 HOME 后 7s 内未保持 PLAYING 且进度推进（当前: {0}）" -f (Format-MediaState (Get-MediaState))) }
     Invoke-Adb shell am start -n $Activity 2>&1 | Out-Null
     if (-not (Wait-ResumedActivity 8)) { throw '从后台返回后未见 MainActivity 前台' }
+    if (-not (Wait-WindowFocused 8)) { throw '从后台返回后 8s 内窗口未获得焦点（TV 注入按键会被丢）' }
+    Start-Sleep -Milliseconds 300
     Add-Result 'S7' 'HOME 后台播放' $true ("后台仍 PLAYING · pos {0}ms → {1}ms · 返回前台正常" -f $before.Position, $after.Position)
 
     # ---------- 媒体键暂停/恢复 ----------
@@ -597,6 +732,7 @@ try {
     Add-Result 'S11' '无崩溃/进程存活' $true ("logcat 无 FATAL EXCEPTION · pid=$pidEnd")
 
     $exitCode = 0
+    }
 }
 catch {
     Add-Result 'XX' '中断' $false $_.Exception.Message
