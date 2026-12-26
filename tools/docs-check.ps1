@@ -61,11 +61,11 @@ function Check-Equal([string]$name, [string]$actual, [string]$expected) {
 $mainRoot = Join-Path $RepoRoot 'app/src/main/java'
 $mainKt = @(Get-ChildItem -LiteralPath $mainRoot -Recurse -Filter '*.kt' -File)
 $srcLines = 0
-foreach ($f in $mainKt) { $srcLines += (Get-Content -LiteralPath $f.FullName).Count }
+foreach ($f in $mainKt) { $srcLines += (Get-Content -Encoding UTF8 -LiteralPath $f.FullName).Count }
 $srcFiles = $mainKt.Count
 
 $mainActivityPath = Join-Path $mainRoot 'com/atomcode/androidplayer/MainActivity.kt'
-$mainActivityLines = (Get-Content -LiteralPath $mainActivityPath).Count
+$mainActivityLines = (Get-Content -Encoding UTF8 -LiteralPath $mainActivityPath).Count
 
 $testRoot = Join-Path $RepoRoot 'app/src/test/java'
 $testKt = @(Get-ChildItem -LiteralPath $testRoot -Recurse -Filter '*.kt' -File)
@@ -79,7 +79,7 @@ if (Test-Path -LiteralPath $xmlDir) {
     if ($xmls.Count -gt 0) {
         $testCases = 0
         foreach ($x in $xmls) {
-            [xml]$doc = Get-Content -LiteralPath $x.FullName
+            [xml]$doc = Get-Content -Encoding UTF8 -LiteralPath $x.FullName
             $testCases += [int]$doc.testsuite.tests
         }
     }
@@ -104,7 +104,7 @@ foreach ($f in $mdFiles) {
         if ([string]::IsNullOrWhiteSpace($pathPart)) { continue }
         $full = Join-Path $f.DirectoryName $pathPart
         if (-not (Test-Path -LiteralPath $full)) {
-            $relFile = [IO.Path]::GetRelativePath($RepoRoot, $f.FullName)
+            $relFile = $f.FullName.Substring($RepoRoot.Length).TrimStart('\', '/')
             $broken.Add("$relFile -> $target")
         }
     }
@@ -112,7 +112,7 @@ foreach ($f in $mdFiles) {
 if ($broken.Count -eq 0) {
     Add-Result 'PASS' '本地 Markdown 链接' ("$($mdFiles.Count) 个 md / $totalLinks 条本地链接，0 失效")
 } else {
-    Add-Result 'FAIL' '本地 Markdown 链接' ("失效 $($broken.Count) 条：" + ($broken | Select-Object -First 5 -join '；'))
+    Add-Result 'FAIL' '本地 Markdown 链接' ("失效 $($broken.Count) 条：" + (($broken | Select-Object -First 5) -join '；'))
 }
 
 # ---------- 2. notes 索引覆盖 ----------
@@ -227,7 +227,7 @@ $mChg = [regex]::Match($changelog, '(?m)^## (?:未发版|v[\d.]+)（R(\d+)')
 $latest04 = if ($r04 -gt 0) { "R$r04" } else { '(未找到)' }
 $latest09 = if ($mSync.Success) { "R$($mSync.Groups[1].Value)" } else { '(未找到)' }
 $latestChg = if ($mChg.Success) { "R$($mChg.Groups[1].Value)" } else { '(未找到)' }
-if ($latest04 -eq $latest09 -and $latest09 -eq $latestChg) {
+if ($r04 -gt 0 -and $latest04 -eq $latest09 -and $latest09 -eq $latestChg) {
     Add-Result 'PASS' '轮次台账一致性' ("04 最大=$latest04，09 同步=$latest09，CHANGELOG 顶部=$latestChg")
 } else {
     Add-Result 'FAIL' '轮次台账一致性' ("04 最大=$latest04，09 同步=$latest09，CHANGELOG 顶部=$latestChg")

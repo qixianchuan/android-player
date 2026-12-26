@@ -2,6 +2,11 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R80 冒烟脚本审查，2026-12-26）
+
+- 修复 `-KeepAppData` 在安装冲突和 S13 中失效的问题；指定序列号仅允许在线模拟器。S11 限回环监听并核对成功响应；S12 按不同分辨率计数。
+- 文档检查显式按 UTF-8 读取，修复断链报错及轮次全缺时误通过。见 [R80 回归说明](docs/notes/r80-smoke-review.md)。
+
 ## 未发版（R79 冒烟扩面 B2：明文 HTTP + HLS 轨道 + 小窗循环，2026-12-23）
 
 > 候选轮 B 后半（B2）；工具 + 文档轮，未改 Kotlin 源码/布局/版本号（仍在 v1.4.0 之后未发版）。明细见 [docs/notes/r79-smoke-b2-http-hls-float.md](docs/notes/r79-smoke-b2-http-hls-float.md)。

@@ -7,6 +7,7 @@
 
 | 你要做什么 | 先看这篇 | 内容 |
 |---|---|---|
+| 冒烟测试如何保留数据 | [r80-smoke-review.md](r80-smoke-review.md) | R80：安装冲突、二次清场与离线回归 |
 | **改 README 状态行 / ROADMAP 当前状态 / 09 产品状态（现状页）** | [r75-status-granularity.md](r75-status-granularity.md) | R75：现状页颗粒度约定——只保留「阶段 / 当前批次 / 下一步」，逐轮流水进各轮小节与 04 / CHANGELOG；含换下原文归档（附录 A/B）、过期指针与不可复现数字订正、pwsh 7 缺失时 docs-check 的 5.1 代跑法 |
 | **改 UI 文案 / 加可访问性属性 / 查字符串资源与焦点约定** | [r76-i18n-a11y.md](r76-i18n-a11y.md) | R76 文案资源化 + 可访问性/焦点补齐（候选 A）：main 中文硬编码 17 行 19 处→0（`strings.xml` 149 条 + 1 array）；声道标签 `AudioChannelLabels` 注入、`DownloadStateText` 状态映射；符号按钮 contentDescription、`gestureTip` live region、列表行可获焦；+5 单测（21 文件 192 用例）；双冒烟 12/12 |
 | **发版 / 查版本节点与 lint 基线刷新（v1.4）** | [r77-v1.4-release.md](r77-v1.4-release.md) | R77 v1.4.0 发版（候选 C）：versionCode 3→4 / versionName 1.4.0 / tag `v1.4` / CHANGELOG 顶段（R64~R77 累计）/ aapt2 实证；陈旧 lint 基线 68→61 刷新（7 死条目 + 5 条同 ID 存量重新落锚）；三组冒烟 12/12；mapping 归档 `build/release-v1.4.0/` |

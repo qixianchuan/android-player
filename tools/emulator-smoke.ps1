@@ -21,7 +21,7 @@
     走 TV 精简分支（S0~S8，9 项）：S6 本地播放后追加 S7「Leanback 入口可解析 + 遥控器 OK 键暂停/恢复」。
   - 手机 / 平板 Media3 全量分支 R79 起为 S0~S14（15 项）：在 S0~S10 基础上追加
     S11 明文 HTTP 起播（需本机 python3/python/py -3 启动临时静态服务器，URL 走 10.0.2.2）、
-    S12 HLS 轨道对话框（内置 HLS 测试流，校验多档清晰度 + audio + 选档后仍 PLAYING）、
+    S12 HLS 轨道对话框（内置 HLS 测试流，校验不同分辨率 + 选档后恢复 PLAYING）、
     S13 小窗循环（开小窗 → HOME 悬浮窗保留且 PLAYING → 点小窗回主界面且 playerView 复位）。
 
   跨平台（R73）：pwsh 7 在 Windows / Linux（macOS 未验证）均可运行——adb/emulator/gradlew 按平台取后缀，
@@ -40,7 +40,7 @@
   平板两栏校验用 ap_tablet_sw600dp；Android TV 镜像用 ap_tv_api34（sw540dp，命中 layout-land 两栏 + TV 分支）。
 
 .PARAMETER Serial
-  直接指定 adb serial（如 emulator-5554）；不传则自动选第一台在线模拟器或启动 -Avd。
+  仅允许指定标准模拟器 adb serial（如 emulator-5554）；不传则自动选第一台在线模拟器或启动 -Avd。
 
 .PARAMETER Apk
   指定 APK 路径；不传用 app/build/outputs/apk/debug/app-debug.apk（媒体 3 内核的 debug 包）。
@@ -52,7 +52,7 @@
   测完不关掉模拟器（默认：仅当脚本自己启动的模拟器会被 adb emu kill 正常关闭）。
 
 .PARAMETER KeepAppData
-  不清应用数据（默认 pm clear：保证每次从干净状态出发；权限随后重新授予）。
+  安装冲突时停止，不卸载；首次启动与 S13 均不清数据。已有播放历史可能影响断点断言；仍会授权和写入测试历史。
 
 .PARAMETER SdkDir / ArtifactsDir / BootTimeoutSec
   SDK 目录（默认读 local.properties）、证据目录、等待开机超时（秒）。
@@ -73,6 +73,7 @@
 [CmdletBinding()]
 param(
     [string]$Avd = 'ap_phone_api35',
+    [ValidatePattern('\Aemulator-[0-9]+\z')]
     [string]$Serial = '',
     [string]$Apk = '',
     [switch]$Build,
@@ -514,7 +515,7 @@ function Start-SmokeHttpServer([string]$Directory) {
     $dirArg = if ($Directory -match '\s') { '"' + $Directory + '"' } else { $Directory }
     $argList = @()
     if ($py.Prefix.Count -gt 0) { $argList += $py.Prefix }
-    $argList += @('-u', '-m', 'http.server', "$port", '--bind', '0.0.0.0', '--directory', $dirArg)
+    $argList += @('-u', '-m', 'http.server', "$port", '--bind', '127.0.0.1', '--directory', $dirArg)
     $spArgs = @{
         FilePath               = $py.Exe
         ArgumentList           = $argList
@@ -564,11 +565,38 @@ function Read-SharedText([string]$Path) {
     } finally { $fs.Dispose() }
 }
 
+# 安装冲突和多次冷启共用保留策略，不能仅在第一次清场时检查开关。
+function Install-SmokeApk([string]$Path) {
+    $out = ((Invoke-Adb install -r -t $Path 2>&1) -join "`n")
+    if ($out -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE|INSTALL_FAILED_VERSION_DOWNGRADE') {
+        if ($KeepAppData) { throw "-KeepAppData 禁止卸载旧包，安装已中止: $out" }
+        Write-Log '安装冲突，尝试卸载旧包后重装'
+        Invoke-Adb uninstall $Pkg *> $null
+        $out = ((Invoke-Adb install -r -t $Path 2>&1) -join "`n")
+    }
+    if ($out -notmatch '(?m)^Success\s*$') { throw "adb install 失败: $out" }
+}
+
+function Reset-SmokeAppData {
+    if ($KeepAppData) { return }
+    $out = Adb-Shell "pm clear $Pkg"
+    if ($out -cne 'Success') { throw "pm clear 失败，不能假定测试初始状态干净: $out" }
+}
+
+function Test-TrackChoices([string[]]$Labels) {
+    $sizes = @($Labels | Where-Object { $_ -match '^\d+x\d+$' } | Sort-Object -Unique)
+    return $Labels.Count -ge 3 -and $sizes.Count -ge 2
+}
+
+function Test-SampleGet([string]$LogText, [string]$FileName) {
+    # Python http.server 的访问日志：必须是完整样片路径且响应成功，不能把 404 当作证据。
+    return $LogText -cmatch ('(?m)"GET /' + [regex]::Escape($FileName) + ' HTTP/\d+\.\d+" (?:200|206)\s')
+}
+
 function Start-AppFresh([switch]$ClearData) {
     Invoke-Adb shell am force-stop $Pkg | Out-Null
-    if ($ClearData) {
-        $clearOut = Adb-Shell "pm clear $Pkg"
-        if ($clearOut -notmatch 'Success') { Write-Log ("pm clear 返回: $clearOut（继续）") }
+    if ($ClearData -and -not $KeepAppData) {
+        Reset-SmokeAppData
         foreach ($perm in 'android.permission.READ_MEDIA_VIDEO', 'android.permission.POST_NOTIFICATIONS') {
             try { Invoke-Adb shell pm grant $Pkg $perm *> $null } catch { }
         }
@@ -650,6 +678,7 @@ try {
     # ---------- 模拟器 ----------
     $existing = @(Get-EmulatorSerials)
     if ($script:Serial) {
+        if ($existing -cnotcontains $script:Serial) { throw "指定的模拟器不在线: $script:Serial" }
         Write-Log ("使用指定 serial: {0}" -f $script:Serial)
     } elseif ($existing.Count -gt 0) {
         $script:Serial = $existing[0]
@@ -689,23 +718,12 @@ try {
     Initialize-Device
 
     # ---------- 安装 & 清场 ----------
-    $instOut = ((& $script:Adb -s $script:Serial install -r -t $apk 2>&1) -join "`n")
-    if ($instOut -notmatch '(?m)^Success') {
-        if ($instOut -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE|INSTALL_FAILED_VERSION_DOWNGRADE') {
-            Write-Log '安装冲突，尝试卸载旧包后重装'
-            & $script:Adb -s $script:Serial uninstall $Pkg *> $null
-            $instOut = ((& $script:Adb -s $script:Serial install -r -t $apk 2>&1) -join "`n")
-        }
-    }
-    if ($instOut -notmatch '(?m)^Success') { throw "adb install 失败: $instOut" }
+    Install-SmokeApk $apk
     $ver = (Adb-Shell "dumpsys package $Pkg") | Select-String -Pattern 'versionName=(\S+)' | Select-Object -First 1
     Add-Result 'S2' '安装 APK' $true ("Success · {0}" -f $(if ($ver) { $ver.Matches[0].Groups[1].Value } else { 'versionName ?' }))
 
     Invoke-Adb shell am force-stop $Pkg | Out-Null
-    if (-not $KeepAppData) {
-        $clearOut = Adb-Shell "pm clear $Pkg"
-        if ($clearOut -notmatch 'Success') { Write-Log ("pm clear 返回: $clearOut（继续）") }
-    }
+    Reset-SmokeAppData
     # pm clear 会重置运行时权限：必须先清后授
     foreach ($perm in 'android.permission.READ_MEDIA_VIDEO', 'android.permission.POST_NOTIFICATIONS') {
         try { Invoke-Adb shell pm grant $Pkg $perm *> $null } catch { }
@@ -980,11 +998,11 @@ try {
         $serverLog = ''
         for ($i = 0; $i -lt 6; $i++) {
             $serverLog = Read-SharedText $httpSrv.ErrLog
-            if ($serverLog -match ('GET /' + [regex]::Escape($httpFile))) { break }
+            if (Test-SampleGet $serverLog $httpFile) { break }
             Start-Sleep -Milliseconds 300
         }
-        if ($serverLog -notmatch ('GET /' + [regex]::Escape($httpFile))) {
-            throw "播放成功但临时 HTTP 服务器日志未见 GET /$httpFile（见 http-server.err.log）"
+        if (-not (Test-SampleGet $serverLog $httpFile)) {
+            throw "播放成功但临时 HTTP 服务器日志未见成功的 GET /$httpFile（见 http-server.err.log）"
         }
         Save-Screenshot '06-http.png' | Out-Null
         Add-Result 'S11' '明文 HTTP 起播' $true ("10.0.2.2 本地 HTTP · PLAYING pos {0}ms → {1}ms · 服务器日志确认 GET /{2}" -f $sh1.Position, $sh2.Position, $httpFile)
@@ -1023,8 +1041,7 @@ try {
             }
         }
     }
-    $resCount = @($trackTexts | Where-Object { $_ -match '^\d+x\d+$' }).Count
-    if ($trackTexts.Count -lt 3 -or $resCount -lt 2) {
+    if (-not (Test-TrackChoices $trackTexts)) {
         throw ("HLS 轨道对话框选项不足：{0}（期望至少 3 项且含 2 档以上清晰度）" -f ($trackTexts -join ' / '))
     }
     $pickNode = $null
@@ -1053,7 +1070,7 @@ try {
         $docFloat = Get-UiXml
         $floatItem = Find-ByText $docFloat ([regex]::Escape($DeviceMp4))
     }
-    if ($null -eq $floatItem) { throw 'S13 清数据后刷新本地库 10s 内未列出测试片' }
+    if ($null -eq $floatItem) { throw 'S13 重启后刷新本地库 10s 内未列出测试片' }
     # 开播前在空闲态把控制栏横向滚到「小窗」并记下中心坐标（播放中 uiautomator 可能无法取 idle）
     $btnFloat = Find-ControllerButton 'btnFloat' 4
     $btnFloatCenter = Get-NodeCenter $btnFloat
