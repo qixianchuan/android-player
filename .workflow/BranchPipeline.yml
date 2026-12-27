@@ -16,7 +16,7 @@ stages:
       - step: build@gradle
         name: build_and_test
         displayName: assembleDebug + testDebugUnitTest + lintDebug + assembleRelease + 门禁五(ijk)
-        jdkVersion: '17'
+        jdkVersion: '21' # Robolectric SDK 36 沙箱要求 JDK 21
         # R49：与项目基线对齐（wrapper 8.11.1；AGP 8.9.1 要求 Gradle >= 8.11.1）
         gradleVersion: '8.11.1'
         commands:
