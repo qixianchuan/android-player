@@ -32,9 +32,12 @@ jobs:
       # 自动下载 compileSdk 36 所需组件——慢且受网络波动影响，改为显式声明。
       # R63 E-13：build-tools 对齐 **35.0.0**（AGP 8.9.1 的实际需求；此前写 36.0.0 装不上、
       # 靠 AGP 自动下载 35.0.0），与 MasterPipeline 的 sdkmanager 一致。
+      # 2026-12-27 修复：移除旧 `tools` 包——Google 已从 sdkmanager 仓库下线该包，
+      # `sdkmanager tools` 报 "Failed to find package 'tools'" 并直接 exit 1；
+      # cmdline-tools 由 setup-android 自带，与 MasterPipeline 的组件清单保持一致。
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'tools platform-tools platforms;android-36 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
 
       # R63 E-14：显式缓存 Gradle + wrapper + ~/.m2（Robolectric 的 android-all jar）。
       # `setup-gradle` 自带主缓存，这里补的是它不管的 wrapper 发行包与 m2。
