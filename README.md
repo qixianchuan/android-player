@@ -1,3 +1,65 @@
+<!-- HERO -->
+<p align="center">
+  <img src="assets/banner.svg" alt="AndroidPlayer" width="100%" />
+</p>
+
+<div align="center">
+
+### 📱 AndroidPlayer — 通用 Android 视频播放器
+
+> 本地视频 + 网络 URL 全能播放；**Media3 / ExoPlayer 主内核 + ijkplayer 第二内核 + Cast 投屏第三内核**，可切换、可冒烟、可验证。
+
+![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
+![Media3](https://img.shields.io/badge/Media3-1.11.0-3DDC84?style=flat-square&logo=android&logoColor=white)
+![ijkplayer](https://img.shields.io/badge/ijkplayer-0.8.8-FF9800?style=flat-square)
+![Gradle](https://img.shields.io/badge/Gradle-8.11.1-02303A?style=flat-square&logo=gradle&logoColor=white)
+![Tests](https://img.shields.io/badge/Tests-21%20files%20%2F%20192%20cases-10B981?style=flat-square&logo=junit5&logoColor=white)
+![Version](https://img.shields.io/badge/Release-v1.4.0-34D399?style=flat-square)
+
+[⚡ 快速开始](#-快速开始) · [🎬 能力一览](#-能力一览) · [📊 质量速览](#-质量速览) · [📖 完整文档](#-完整文档原样保留)
+
+</div>
+
+## ⚡ 快速开始
+
+```bash
+# 构建 debug APK（五道门禁之一）
+./gradlew assembleDebug --stacktrace
+
+# 单元 + lint 门禁
+./gradlew testDebugUnitTest lintDebug --stacktrace
+
+# 切换 ijk 第二内核（门禁五，需单独一次调用）
+./gradlew assembleRelease -Pkernel=ijk --stacktrace
+
+# 模拟器真机冒烟（手机 15 项 / TV 9 项 / ijk 9 项）
+pwsh tools/emulator-smoke.ps1 -Avd ap_phone_api35
+```
+
+## 🎬 能力一览
+
+| 模块 | 做了什么 |
+|---|---|
+| 🎞️ **播放与内核** | 本地文件 / MP4·HLS·DASH 网络流；Media3 主内核 + ijk 第二内核 + Cast 投屏第三内核 |
+| 🎛️ **控制与手势** | 播放/进度/手势（快进/亮度/音量）、全屏、比例、倍速 0.5x~3x、触控锁屏 |
+| ✨ **进阶体验** | 断点续播、后台播放（MediaSessionService）、画中画、外挂字幕、音轨/清晰度切换 |
+| 🎨 **滤镜与小窗** | 镜像 + 亮度/对比度/饱和度/色温（GL 实时切换，双内核通吃）；悬浮窗播放 |
+| 📥 **媒体库与离线** | 文件夹分组、播放历史、SimpleCache 边播边缓存（LRU 256MB）、下载与离线优先、连播队列 |
+| 📺 **TV 与直播** | Leanback 桌面入口、遥控器媒体键、直播流语义识别 + 落后窗口自愈 |
+
+## 📊 质量速览
+
+| `v1.4.0` | `R79` | **21 文件 192 用例** | `0 / 0` | `15 + 9 + 9` |
+|---|---|---|---|---|
+| 已发布（tag `v1.4` = R77）| 冒烟 B2 已完成 | 单元测试基线 | lint errors / warnings（baseline 61）| 手机/平板 + TV + ijk 真机冒烟项 |
+
+> 文档入口：[ROADMAP](docs/ROADMAP.md) · [架构总览与模块地图](docs/learning/09-架构总览与模块地图.md) · [notes 索引](docs/notes/README.md) · [CHANGELOG](CHANGELOG.md) · [R80 复验笔记](docs/notes/r80-smoke-review.md)
+
+---
+
+<details>
+<summary>📖 完整文档（原样保留：功能现状、工程结构、目录结构、参考项目与完整状态口径）</summary>
+
 # AndroidPlayer
 
 通用 Android 视频播放器（本地视频 + 网络 URL 全能播放）。
@@ -79,3 +141,6 @@ tools/
 - [GSYVideoPlayer](https://github.com/CarGuo/GSYVideoPlayer)（gitee 同名）
 - [DKVideoPlayer（dkplayer）](https://github.com/Doikki/DKVideoPlayer)
 - [ijkplayer](https://github.com/bilibili/ijkplayer)
+</details>
+
+<p align="center">📱 MEDIA3 · IJK · CAST · 编译通过之外，还要真机冒烟全绿</p>
