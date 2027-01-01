@@ -2,6 +2,15 @@
 
 > 版本节点以 git tag 为准；迭代细节见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/learning/](docs/learning/)
 
+## 未发版（R81 R64 挂账 2 销项：onStop 落盘读数，2027-01-01）
+
+> 代码轮，不改版本号（仍在 v1.4.0 之后未发版）。明细见 [R81 落盘判据说明](docs/notes/r81-onstop-persist-staleness.md)。
+
+- **落盘判据**：`SessionPersistence` 从「活体永远优先」改为「**新鲜活体 > 内存缓冲 > 陈旧活体**」——新增公开判据 `isLivePositionStale`（活体比最近一次 500ms 轮询样本落后**超过**容差即陈旧），容差 `LIVE_STALENESS_TOLERANCE_MS = KernelPollingDriver.DEFAULT_INTERVAL_MS × 2` = **1000ms**（从内核轮询默认间隔派生）
+- **调用侧**：`PlaybackSession.persistCurrent` **只在活体被采信时才出队缓冲样本**——onStop 是连续两次落盘（`saveProgressNow()` + `releaseKernel()`），改信缓冲时提前出队会让第二次落盘退回陈旧读数；「读不到有效位置仍返回 `null`、不动既有记录」不变量保持
+- **用例**：+2（R64 原始数字活体 170ms / 缓冲 19.8s → 断言落 19.8s；容差三点边界 999 / 1000ms 信活体、1001ms 信缓冲）+ **变异验证**（判据改回旧规则恰这两条转红）；`./gradlew testDebugUnitTest` **21 文件 194 用例 0 失败**（192→194）
+- **口径**：源码 8383 行 / 59 文件、MainActivity 850、lint baseline 61 均不变；`docs-check` **19/19**。证据等级 B（判据链路静态复核 + 单测实证，未上机复现）
+
 ## 未发版（R80 冒烟脚本审查，2026-12-26）
 
 - 修复 `-KeepAppData` 在安装冲突和 S13 中失效的问题；指定序列号仅允许在线模拟器。S11 限回环监听并核对成功响应；S12 按不同分辨率计数。
