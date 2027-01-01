@@ -8,7 +8,7 @@ package com.atomcode.androidplayer.util
  *
  * 只掩两类设备标识（其余原样）：
  * - 多用户编号：`/data/user/0/` → `/data/user/<id>/`，`/storage/emulated/0/` → `/storage/emulated/<id>/`
- * - 宿主/构建机用户名：`C:\Users\ASUS\` → `C:\Users\<user>\`（JVM 与测试栈里常见）
+ * - 宿主/构建机用户名：`C:\Users\<user>\`（JVM 与测试栈里常见）
  *
  * R51 补：宿主路径此前只覆盖 Windows 形态，而 CI 是 ubuntu、开发者也可能用 macOS——
  * `/home/<name>/`、`/Users/<name>/` 同样会带出用户名。现补齐两种 Unix 家目录形态，
@@ -24,9 +24,9 @@ object CrashRedactor {
     /**
      * Windows 家目录（大小写不敏感：路径在栈里可能被规范化成小写盘符/目录名）。
      * R53：用户名段 `[^\r\n\\]+` 排除换行——此前 `[^\\]+` 可跨行匹配，行尾路径
-     * `C:\Users\ASUS`（无尾分隔符）会把下一行栈帧整段吞进 `<user>` 占位符。
+     * `C:\Users\<user>`（无尾分隔符）会把下一行栈帧整段吞进 `<user>` 占位符。
      * R62：段内再排除 `/`——JVM/Gradle 报错里混合分隔符是常见形态
-     * （`c:\Users\ASUS/Desktop/code/Foo.kt:42`），旧字符类会一路吃到行尾，
+     * （`c:\Users\<user>/Desktop/code/Foo.kt:42`），旧字符类会一路吃到行尾，
      * 把整段路径结构连同类名/行号一起塞进 `<user>`，违反"保留可定位性"的第一原则。
      */
     private val HOST_HOME_WINDOWS =

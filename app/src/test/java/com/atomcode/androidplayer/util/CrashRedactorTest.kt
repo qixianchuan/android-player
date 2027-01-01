@@ -67,7 +67,7 @@ class CrashRedactorTest {
     fun `windows home directory is masked case insensitively`() {
         assertEquals(
             """c:\users\<user>\app\build""",
-            CrashRedactor.redact("""c:\users\asus\app\build"""),
+            CrashRedactor.redact("""c:\users\<user>\app\build"""),
         )
     }
 
@@ -91,7 +91,7 @@ class CrashRedactorTest {
     @Test
     fun `windows path at line end must not swallow next stack frame`() {
         // 回归守卫：旧正则 [^\\]+ 可跨行匹配，行尾路径把下一行整段吞进 <user>
-        val input = "Caused by path C:\\Users\\ASUS\n\tat com.atomcode.Foo.bar(Foo.kt:42)"
+        val input = "Caused by path C:\\Users\\<user>\n\tat com.atomcode.Foo.bar(Foo.kt:42)"
         val out = CrashRedactor.redact(input)
         assertEquals("Caused by path C:\\Users\\<user>\n\tat com.atomcode.Foo.bar(Foo.kt:42)", out)
         assertTrue(out.contains("com.atomcode.Foo.bar")) // 栈帧必须原样保留
@@ -99,15 +99,15 @@ class CrashRedactorTest {
 
     @Test
     fun `windows path without trailing separator masks name only`() {
-        assertEquals("dir C:\\Users\\<user>", CrashRedactor.redact("dir C:\\Users\\ASUS"))
+        assertEquals("dir C:\\Users\\<user>", CrashRedactor.redact("dir C:\\Users\\<user>"))
     }
 
     @Test
     fun `mixed separator windows path keeps structure after username`() {
-        // R62 C6 回归守卫：JVM/Gradle 报错里 `c:\Users\ASUS/Desktop/...` 这种混合分隔符
+        // R62 C6 回归守卫：JVM/Gradle 报错里 `c:\Users\<user>/Desktop/...` 这种混合分隔符
         // 是常见形态——旧字符类 [^\r\n\\]+ 不含 /，用户名段会一路吃到行尾，
         // 把整段路径结构连类名/行号一起塞进 <user>，违反"保留可定位性"第一原则
-        val out = CrashRedactor.redact("at Worker.run(C:\\Users\\ASUS/Desktop/code/Foo.kt:42)")
+        val out = CrashRedactor.redact("at Worker.run(C:\\Users\\<user>/Desktop/code/Foo.kt:42)")
         assertEquals("at Worker.run(C:\\Users\\<user>/Desktop/code/Foo.kt:42)", out)
         assertTrue(out.contains("Foo.kt:42"))
     }

@@ -4,7 +4,6 @@
 build/
 app/build/
 */build/
-local.properties
 
 # IDE
 .idea/
@@ -27,4 +26,12 @@ Thumbs.db
 
 # R28 release signing (never commit)
 keystore/
+*.jks
+*.keystore
+*.key
+*.p12
 .gradle-home2/
+
+# Local secrets / env
+.env
+local.properties
