@@ -219,19 +219,27 @@ class PlaybackSession(
      *
      * 成功落盘后 `progressBuffer.remove` —— R63 C-4：缓冲此前只写不清，
      * 一旦按"活体优先"决策，陈旧条目会把早已看完的媒体"复活"成有断点。
+     *
+     * R64 挂账 2（调用侧）：**只有活体读数被采信时才出队缓冲样本**。onStop 是
+     * `saveProgressNow()` + `releaseKernel()` 连续两次落盘（后者内部也调本方法），
+     * 若第一次就以"样本已用掉"为由删除，第二次只剩那个停在起播瞬间的活体读数，
+     * 刚写对的断点会被自己覆盖回去——决策改对了但调用侧不配合，缺陷照样复现。
      */
     private fun persistCurrent() {
         val id = currentMediaId ?: return
         val k = kernel
         val buffered = progressBuffer[id]
+        val livePosMs = k?.currentPositionMs ?: 0L
         val chosen = SessionPersistence.choosePersistPosition(
-            livePosMs = k?.currentPositionMs ?: 0L,
+            livePosMs = livePosMs,
             liveDurationMs = k?.durationMs ?: 0L,
             bufferedPosMs = buffered?.first ?: 0L,
             bufferedDurationMs = buffered?.second ?: 0L,
         ) ?: return // 读不到有效位置：保持既有记录不动
         positionStore.save(id, chosen.first, chosen.second)
-        progressBuffer.remove(id)
+        if (!SessionPersistence.isLivePositionStale(livePosMs, buffered?.first ?: 0L)) {
+            progressBuffer.remove(id)
+        }
     }
 
     /** 退出前落盘当前进度（07 专题二：onStop 节点保存 currentPosition）。

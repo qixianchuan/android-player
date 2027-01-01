@@ -49,7 +49,7 @@ pwsh tools/emulator-smoke.ps1 -Avd ap_phone_api35
 
 ## 📊 质量速览
 
-| `v1.4.0` | `R79` | **21 文件 192 用例** | `0 / 0` | `15 + 9 + 9` |
+| `v1.4.0` | `R79` | **21 文件 194 用例** | `0 / 0` | `15 + 9 + 9` |
 |---|---|---|---|---|
 | 已发布（tag `v1.4` = R77）| 冒烟 B2 已完成 | 单元测试基线 | lint errors / warnings（baseline 61）| 手机/平板 + TV + ijk 真机冒烟项 |
 
@@ -67,7 +67,7 @@ pwsh tools/emulator-smoke.ps1 -Avd ap_phone_api35
 - **技术栈**：Kotlin + Android View 体系
 - **多内核**：Media3 / ExoPlayer（主）+ ijkplayer（第二内核，`-Pkernel=ijk` 切换）+ Cast（投屏第三内核）
 - **阶段**：质量阶段（R61 起）。静态走查已收敛——R62 / R63 / R65 三轮全仓 + R66 增量复核 + R67 独立复核，无未修代码缺陷；R64 首次上机兑现真机冒烟缺口（2 P0 + 1 P1）。应用版本 **v1.4.0**（tag `v1.4` = R77），R64~R76 的修复已随 v1.4 发布（上一节点 `v1.3` 的源码带启动即崩缺陷）
-- **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页对齐；R76 文案资源化 + 可访问性/焦点补齐；R77 v1.4.0 发版完成；R78 冒烟 B1 ijk+TV 完成；**R79 冒烟 B2 明文 HTTP + HLS 轨道 + 小窗循环完成**）——冒烟脚本 Media3 手机/平板 **15 项**、TV 9 项、ijk 9 项四组 debug 全绿；文档自检 19 项、MainActivity 1168→850 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解、main 中文硬编码清零（`strings.xml` 149 条 + 1 array）。基线：测试 **21 文件 192 用例**、lint **0 errors / 0 warnings**（baseline 61）、五道门禁全绿
+- **当前批次**：工程收口批次（R68~R74 已完成；R75 现状页对齐；R76 文案资源化 + 可访问性/焦点补齐；R77 v1.4.0 发版完成；R78 冒烟 B1 ijk+TV 完成；**R79 冒烟 B2 明文 HTTP + HLS 轨道 + 小窗循环完成**）——冒烟脚本 Media3 手机/平板 **15 项**、TV 9 项、ijk 9 项四组 debug 全绿；文档自检 19 项、MainActivity 1168→850 行、三内核轮询骨架合一、历史标题修复 + `PlayerDialogs` 拆解、main 中文硬编码清零（`strings.xml` 149 条 + 1 array）。基线：测试 **21 文件 194 用例**、lint **0 errors / 0 warnings**（baseline 61）、五道门禁全绿
 - **下一步**：在专用模拟器复验 [R80 保留数据模式](docs/notes/r80-smoke-review.md)；其他安排见 [docs/ROADMAP.md](docs/ROADMAP.md)「下一步（R81 起）」——剩余为待所有者拍板项（pwsh 7 桌面 PATH / 崩溃上报目标）与外部条件项（Cast 真机、弱网）
 - **历史与规划**：R1~R80 各轮（走查/复核、质量收口、发版、冒烟扩面等）见 [docs/ROADMAP.md](docs/ROADMAP.md) 与 [CHANGELOG.md](CHANGELOG.md)；每篇工程笔记索引见 [docs/notes/README.md](docs/notes/README.md)
 - **版本号约定**：`v1.4` 对齐 `versionCode`(4) / `versionName`(1.4.0) / git tag / CHANGELOG（`v1.3` 首次修复了 versionCode 停滞 60 个提交导致无法覆盖安装的问题；约定：功能轮不改版本号，带 tag 的版本必须同时抬 versionCode）；文档里的 `V1.1~V2.0` 是路线图版本段，与应用版本号不是一回事

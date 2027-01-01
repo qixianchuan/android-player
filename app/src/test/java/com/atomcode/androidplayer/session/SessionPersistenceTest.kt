@@ -92,6 +92,45 @@ class SessionPersistenceTest {
         )
     }
 
+    @Test
+    fun `stale live position must not beat newer buffered progress`() {
+        // **R64 挂账 2 的纯逻辑复现**：播放到 19.8s 后按 HOME，onStop 里活体读数回到
+        // 起播瞬间（实测 141/170/352ms，都 > 0），而同一内核此前每次 500ms tick 的读数
+        // 都精准写进了缓冲。原判据"活体 pos>0 就赢"于是把断点落成 170ms ——
+        // 每次退后台都把整段进度清零成"刚起播"。
+        val r = SessionPersistence.choosePersistPosition(
+            livePosMs = 170, liveDurationMs = 20_000,
+            bufferedPosMs = 19_800, bufferedDurationMs = 20_000,
+        )
+        assertEquals(19_800L to 20_000L, r)
+    }
+
+    @Test
+    fun `live position within tolerance of buffer still wins`() {
+        // 容差的意义：缓冲样本本身最多滞后一个轮询周期（500ms），所以活体略小于缓冲
+        // 是正常滞后，不能反过来信旧的缓冲。边界取"恰好落后一个容差"不算陈旧。
+        val leading = SessionPersistence.choosePersistPosition(
+            livePosMs = 19_700, liveDurationMs = 20_000,
+            bufferedPosMs = 20_000, bufferedDurationMs = 20_000,
+        )
+        assertEquals(19_700L to 20_000L, leading)
+
+        val atTolerance = SessionPersistence.choosePersistPosition(
+            livePosMs = 20_000 - SessionPersistence.LIVE_STALE_TOLERANCE_MS,
+            liveDurationMs = 20_000,
+            bufferedPosMs = 20_000, bufferedDurationMs = 20_000,
+        )
+        assertEquals(20_000 - SessionPersistence.LIVE_STALE_TOLERANCE_MS to 20_000L, atTolerance)
+
+        // 超过容差一个单位即改信缓冲
+        val beyondTolerance = SessionPersistence.choosePersistPosition(
+            livePosMs = 20_000 - SessionPersistence.LIVE_STALE_TOLERANCE_MS - 1,
+            liveDurationMs = 20_000,
+            bufferedPosMs = 20_000, bufferedDurationMs = 20_000,
+        )
+        assertEquals(20_000L to 20_000L, beyondTolerance)
+    }
+
     // ---------- shouldPeriodicPersist ----------
 
     @Test
