@@ -60,7 +60,9 @@ class PlaybackSession(
     /** 列表切换时旧项进度的内存缓冲：transition 后 currentPosition 已指向新项，
      *  靠进度轮询的最新值在切换瞬间落盘（mediaId -> (position, duration)）。
      *  R63 C-4：语义收紧为「**待落盘队列**」——[persistCurrent] 落盘成功后即 remove，
-     *  否则陈旧条目会把早已看完的媒体"复活"成有断点。 */
+     *  否则陈旧条目会把早已看完的媒体"复活"成有断点。
+     *  R81：仅当活体读数被采信时才出队；改信缓冲时样本留着，供紧接着的第二次落盘复用
+     *  （onStop = `saveProgressNow` + `releaseKernel` 连续两次落盘）。 */
     private val progressBuffer = mutableMapOf<String, Pair<Long, Long>>()
 
     // 外挂字幕（07 专题四）：选一次记住，下次播放自动带上；再次选择替换
@@ -215,23 +217,28 @@ class PlaybackSession(
     }
 
     /**
-     * 把当前项进度落盘并出队内存缓冲。
+     * 把当前项进度落盘并（视来源）出队内存缓冲。
      *
      * 成功落盘后 `progressBuffer.remove` —— R63 C-4：缓冲此前只写不清，
      * 一旦按"活体优先"决策，陈旧条目会把早已看完的媒体"复活"成有断点。
+     *
+     * R81：**只有活体被采信时才出队**。onStop 是连续两次落盘
+     * （`saveProgressNow()` + 紧接的 `releaseKernel()` 各调一次本方法），
+     * 若活体陈旧、改信缓冲时顺手把样本删掉，第二次落盘就拿不到它，
+     * 只能退回那份陈旧活体读数——落盘结果又被打回起播瞬间（R64 挂账 2）。
      */
     private fun persistCurrent() {
         val id = currentMediaId ?: return
         val k = kernel
         val buffered = progressBuffer[id]
-        val chosen = SessionPersistence.choosePersistPosition(
+        val chosen = SessionPersistence.resolvePersistPosition(
             livePosMs = k?.currentPositionMs ?: 0L,
             liveDurationMs = k?.durationMs ?: 0L,
             bufferedPosMs = buffered?.first ?: 0L,
             bufferedDurationMs = buffered?.second ?: 0L,
         ) ?: return // 读不到有效位置：保持既有记录不动
-        positionStore.save(id, chosen.first, chosen.second)
-        progressBuffer.remove(id)
+        positionStore.save(id, chosen.positionMs, chosen.durationMs)
+        if (chosen.source == SessionPersistence.PersistSource.LIVE) progressBuffer.remove(id)
     }
 
     /** 退出前落盘当前进度（07 专题二：onStop 节点保存 currentPosition）。

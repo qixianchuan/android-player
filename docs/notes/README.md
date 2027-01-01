@@ -7,6 +7,7 @@
 
 | 你要做什么 | 先看这篇 | 内容 |
 |---|---|---|
+| **改断点落盘判据 / 查 onStop 落盘值为何停在起播瞬间** | [r81-onstop-persist-staleness.md](r81-onstop-persist-staleness.md) | R81：R64 挂账 2 销项——判据从「活体永远优先」改为「新鲜活体 > 缓冲 > 陈旧活体」（`isLivePositionStale`，容差 1000ms = 2 个轮询周期）+ 调用侧「只有活体被采信才出队缓冲」（onStop 连续两次落盘）；+2 单测 + 变异验证；194 用例 |
 | 冒烟测试如何保留数据 | [r80-smoke-review.md](r80-smoke-review.md) | R80：安装冲突、二次清场与离线回归 |
 | **改 README 状态行 / ROADMAP 当前状态 / 09 产品状态（现状页）** | [r75-status-granularity.md](r75-status-granularity.md) | R75：现状页颗粒度约定——只保留「阶段 / 当前批次 / 下一步」，逐轮流水进各轮小节与 04 / CHANGELOG；含换下原文归档（附录 A/B）、过期指针与不可复现数字订正、pwsh 7 缺失时 docs-check 的 5.1 代跑法 |
 | **改 UI 文案 / 加可访问性属性 / 查字符串资源与焦点约定** | [r76-i18n-a11y.md](r76-i18n-a11y.md) | R76 文案资源化 + 可访问性/焦点补齐（候选 A）：main 中文硬编码 17 行 19 处→0（`strings.xml` 149 条 + 1 array）；声道标签 `AudioChannelLabels` 注入、`DownloadStateText` 状态映射；符号按钮 contentDescription、`gestureTip` live region、列表行可获焦；+5 单测（21 文件 192 用例）；双冒烟 12/12 |

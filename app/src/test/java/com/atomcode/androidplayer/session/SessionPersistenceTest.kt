@@ -92,6 +92,47 @@ class SessionPersistenceTest {
         )
     }
 
+    // ---------- R81：活体陈旧 → 改信缓冲（R64 挂账 2） ----------
+
+    @Test
+    fun `stale live reading falls back to buffer - R64 measured numbers`() {
+        // R64 挂账 2 的原始数字：播放 19.8s 后按 HOME，onStop 的活体读数停在起播瞬间
+        // 170ms，而 500ms 轮询缓冲里是 19.8s。旧规则"活体永远优先"落 170ms —— 断点被
+        // 打回开头。此处断言落盘值必须是缓冲的 19.8s，且来源标记为 BUFFERED
+        //（调用方据此**不出队**缓冲样本，onStop 第二次落盘才能落到同一个值）。
+        val r = SessionPersistence.resolvePersistPosition(
+            livePosMs = 170, liveDurationMs = 21_000,
+            bufferedPosMs = 19_800, bufferedDurationMs = 21_000,
+        )
+        assertEquals(19_800L to 21_000L, r?.let { it.positionMs to it.durationMs })
+        assertEquals(SessionPersistence.PersistSource.BUFFERED, r?.source)
+        // 对外等价入口（choosePersistPosition）同样返回缓冲读数
+        assertEquals(
+            19_800L to 21_000L,
+            SessionPersistence.choosePersistPosition(170, 21_000, 19_800, 21_000),
+        )
+    }
+
+    @Test
+    fun `stale tolerance is exactly two polling periods - three boundary points`() {
+        // 容差 = 2 × 轮询默认间隔 = 1000ms，判据是**严格大于**：
+        // 落后 999ms / 1000ms 仍算新鲜（信活体），落后 1001ms 才算陈旧（信缓冲）。
+        val tol = SessionPersistence.LIVE_STALENESS_TOLERANCE_MS
+        assertEquals(1_000L, tol)
+        assertFalse("999ms 落后仍在容差内", SessionPersistence.isLivePositionStale(9_000, 9_999))
+        assertFalse("1000ms 落后恰在边界上（不陈旧）", SessionPersistence.isLivePositionStale(9_000, 10_000))
+        assertTrue("1001ms 落后超出容差（陈旧）", SessionPersistence.isLivePositionStale(9_000, 10_001))
+        // 判据落到决策上：边界内信活体，越过边界信缓冲
+        assertEquals(
+            SessionPersistence.PersistSource.LIVE,
+            SessionPersistence.resolvePersistPosition(9_000, 60_000, 10_000, 60_000)?.source,
+        )
+        assertEquals(
+            SessionPersistence.PersistSource.BUFFERED,
+            SessionPersistence.resolvePersistPosition(9_000, 60_000, 10_001, 60_000)?.source,
+        )
+    }
+
     // ---------- shouldPeriodicPersist ----------
 
     @Test
